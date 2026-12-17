@@ -60,7 +60,7 @@ export const TEMPLATES = {
   support_access_approved: {
     title: 'Your support access request was approved',
     body: 'Your support access request was approved. The access window is limited and can be revoked at any time. Open the console here:\n{link}\n',
-    path: '/admin/support',
+    path: '/admin',
   },
   trial_ending: {
     title: 'Your trial ends soon',

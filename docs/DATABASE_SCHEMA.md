@@ -1,13 +1,13 @@
 # Database schema: shared design for all modules
 
-| Field      | Value                                                                                                                                                                                                                                                                                         |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                                                             |
-| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                                                        |
-| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` · `…_outbox_relay_notifications` |
-| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                                                     |
-| Verified   | `pnpm db:verify-security` → 37/37 checks pass (18 Dec 2026, local Docker)                                                                                                                                                                                                                     |
-| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                                                                |
+| Field      | Value                                                                                                                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                                                                                         |
+| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                                                                                    |
+| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` · `…_outbox_relay_notifications` · `…_sdk_cors_origin_check` |
+| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                                                                                 |
+| Verified   | `pnpm db:verify-security` → 38/38 checks pass (17 Dec 2026, local Docker)                                                                                                                                                                                                                                                 |
+| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                                                                                            |
 
 The ER diagram is in `docs/ER_DIAGRAM.md` (Step 9).
 
@@ -104,6 +104,7 @@ Additional policies:
 | `app_resolve_api_key(prefix)`                   | tenant, key id, application, secret hash, scopes, expiry/revocation, tenant status |
 | `app_resolve_privacy_centre(slug)`              | tenant, centre id, published flag, tenant status                                   |
 | `app_resolve_invitation(token_hash)`            | tenant, invitation id, email, role, status, expiry                                 |
+| `app_hostname_is_verified(hostname)`            | boolean only: is this a VERIFIED domain of an ACTIVE application of a live tenant? |
 | `app_platform_tenant_stats()` (`dpdp_platform`) | per-tenant counts only, for operator health views                                  |
 
 ---
