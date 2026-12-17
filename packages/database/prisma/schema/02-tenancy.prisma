@@ -71,6 +71,7 @@ model Tenant {
   privacyRequests              PrivacyRequest[]
   privacyRequestEvents         PrivacyRequestEvent[]
   privacyRequestActions        PrivacyRequestAction[]
+  portalVerifications          PortalVerification[]
   identityVerifications        IdentityVerification[]
   communications               Communication[]
   nominations                  Nomination[]

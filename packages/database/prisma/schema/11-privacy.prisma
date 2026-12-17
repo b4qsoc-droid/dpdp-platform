@@ -172,6 +172,41 @@ model IdentityVerification {
   @@map("identity_verifications")
 }
 
+/// What a Data Principal wants to do once their email is verified (M14).
+enum PortalPurpose {
+  MANAGE_CONSENT
+  PRIVACY_REQUEST
+  GRIEVANCE
+}
+
+/// One-time email challenge issued by the public privacy centre BEFORE any privacy request exists
+/// (identity_verifications needs a request_id, so it cannot hold this). Never stores the email or the
+/// code: email_hash is HMAC(LOOKUP_HMAC_KEY), challenge_hash is SHA-256(code + id). The hashes in
+/// lookup_refs are the consent subjects.ref_hash values this identity maps to. Rows are short-lived;
+/// a cleanup job may delete rows older than a day.
+model PortalVerification {
+  id             String                     @id @default(uuid(7)) @db.Uuid
+  tenantId       String                     @map("tenant_id") @db.Uuid
+  tenant         Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purpose        PortalPurpose
+  method         IdentityVerificationMethod @default(EMAIL_OTP)
+  status         VerificationStatus         @default(PENDING)
+  emailHash      String                     @map("email_hash")
+  /// HMAC(LOOKUP_HMAC_KEY, "email:" + normalised email): the portal identity bound into the session.
+  subjectRefHash String                     @map("subject_ref_hash")
+  /// [{ "ref_type": "CLIENT_REF", "ref_hash": "<hex>" }, ...]: subjects.(ref_type, ref_hash) to look up.
+  lookupRefs     Json                       @map("lookup_refs")
+  challengeHash  String                     @map("challenge_hash")
+  attempts       Int                        @default(0)
+  expiresAt      DateTime                   @map("expires_at")
+  verifiedAt     DateTime?                  @map("verified_at")
+  createdAt      DateTime                   @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, emailHash, createdAt])
+  @@map("portal_verifications")
+}
+
 enum CommunicationDirection {
   INBOUND
   OUTBOUND
