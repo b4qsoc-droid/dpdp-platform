@@ -1,0 +1,23 @@
+{
+  "name": "@dpdp/shared-types",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "API and event types generated from docs/openapi.yaml, plus shared API conventions. Owner: Developer 1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../docs/openapi.yaml --output src/generated/openapi.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "openapi-typescript": "7.13.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

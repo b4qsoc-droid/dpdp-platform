@@ -20,6 +20,11 @@ import {
 let server: AuthServer;
 let owner: OwnerClient;
 
+/** A last-activity time just beyond the configured idle timeout. */
+function idleAgo(): Date {
+  return new Date(Date.now() - (server.env.SESSION_IDLE_TIMEOUT_SECONDS + 60) * 1000);
+}
+
 beforeAll(() => {
   server = createTestServer();
   owner = ownerClient();
@@ -53,12 +58,12 @@ describe('sign-up and email verification', () => {
       body: { email, password: PASSWORD },
     });
     expect(signIn.status).toBe(200);
-    const me = await browser.json<{ user: { email: string }; session: { mfaVerified: boolean } }>(
+    const me = await browser.json<{ user: { email: string }; session: { mfa_verified: boolean } }>(
       '/api/v1/me',
     );
     expect(me.status).toBe(200);
     expect(me.body.user.email).toBe(email);
-    expect(me.body.session.mfaVerified).toBe(false);
+    expect(me.body.session.mfa_verified).toBe(false);
   });
 
   it('rejects a tampered verification token', async () => {
@@ -160,14 +165,23 @@ describe('sign-out, revocation and expiry', () => {
     expect((await laptop.json('/api/v1/me')).status).toBe(200);
   });
 
-  it('expires idle sessions', async () => {
+  it('expires idle sessions after the idle timeout (/api/v1)', async () => {
     const browser = new Browser(server);
     await signUpVerifiedAndSignIn(browser, uniqueEmail('idle'));
-    await owner.session.update({
-      where: { token: browser.sessionToken()! },
-      data: { expiresAt: new Date(Date.now() - 1000) },
-    });
+    const token = browser.sessionToken()!;
+    await owner.session.update({ where: { token }, data: { updatedAt: idleAgo() } });
     expect((await browser.json('/api/v1/me')).status).toBe(401);
+    expect(await owner.session.findUnique({ where: { token } })).toBeNull();
+  });
+
+  it('expires idle sessions on the Better Auth endpoints (/api/auth/*)', async () => {
+    const browser = new Browser(server);
+    await signUpVerifiedAndSignIn(browser, uniqueEmail('idle-ba'));
+    const token = browser.sessionToken()!;
+    expect((await browser.json('/api/auth/list-sessions')).status).toBe(200);
+    await owner.session.update({ where: { token }, data: { updatedAt: idleAgo() } });
+    expect((await browser.json('/api/auth/list-sessions')).status).toBe(401);
+    expect(await owner.session.findUnique({ where: { token } })).toBeNull();
   });
 
   it('enforces the absolute session lifetime even while the session is in use', async () => {
@@ -183,19 +197,52 @@ describe('sign-out, revocation and expiry', () => {
     expect(await owner.session.findUnique({ where: { token } })).toBeNull();
   });
 
-  it('slides the idle expiry forward on use', async () => {
+  it('issues Better Auth sessions with the same 8-hour absolute expiry, never extended by use', async () => {
+    expect(server.env.SESSION_MAX_AGE_SECONDS).toBe(8 * 60 * 60);
+    const browser = new Browser(server);
+    await signUpVerifiedAndSignIn(browser, uniqueEmail('fixed-expiry'));
+    const token = browser.sessionToken()!;
+    const initial = (await owner.session.findUnique({ where: { token } }))!;
+    const lifetimeMs = initial.expiresAt.getTime() - initial.createdAt.getTime();
+    expect(Math.abs(lifetimeMs - server.env.SESSION_MAX_AGE_SECONDS * 1000)).toBeLessThan(5_000);
+
+    // Make the session look 10 minutes stale so any refresh logic would fire, then use it.
+    await owner.session.update({
+      where: { token },
+      data: { updatedAt: new Date(Date.now() - 10 * 60 * 1000) },
+    });
+    expect((await browser.json('/api/auth/get-session')).status).toBe(200);
+    expect((await browser.json('/api/v1/me')).status).toBe(200);
+    const after = (await owner.session.findUnique({ where: { token } }))!;
+    expect(after.expiresAt.getTime()).toBe(initial.expiresAt.getTime());
+  });
+
+  it('refuses a session past its expiry on /api/auth/* even when it was recently active', async () => {
+    const browser = new Browser(server);
+    await signUpVerifiedAndSignIn(browser, uniqueEmail('expired-ba'));
+    const token = browser.sessionToken()!;
+    await owner.session.update({
+      where: { token },
+      data: { expiresAt: new Date(Date.now() - 1000), updatedAt: new Date() },
+    });
+    const session = await browser.json<unknown>('/api/auth/get-session');
+    expect(session.status).toBe(200);
+    expect(session.body).toBeNull();
+    expect((await browser.json('/api/auth/list-sessions')).status).toBe(401);
+    expect((await browser.json('/api/v1/me')).status).toBe(401);
+  });
+
+  it('records activity on use without moving the absolute expiry', async () => {
     const browser = new Browser(server);
     await signUpVerifiedAndSignIn(browser, uniqueEmail('slide'));
     const token = browser.sessionToken()!;
-    // Pretend the last refresh was 10 minutes ago (beyond updateAge).
-    const soon = new Date(Date.now() + 20 * 60 * 1000);
-    await owner.session.update({
-      where: { token },
-      data: { expiresAt: soon, updatedAt: new Date(Date.now() - 10 * 60 * 1000) },
-    });
+    const stale = new Date(Date.now() - 10 * 60 * 1000);
+    await owner.session.update({ where: { token }, data: { updatedAt: stale } });
+    const before = (await owner.session.findUnique({ where: { token } }))!;
     expect((await browser.json('/api/v1/me')).status).toBe(200);
-    const after = await owner.session.findUnique({ where: { token } });
-    expect(after!.expiresAt.getTime()).toBeGreaterThan(soon.getTime());
+    const after = (await owner.session.findUnique({ where: { token } }))!;
+    expect(after.updatedAt.getTime()).toBeGreaterThan(stale.getTime() + 9 * 60 * 1000);
+    expect(after.expiresAt.getTime()).toBe(before.expiresAt.getTime());
   });
 });
 

@@ -1,13 +1,17 @@
 /**
- * Step 6 routes: identity, tenant selection, membership administration, operator tenant list.
- * Each is a real database-backed implementation; nothing here is a stub.
+ * Implemented /api/v1 routes (docs/openapi.yaml, x-status: implemented). Response bodies are
+ * typed against the generated contract (@dpdp/shared-types) and a contract test checks the
+ * route table against the spec.
  */
 import { isUuid, withPlatform, withTenant, withUser, writeAuditEvent } from '@dpdp/database';
 import { loadActiveMembership, mintTenantContext, mintUserContext } from '@dpdp/database/internal';
+import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import type { Auth } from './auth.js';
 import { HttpError, forbidden, notFound } from './errors.js';
-import { defineRoute, type RouteDefinition } from './http.js';
+import { defineRoute, parsePage, toPage, type RouteDefinition } from './http.js';
+
+const iso = (d: Date) => d.toISOString();
 
 export function createRoutes(auth: Auth): RouteDefinition[] {
   const me = defineRoute({
@@ -28,45 +32,45 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
             role: true,
             tenant: { select: { id: true, name: true, status: true } },
           },
-          orderBy: { createdAt: 'asc' },
+          orderBy: { id: 'asc' },
         }),
       }));
-      return {
-        body: {
-          user: data.user,
-          session: {
-            emailVerified: session.emailVerified,
-            twoFactorEnabled: session.twoFactorEnabled,
-            mfaVerified: session.mfa,
-            activeTenantId: session.activeTenantId,
-            expiresAt: session.expiresAt,
-          },
-          memberships: data.memberships.map((m) => ({
-            membershipId: m.id,
-            role: m.role,
-            tenantId: m.tenant.id,
-            tenantName: m.tenant.name,
-            tenantStatus: m.tenant.status,
-          })),
+      if (!data.user) throw notFound();
+      const body: Schemas['MeResponse'] = {
+        user: data.user,
+        session: {
+          email_verified: session.emailVerified,
+          two_factor_enabled: session.twoFactorEnabled,
+          mfa_verified: session.mfa,
+          active_tenant_id: session.activeTenantId,
+          expires_at: iso(session.expiresAt),
         },
+        memberships: data.memberships.map((m) => ({
+          membership_id: m.id,
+          role: m.role,
+          tenant_id: m.tenant.id,
+          tenant_name: m.tenant.name,
+          tenant_status: m.tenant.status,
+        })),
       };
+      return { body };
     },
   });
 
   /**
    * Selects the workspace for this session. The requested tenant id is only a choice: it is
-   * accepted only if the user has an ACTIVE membership there, and every later request
-   * re-checks that membership.
+   * accepted only with an ACTIVE membership, and every later request re-checks that membership.
    */
   const selectTenant = defineRoute({
     method: 'PUT',
     path: '/api/v1/session/tenant',
     auth: 'session',
-    body: z.object({ tenantId: z.uuid() }).strict(),
+    body: z.object({ tenant_id: z.uuid() }).strict(),
     handler: async ({ ctx, body }) => {
-      const membership = await loadActiveMembership(ctx.session.userId, body.tenantId);
-      if (!membership)
+      const membership = await loadActiveMembership(ctx.session.userId, body.tenant_id);
+      if (!membership) {
         throw forbidden('no_active_membership', 'You are not an active member of that workspace');
+      }
       if (membership.tenantStatus === 'CLOSED')
         throw forbidden('tenant_closed', 'This workspace is closed');
       const authCtx = await auth.$context;
@@ -90,13 +94,12 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
           targetId: membership.membershipId,
         }),
       );
-      return {
-        body: {
-          activeTenantId: membership.tenantId,
-          role: membership.role,
-          tenantStatus: membership.tenantStatus,
-        },
+      const response: Schemas['SelectTenantResponse'] = {
+        active_tenant_id: membership.tenantId,
+        role: membership.role,
+        tenant_status: membership.tenantStatus,
       };
+      return { body: response };
     },
   });
 
@@ -105,10 +108,11 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
     path: '/api/v1/tenant/members',
     auth: 'tenant',
     permission: { action: 'read', module: 'tenant_admin' },
-    handler: async ({ ctx }) => {
-      const members = await withTenant(ctx.db, (db) =>
+    handler: async ({ ctx, query }) => {
+      const page = parsePage(query);
+      const rows = await withTenant(ctx.db, (db) =>
         db.membership.findMany({
-          where: { tenantId: ctx.tenantId },
+          where: { tenantId: ctx.tenantId, ...(page.cursor ? { id: { gt: page.cursor } } : {}) },
           select: {
             id: true,
             role: true,
@@ -117,10 +121,23 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
             revokedAt: true,
             user: { select: { id: true, name: true, email: true } },
           },
-          orderBy: { createdAt: 'asc' },
+          orderBy: { id: 'asc' },
+          take: page.limit + 1,
         }),
       );
-      return { body: { members } };
+      const { data, next_cursor } = toPage(rows, page.limit, (r) => r.id);
+      const body: Schemas['MemberPage'] = {
+        data: data.map((m) => ({
+          membership_id: m.id,
+          role: m.role,
+          status: m.status,
+          created_at: iso(m.createdAt),
+          revoked_at: m.revokedAt ? iso(m.revokedAt) : null,
+          user: m.user,
+        })),
+        next_cursor,
+      };
+      return { body };
     },
   });
 
@@ -139,20 +156,23 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
           select: { id: true, userId: true, role: true, status: true },
         });
         if (!target) throw notFound();
-        if (target.userId === ctx.userId)
+        if (target.userId === ctx.userId) {
           throw new HttpError(409, 'cannot_revoke_self', 'You cannot revoke your own membership');
-        if (target.status === 'REVOKED')
+        }
+        if (target.status === 'REVOKED') {
           throw new HttpError(409, 'already_revoked', 'Membership is already revoked');
+        }
         if (target.role === 'CLIENT_ADMIN') {
           const admins = await db.membership.count({
             where: { tenantId: ctx.tenantId, role: 'CLIENT_ADMIN', status: 'ACTIVE' },
           });
-          if (admins <= 1)
+          if (admins <= 1) {
             throw new HttpError(
               409,
               'last_admin',
               'A workspace needs at least one active client admin',
             );
+          }
         }
         const updated = await db.membership.updateMany({
           where: { id: target.id, tenantId: ctx.tenantId, status: { not: 'REVOKED' } },
@@ -165,7 +185,11 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
           targetId: target.id,
           metadata: { role: target.role, previousStatus: target.status },
         });
-        return { membershipId: target.id, status: 'REVOKED' as const };
+        const response: Schemas['RevokeMembershipResponse'] = {
+          membership_id: target.id,
+          status: 'REVOKED',
+        };
+        return response;
       });
       return { body: result };
     },
@@ -176,25 +200,36 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
     path: '/api/v1/admin/tenants',
     auth: 'platform',
     platformPermission: 'tenants.read',
-    handler: async ({ ctx }) => {
-      const tenants = await withPlatform(ctx.platform, async (db) => {
+    handler: async ({ ctx, query }) => {
+      const page = parsePage(query);
+      const { rows, stats } = await withPlatform(ctx.platform, async (db) => {
         const rows = await db.tenant.findMany({
+          where: page.cursor ? { id: { gt: page.cursor } } : {},
           select: { id: true, slug: true, name: true, status: true, createdAt: true },
-          orderBy: { createdAt: 'asc' },
+          orderBy: { id: 'asc' },
+          take: page.limit + 1,
         });
         // Counts only, via SECURITY DEFINER: the operator never reads tenant business rows.
         const stats = await db.$queryRaw<
           { tenant_id: string; active_members: bigint; applications: bigint }[]
-        >`
-          SELECT tenant_id, active_members, applications FROM app_platform_tenant_stats()`;
-        const byId = new Map(stats.map((s) => [s.tenant_id, s]));
-        return rows.map((t) => ({
-          ...t,
-          activeMembers: Number(byId.get(t.id)?.active_members ?? 0),
-          applications: Number(byId.get(t.id)?.applications ?? 0),
-        }));
+        >`SELECT tenant_id, active_members, applications FROM app_platform_tenant_stats()`;
+        return { rows, stats };
       });
-      return { body: { tenants } };
+      const byId = new Map(stats.map((s) => [s.tenant_id, s]));
+      const { data, next_cursor } = toPage(rows, page.limit, (r) => r.id);
+      const body: Schemas['PlatformTenantPage'] = {
+        data: data.map((t) => ({
+          id: t.id,
+          slug: t.slug,
+          name: t.name,
+          status: t.status,
+          created_at: iso(t.createdAt),
+          active_members: Number(byId.get(t.id)?.active_members ?? 0),
+          applications: Number(byId.get(t.id)?.applications ?? 0),
+        })),
+        next_cursor,
+      };
+      return { body };
     },
   });
 

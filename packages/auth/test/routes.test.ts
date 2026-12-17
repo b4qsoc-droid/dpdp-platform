@@ -10,6 +10,7 @@ import {
   seedTenant,
   type OwnerClient,
 } from '@dpdp/database/test-support';
+import type { Schemas } from '@dpdp/shared-types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthServer } from '../src/server.js';
 import {
@@ -32,16 +33,19 @@ interface Actor {
 
 let tenantA: string;
 let tenantB: string;
-let adminA: Actor; // CLIENT_ADMIN of A, MFA verified
-let adminB: Actor; // CLIENT_ADMIN of B, MFA verified
+let adminA: Actor; // CLIENT_ADMIN of A
+let adminB: Actor; // CLIENT_ADMIN of B
 let officerA: Actor; // PRIVACY_OFFICER of A
 let auditorA: Actor; // AUDITOR of A
-let memberA: { membershipId: string; userId: string; browser: Browser }; // CONSULTANT of A, to be revoked
+let memberA: { membershipId: string; userId: string; browser: Browser }; // CONSULTANT of A, revoked later
 let memberB: { membershipId: string };
 
-async function newUser(label: string): Promise<Actor> {
+type ErrorBody = Schemas['ErrorEnvelope'];
+
+async function newUser(label: string, mfa = false): Promise<Actor> {
   const browser = new Browser(server);
   const userId = await signUpVerifiedAndSignIn(browser, uniqueEmail(label));
+  if (mfa) await enrollMfa(browser);
   return { browser, userId };
 }
 
@@ -49,11 +53,12 @@ beforeAll(async () => {
   server = createTestServer();
   owner = ownerClient();
 
-  adminA = await newUser('admin-a');
-  adminB = await newUser('admin-b');
-  officerA = await newUser('officer-a');
-  auditorA = await newUser('auditor-a');
-  const consultant = await newUser('consultant-a');
+  // All roles here require MFA (product decision), so every actor enrols.
+  adminA = await newUser('admin-a', true);
+  adminB = await newUser('admin-b', true);
+  officerA = await newUser('officer-a', true);
+  auditorA = await newUser('auditor-a', true);
+  const consultant = await newUser('consultant-a', true);
   const consultantB = await newUser('consultant-b');
 
   tenantA = (await seedTenant(owner, adminA.userId)).id;
@@ -69,8 +74,6 @@ beforeAll(async () => {
   memberA = { membershipId: mA.id, userId: consultant.userId, browser: consultant.browser };
   memberB = { membershipId: mB.id };
 
-  await enrollMfa(adminA.browser);
-  await enrollMfa(adminB.browser);
   for (const [actor, tenant] of [
     [adminA, tenantA],
     [adminB, tenantB],
@@ -87,115 +90,105 @@ afterAll(async () => {
   await owner.$disconnect();
 });
 
-type Members = { members: { id: string; user: { id: string; email: string } }[] };
+describe('error envelope', () => {
+  it('uses { error: { code, message, request_id } } and echoes the request id header', async () => {
+    const res = await new Browser(server).fetch('/api/v1/me');
+    const body = (await res.json()) as ErrorBody;
+    expect(res.status).toBe(401);
+    expect(Object.keys(body.error).sort()).toEqual(['code', 'message', 'request_id']);
+    expect(body.error.request_id).toBe(res.headers.get('x-request-id'));
+  });
+});
 
 describe('GET /api/v1/me', () => {
   it('returns the user and only their ACTIVE memberships', async () => {
-    const me = await adminA.browser.json<{
-      user: { id: string };
-      memberships: { tenantId: string }[];
-    }>('/api/v1/me');
+    const me = await adminA.browser.json<Schemas['MeResponse']>('/api/v1/me');
     expect(me.status).toBe(200);
     expect(me.body.user.id).toBe(adminA.userId);
-    expect(me.body.memberships.map((m) => m.tenantId)).toEqual([tenantA]);
+    expect(me.body.memberships.map((m) => m.tenant_id)).toEqual([tenantA]);
+    expect(me.body.session.mfa_verified).toBe(true);
   });
 
   it('is 401 without a session, and with an API-key style credential instead of a session', async () => {
     expect((await new Browser(server).json('/api/v1/me')).status).toBe(401);
-    expect(
-      (
-        await new Browser(server).json('/api/v1/me', {
-          headers: { authorization: `Bearer dpdp_live_${'0'.repeat(16)}_${'0'.repeat(64)}` },
-        })
-      ).status,
-    ).toBe(401);
+    const apiKeyOnly = await new Browser(server).json('/api/v1/me', {
+      headers: { authorization: `Bearer dpdp_live_${'0'.repeat(16)}_${'0'.repeat(64)}` },
+    });
+    expect(apiKeyOnly.status).toBe(401);
   });
 });
 
 describe('PUT /api/v1/session/tenant', () => {
   it('refuses a tenant the user is not a member of (cross-tenant) without revealing it exists', async () => {
-    const cross = await adminA.browser.json<{ error: { code: string } }>('/api/v1/session/tenant', {
-      method: 'PUT',
-      body: { tenantId: tenantB },
-    });
-    const unknown = await adminA.browser.json<{ error: { code: string } }>(
-      '/api/v1/session/tenant',
-      { method: 'PUT', body: { tenantId: randomUUID() } },
-    );
+    const cross = await selectTenant(adminA.browser, tenantB);
+    const unknown = await selectTenant(adminA.browser, randomUUID());
     expect(cross.status).toBe(403);
     expect(unknown.status).toBe(403);
-    expect(cross.body.error.code).toBe(unknown.body.error.code);
+    expect((cross.body as ErrorBody).error.code).toBe((unknown.body as ErrorBody).error.code);
   });
 
   it('validates the body and needs a session and same-origin request', async () => {
-    expect(
-      (
-        await adminA.browser.json('/api/v1/session/tenant', {
-          method: 'PUT',
-          body: { tenantId: 'not-a-uuid' },
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await adminA.browser.json('/api/v1/session/tenant', {
-          method: 'PUT',
-          body: { tenantId: tenantA, extra: 1 },
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await new Browser(server).json('/api/v1/session/tenant', {
-          method: 'PUT',
-          body: { tenantId: tenantA },
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await adminA.browser.json('/api/v1/session/tenant', {
-          method: 'PUT',
-          body: { tenantId: tenantA },
-          origin: 'https://evil.example',
-        })
-      ).status,
-    ).toBe(403);
+    const put = (b: Browser, body: unknown, origin?: string) =>
+      b.json('/api/v1/session/tenant', { method: 'PUT', body, ...(origin ? { origin } : {}) });
+    expect((await put(adminA.browser, { tenant_id: 'not-a-uuid' })).status).toBe(400);
+    expect((await put(adminA.browser, { tenant_id: tenantA, extra: 1 })).status).toBe(400);
+    expect((await put(adminA.browser, { tenantId: tenantA })).status).toBe(400);
+    expect((await put(new Browser(server), { tenant_id: tenantA })).status).toBe(401);
+    expect((await put(adminA.browser, { tenant_id: tenantA }, 'https://evil.example')).status).toBe(
+      403,
+    );
   });
 
   it('tenant routes need a selected tenant', async () => {
     const fresh = await newUser('no-tenant');
-    const res = await fresh.browser.json<{ error: { code: string } }>('/api/v1/tenant/members');
+    const res = await fresh.browser.json<ErrorBody>('/api/v1/tenant/members');
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('tenant_not_selected');
   });
 });
 
 describe('GET /api/v1/tenant/members', () => {
+  type Page = Schemas['MemberPage'];
+
   it('lists only the session tenant members', async () => {
-    const res = await adminA.browser.json<Members>('/api/v1/tenant/members');
+    const res = await adminA.browser.json<Page>('/api/v1/tenant/members');
     expect(res.status).toBe(200);
-    const ids = res.body.members.map((m) => m.user.id);
+    const ids = res.body.data.map((m) => m.user.id);
     expect(ids).toEqual(expect.arrayContaining([adminA.userId, officerA.userId, auditorA.userId]));
     expect(ids).not.toContain(adminB.userId);
+    expect(res.body.next_cursor).toBeNull();
   });
 
-  it('ignores tenant ids in query string and headers (cross-tenant)', async () => {
-    const res = await adminA.browser.json<Members>(
-      `/api/v1/tenant/members?tenantId=${tenantB}&tenant_id=${tenantB}`,
-      {
-        headers: { 'x-tenant-id': tenantB },
-      },
+  it('paginates with cursor and limit, and validates them', async () => {
+    const first = await adminA.browser.json<Page>('/api/v1/tenant/members?limit=2');
+    expect(first.body.data).toHaveLength(2);
+    expect(first.body.next_cursor).toBe(first.body.data[1]!.membership_id);
+    const second = await adminA.browser.json<Page>(
+      `/api/v1/tenant/members?limit=2&cursor=${first.body.next_cursor}`,
+    );
+    const all = await adminA.browser.json<Page>('/api/v1/tenant/members?limit=100');
+    expect([...first.body.data, ...second.body.data].map((m) => m.membership_id)).toEqual(
+      all.body.data.slice(0, 4).map((m) => m.membership_id),
+    );
+    for (const q of ['limit=0', 'limit=101', 'limit=abc', 'cursor=not-a-uuid']) {
+      const bad = await adminA.browser.json<ErrorBody>(`/api/v1/tenant/members?${q}`);
+      expect(bad.status, q).toBe(400);
+      expect(bad.body.error.code).toBe('invalid_query');
+    }
+  });
+
+  it('ignores tenant ids in query string and headers, and a cross-tenant cursor leaks nothing', async () => {
+    const res = await adminA.browser.json<Page>(
+      `/api/v1/tenant/members?tenantId=${tenantB}&tenant_id=${tenantB}&cursor=${memberB.membershipId}`,
+      { headers: { 'x-tenant-id': tenantB } },
     );
     expect(res.status).toBe(200);
-    expect(res.body.members.map((m) => m.user.id)).not.toContain(adminB.userId);
+    expect(res.body.data.map((m) => m.user.id)).not.toContain(adminB.userId);
   });
 
-  it('allows PRIVACY_OFFICER (read), denies AUDITOR, and is 401 without a session', async () => {
+  it('allows PRIVACY_OFFICER (read), denies AUDITOR by role, and is 401 without a session', async () => {
     expect((await officerA.browser.json('/api/v1/tenant/members')).status).toBe(200);
-    const auditor = await auditorA.browser.json<{ error: { code: string } }>(
-      '/api/v1/tenant/members',
-    );
+    const auditor = await auditorA.browser.json<ErrorBody>('/api/v1/tenant/members');
     expect(auditor.status).toBe(403);
     expect(auditor.body.error.code).toBe('role_not_permitted');
     expect((await new Browser(server).json('/api/v1/tenant/members')).status).toBe(401);
@@ -208,7 +201,7 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     id: string,
     opts: { body?: unknown; origin?: string | null } = {},
   ) =>
-    actor.browser.json<{ error?: { code: string }; status?: string }>(
+    actor.browser.json<ErrorBody & Schemas['RevokeMembershipResponse']>(
       `/api/v1/tenant/members/${id}/revoke`,
       {
         method: 'POST',
@@ -238,11 +231,11 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     expect((await revoke(adminA, 'not-a-uuid')).status).toBe(404);
   });
 
-  it('revokes, audits, and the revoked user loses access immediately (tenantId in body ignored)', async () => {
+  it('revokes, audits, and the revoked user loses access immediately (tenant_id in body ignored)', async () => {
     expect((await memberA.browser.json('/api/v1/me')).status).toBe(200);
-    const res = await revoke(adminA, memberA.membershipId, { body: { tenantId: tenantB } });
+    const res = await revoke(adminA, memberA.membershipId, { body: { tenant_id: tenantB } });
     expect(res.status).toBe(200);
-    expect(res.body.status).toBe('REVOKED');
+    expect(res.body).toEqual({ membership_id: memberA.membershipId, status: 'REVOKED' });
 
     const row = await owner.membership.findUnique({ where: { id: memberA.membershipId } });
     expect(row).toMatchObject({ status: 'REVOKED', revokedById: adminA.userId });
@@ -252,8 +245,7 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     expect(audit).toMatchObject({ actorId: adminA.userId, actorType: 'USER' });
     expect(audit!.metadata).toEqual({ role: 'CONSULTANT', previousStatus: 'ACTIVE' });
 
-    // Revoked role loses access: tenant routes and re-selection both refused.
-    const after = await memberA.browser.json<{ error: { code: string } }>('/api/v1/tenant/members');
+    const after = await memberA.browser.json<ErrorBody>('/api/v1/tenant/members');
     expect(after.status).toBe(403);
     expect(after.body.error.code).toBe('no_active_membership');
     expect((await selectTenant(memberA.browser, tenantA)).status).toBe(403);
@@ -278,37 +270,38 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
 describe('GET /api/v1/admin/tenants (platform operator)', () => {
   it('is refused to anonymous users, tenant admins and inactive staff', async () => {
     expect((await new Browser(server).json('/api/v1/admin/tenants')).status).toBe(401);
-    const tenantAdmin = await adminA.browser.json<{ error: { code: string } }>(
-      '/api/v1/admin/tenants',
-    );
+    const tenantAdmin = await adminA.browser.json<ErrorBody>('/api/v1/admin/tenants');
     expect(tenantAdmin.status).toBe(403);
     expect(tenantAdmin.body.error.code).toBe('not_platform_staff');
 
-    const former = await newUser('former-staff');
+    const former = await newUser('former-staff', true);
     await seedPlatformStaff(owner, former.userId, 'SUPER_ADMIN', false);
-    await enrollMfa(former.browser);
     expect((await former.browser.json('/api/v1/admin/tenants')).status).toBe(403);
   });
 
-  it('lists tenants with counts only; the operator cannot enter a tenant workspace', async () => {
-    const staff = await newUser('operator');
+  it('lists tenants with counts only, paginated; the operator cannot enter a tenant workspace', async () => {
+    const staff = await newUser('operator', true);
     await seedPlatformStaff(owner, staff.userId, 'OPERATOR');
-    await enrollMfa(staff.browser);
-    const res = await staff.browser.json<{ tenants: Record<string, unknown>[] }>(
-      '/api/v1/admin/tenants',
+    const res = await staff.browser.json<Schemas['PlatformTenantPage']>(
+      '/api/v1/admin/tenants?limit=100',
     );
     expect(res.status).toBe(200);
-    const a = res.body.tenants.find((t) => t.id === tenantA)!;
+    const a = res.body.data.find((t) => t.id === tenantA)!;
     expect(Object.keys(a).sort()).toEqual([
-      'activeMembers',
+      'active_members',
       'applications',
-      'createdAt',
+      'created_at',
       'id',
       'name',
       'slug',
       'status',
     ]);
-    expect(a.activeMembers).toBeGreaterThan(0);
+    expect(a.active_members).toBeGreaterThan(0);
+    const one = await staff.browser.json<Schemas['PlatformTenantPage']>(
+      '/api/v1/admin/tenants?limit=1',
+    );
+    expect(one.body.data).toHaveLength(1);
+    expect(one.body.next_cursor).toBe(one.body.data[0]!.id);
 
     // No membership -> no tenant context -> no tenant data.
     expect((await selectTenant(staff.browser, tenantA)).status).toBe(403);

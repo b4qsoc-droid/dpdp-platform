@@ -55,7 +55,15 @@ pnpm infra:reset      # stop and DELETE local data volumes
 pnpm --filter @dpdp/database exec prisma migrate dev --name <short_name>   # new migration (D1 review)
 pnpm db:status         # migration status
 pnpm lint; pnpm typecheck; pnpm test; pnpm format:check
+pnpm --filter @dpdp/shared-types generate   # regenerate API types after editing docs/openapi.yaml
+docker run --rm -v "${PWD}:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo   # secret scan
 ```
+
+CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main`:
+frozen-lockfile install, lint, typecheck, format check, a stale-types check, `prisma migrate
+deploy` on a fresh PostgreSQL, a schema drift check, `db:verify-security`, all tests (with
+Postgres, Redis and Mailpit service containers) and a gitleaks scan of the full history. Secrets
+in CI are random per run; no repository secrets are needed.
 
 `pnpm test` needs `pnpm infra:up` running. The database and auth suites create throwaway
 databases (`dpdp_test_database`, `dpdp_test_auth`), use Redis db 1 and send synthetic emails to
@@ -69,6 +77,8 @@ Mailpit. They never touch the `dpdp` development database.
 - `CLAUDE.md`: rules for every developer and AI session
 - `docs/ARCHITECTURE.md`: system architecture, decisions, versions
 - `docs/DATABASE_SCHEMA.md`: shared schema, isolation and ledger design
+- `docs/openapi.yaml`: REST contract (OpenAPI 3.1); `docs/events.md`: outbox event catalogue
+- `docs/adr/`: architecture decision records
 - Further documents (PRD, DFD, API contracts, developer tasks, roadmap, acceptance criteria)
   are added in later foundation steps.
 

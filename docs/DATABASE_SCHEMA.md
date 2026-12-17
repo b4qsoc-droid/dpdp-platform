@@ -217,6 +217,8 @@ pnpm db:verify-security; pnpm db:generate
 - `sessions.ip_address` / `user_agent` hold raw values (Better Auth). They live only in identity
   tables readable by `dpdp_auth`, and sessions are deleted on expiry/sign-out. Audit rows store
   HMACs instead.
+- `sessions.expires_at` is sign-in + 8 h and is never extended. `sessions.updated_at` is the last
+  activity (touched at most once a minute) and drives the 30-minute idle timeout.
 - `sessions.active_tenant_id` and `sessions.mfa_verified_at` are written only by the server
   (`input: false` in Better Auth): the selected tenant after an ACTIVE-membership check, and the
   time this session passed a TOTP/backup-code check.

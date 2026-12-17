@@ -25,6 +25,7 @@ import type {
 } from './context.js';
 import type { AuthEnv } from './env.js';
 import { HttpError, forbidden, unauthenticated } from './errors.js';
+import { sessionActivity } from './session-policy.js';
 
 export interface ResolverDeps {
   auth: Auth;
@@ -54,7 +55,7 @@ function requestHashes(request: Request, hasher: LookupHasher) {
   };
 }
 
-/** Validates the session cookie and applies the absolute session lifetime. */
+/** Validates the session cookie and applies the absolute and idle session limits. */
 export async function resolveSession(
   { auth, env }: ResolverDeps,
   request: Request,
@@ -66,10 +67,16 @@ export async function resolveSession(
   if (!response) return null;
   const { session, user } = response;
   const createdAt = new Date(session.createdAt);
-  if (Date.now() - createdAt.getTime() > env.SESSION_MAX_AGE_SECONDS * 1000) {
+  // Better Auth's before-hook applies the same policy; checked again here (defence in depth).
+  const activity = sessionActivity(session, env);
+  if (activity === 'idle_expired' || activity === 'absolute_expired') {
     const ctx = await auth.$context;
     await ctx.internalAdapter.deleteSession(session.token);
     return null;
+  }
+  if (activity === 'touch') {
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.updateSession(session.token, { updatedAt: new Date() });
   }
   const mfaVerifiedAt = (session as { mfaVerifiedAt?: Date | string | null }).mfaVerifiedAt ?? null;
   const activeTenantId = (session as { activeTenantId?: string | null }).activeTenantId ?? null;

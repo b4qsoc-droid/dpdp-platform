@@ -4,7 +4,7 @@ import type { MembershipRole, PlatformRole, TenantStatus } from '@dpdp/database'
 import { mintPlatformContext, mintTenantContext } from '@dpdp/database/internal';
 import { describe, expect, it } from 'vitest';
 import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from '../src/context.js';
-import { ACTIONS, MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
+import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
 
 const session = {} as SessionInfo;
 
@@ -80,11 +80,32 @@ describe('can(): tenant users', () => {
     }
   });
 
-  it('client admin needs MFA for everything', () => {
-    expect(can(tenantCtx('CLIENT_ADMIN', { mfa: false }), 'read', { module: 'consent' })).toEqual({
-      allowed: false,
-      reason: 'mfa_required',
+  it.each(['CLIENT_ADMIN', 'PRIVACY_OFFICER', 'CONSULTANT', 'AUDITOR'] as const)(
+    '%s needs an MFA-verified session for every action',
+    (role) => {
+      const ctx = tenantCtx(role, { mfa: false });
+      for (const module of MODULES) {
+        for (const action of ACTIONS) {
+          expect(
+            can(ctx, action, { module, ownerUserId: ctx.userId }),
+            `${module} ${action}`,
+          ).toEqual({ allowed: false, reason: 'mfa_required' });
+        }
+      }
+    },
+  );
+
+  it('MFA is optional for DEPARTMENT_OWNER', () => {
+    const ctx = tenantCtx('DEPARTMENT_OWNER', { mfa: false });
+    expect(can(ctx, 'read', { module: 'ropa', ownerUserId: ctx.userId })).toEqual({
+      allowed: true,
     });
+    expect(can(ctx, 'update', { module: 'ropa', ownerUserId: ctx.userId })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('client admin with MFA can manage the tenant', () => {
     expect(can(tenantCtx('CLIENT_ADMIN'), 'manage', { module: 'tenant_admin' })).toEqual({
       allowed: true,
     });
@@ -132,7 +153,119 @@ describe('can(): tenant users', () => {
       allowed: false,
       reason: 'out_of_scope',
     });
-    expect(can(ctx, 'read', { module: 'ropa' })).toEqual({ allowed: true });
+    // Unfiltered module-level list reads are refused; the filter must be named.
+    expect(can(ctx, 'read', { module: 'ropa' })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+    expect(can(ctx, 'read', { module: 'ropa', ownerUserId: ctx.userId })).toEqual({
+      allowed: true,
+    });
+    expect(can(ctx, 'read', { module: 'ropa', departmentId: dept })).toEqual({ allowed: true });
+    expect(can(ctx, 'read', { module: 'ropa', departmentId: randomUUID() })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+    expect(can(ctx, 'create', { module: 'ropa' })).toEqual({ allowed: true });
+  });
+
+  it('department owner: privacy requests only when assigned to them', () => {
+    const dept = randomUUID();
+    const ctx = tenantCtx('DEPARTMENT_OWNER', { scopes: [{ type: 'DEPARTMENT', value: dept }] });
+    for (const action of ['read', 'update'] as const) {
+      expect(can(ctx, action, { module: 'privacy_requests', ownerUserId: ctx.userId })).toEqual({
+        allowed: true,
+      });
+      expect(
+        can(ctx, action, {
+          module: 'privacy_requests',
+          ownerUserId: randomUUID(),
+          departmentId: dept,
+        }),
+      ).toEqual({ allowed: false, reason: 'out_of_scope' });
+      expect(can(ctx, action, { module: 'privacy_requests' })).toEqual({
+        allowed: false,
+        reason: 'out_of_scope',
+      });
+    }
+    for (const action of ['create', 'delete', 'approve', 'export', 'manage'] as const) {
+      expect(can(ctx, action, { module: 'privacy_requests', ownerUserId: ctx.userId })).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+    }
+  });
+
+  it('nobody can delete consent, evidence, privacy requests, grievances, audits or incidents', () => {
+    expect([...NO_DELETE_MODULES].sort()).toEqual(
+      ['audits', 'consent', 'evidence', 'grievances', 'incidents', 'privacy_requests'].sort(),
+    );
+    for (const role of Object.keys(ROLE_GRANTS) as MembershipRole[]) {
+      const auditId = randomUUID();
+      const ctx = tenantCtx(role, { scopes: [{ type: 'AUDIT', value: auditId }] });
+      for (const module of NO_DELETE_MODULES) {
+        expect(ROLE_GRANTS[role][module] ?? [], `${role} ${module}`).not.toContain('delete');
+        expect(
+          can(ctx, 'delete', { module, ownerUserId: ctx.userId, auditId }),
+          `${role} ${module}`,
+        ).toEqual({ allowed: false, reason: 'role_not_permitted' });
+      }
+    }
+    // Other modules keep delete for the roles that had it.
+    expect(can(tenantCtx('CLIENT_ADMIN'), 'delete', { module: 'ropa' })).toEqual({ allowed: true });
+    expect(can(tenantCtx('PRIVACY_OFFICER'), 'delete', { module: 'vendors' })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('auditor with no audit scope is denied everywhere', () => {
+    const ctx = tenantCtx('AUDITOR');
+    for (const module of MODULES) {
+      for (const action of ['read', 'export'] as const) {
+        const granted = ROLE_GRANTS.AUDITOR[module]?.includes(action) ?? false;
+        expect(can(ctx, action, { module, auditId: randomUUID() }), `${module} ${action}`).toEqual({
+          allowed: false,
+          reason: granted ? 'out_of_scope' : 'role_not_permitted',
+        });
+      }
+    }
+    // A MODULE or DEPARTMENT scope is not an audit scope.
+    const moduleOnly = tenantCtx('AUDITOR', { scopes: [{ type: 'MODULE', value: 'ropa' }] });
+    expect(can(moduleOnly, 'read', { module: 'ropa' })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+  });
+
+  it('auditor reads consent only through an audit scope that covers it', () => {
+    expect(ROLE_GRANTS.AUDITOR.consent).toBeUndefined();
+    const auditId = randomUUID();
+    const auditor = tenantCtx('AUDITOR', { scopes: [{ type: 'AUDIT', value: auditId }] });
+    expect(can(auditor, 'read', { module: 'consent', auditId })).toEqual({ allowed: true });
+    expect(can(auditor, 'export', { module: 'consent', auditId })).toEqual({ allowed: true });
+    expect(can(auditor, 'read', { module: 'consent' })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    expect(can(auditor, 'read', { module: 'consent', auditId: randomUUID() })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    expect(can(auditor, 'update', { module: 'consent', auditId })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    // Still subject to MODULE scopes and entitlements.
+    const narrowed = tenantCtx('AUDITOR', {
+      scopes: [
+        { type: 'AUDIT', value: auditId },
+        { type: 'MODULE', value: 'ropa' },
+      ],
+    });
+    expect(can(narrowed, 'read', { module: 'consent', auditId })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
   });
 
   it('module and audit scopes narrow consultants and auditors', () => {

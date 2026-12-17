@@ -4,7 +4,8 @@
  * site-key routes must also declare the permission they need. Undeclared = refused.
  */
 import { randomUUID } from 'node:crypto';
-import { AuditMetadataError, TenantContextError } from '@dpdp/database';
+import { AuditMetadataError, TenantContextError, isUuid } from '@dpdp/database';
+import { PAGINATION, type ErrorEnvelope } from '@dpdp/shared-types';
 import type { z } from 'zod';
 import type {
   ApiKeyRequestContext,
@@ -36,7 +37,45 @@ interface HandlerArgs<C, B> {
   ctx: C;
   params: Readonly<Record<string, string>>;
   body: B;
+  /** Query string. Never a source of tenant identity. */
+  query: URLSearchParams;
   request: Request;
+}
+
+export interface PageRequest {
+  /** Keyset cursor: the last id of the previous page (UUIDv7, so ordered by creation). */
+  cursor: string | null;
+  limit: number;
+}
+
+/** Parses `?cursor=&limit=` (blueprint section 15). Invalid values are a 400, not a silent default. */
+export function parsePage(query: URLSearchParams): PageRequest {
+  const rawLimit = query.get('limit');
+  const limit = rawLimit === null ? PAGINATION.defaultLimit : Number(rawLimit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > PAGINATION.maxLimit) {
+    throw new HttpError(
+      400,
+      'invalid_query',
+      `limit must be an integer from 1 to ${PAGINATION.maxLimit}`,
+    );
+  }
+  const cursor = query.get('cursor');
+  if (cursor !== null && !isUuid(cursor))
+    throw new HttpError(400, 'invalid_query', 'cursor is invalid');
+  return { cursor, limit };
+}
+
+/** Builds a page from `limit + 1` fetched rows. */
+export function toPage<T>(
+  rows: T[],
+  limit: number,
+  idOf: (row: T) => string,
+): { data: T[]; next_cursor: string | null } {
+  const data = rows.slice(0, limit);
+  return {
+    data,
+    next_cursor: rows.length > limit && data.length ? idOf(data[data.length - 1]!) : null,
+  };
 }
 
 interface BaseRoute<C, S extends z.ZodType | undefined> {
@@ -162,11 +201,10 @@ function json(
 }
 
 function errorResponse(error: HttpError, requestId: string): Response {
-  return json(
-    error.status,
-    { error: { code: error.code, message: error.message, requestId } },
-    requestId,
-  );
+  const body: ErrorEnvelope = {
+    error: { code: error.code, message: error.message, request_id: requestId },
+  };
+  return json(error.status, body, requestId);
 }
 
 export interface Router {
@@ -231,6 +269,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         ctx,
         params,
         body,
+        query: url.searchParams,
         request,
       });
 

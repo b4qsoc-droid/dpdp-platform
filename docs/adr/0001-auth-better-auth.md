@@ -2,9 +2,9 @@
 
 | Field    | Value                                                               |
 | -------- | ------------------------------------------------------------------- |
-| Status   | **Proposed: pending product owner sign-off**                        |
+| Status   | **Accepted** (product owner approval, 17 Dec 2026)                  |
 | Date     | 17 Dec 2026                                                         |
-| Deciders | Principal architect (proposed), product owner (approves)            |
+| Deciders | Principal architect (proposed), product owner (approved)            |
 | Affects  | M04 Authentication, M05 RBAC, T03 acceptance tests, `packages/auth` |
 
 ## Context
@@ -82,6 +82,16 @@ verified user id and an MFA flag.
 
 ## Sign-off
 
-- [ ] Product owner approves "Better Auth, self-hosted" as meeting M04 "managed auth".
-- [ ] Or: the product owner names a hosted IdP. Then plan the change before 20 Dec to keep the
-      26 Dec date.
+- [x] Product owner approves "Better Auth, self-hosted" as meeting M04 "managed auth"
+      (17 Dec 2026).
+- [ ] ~~Or: the product owner names a hosted IdP.~~ Not applicable.
+
+## Follow-up decisions (product owner, 17 Dec 2026)
+
+- **MFA roles.** An MFA-verified session is required for client admins, privacy officers,
+  consultants, auditors and all platform staff. MFA is optional for department owners.
+  Enforced in `packages/auth/src/rbac.ts` (`MFA_REQUIRED_ROLES`, `canPlatform`).
+- **Session lifetime.** Better Auth's own session expiry is the same 8-hour absolute limit
+  (`expiresIn` = `SESSION_MAX_AGE_SECONDS`, `disableSessionRefresh: true`), so `/api/auth/*`
+  enforces it natively. The 30-minute idle timeout is enforced on `sessions.updated_at` by a
+  Better Auth before-hook and by the `/api/v1` session resolver (`session-policy.ts`).

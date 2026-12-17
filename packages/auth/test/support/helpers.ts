@@ -3,7 +3,7 @@
  * to Mailpit), a cookie-jar "browser", Mailpit lookups and an RFC 6238 TOTP generator.
  * All identities are synthetic (@example.test).
  */
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { createOwnerClient, type OwnerClient } from '@dpdp/database/test-support';
 import { inject } from 'vitest';
 import { loadAuthEnv } from '../../src/env.js';
@@ -27,8 +27,11 @@ export const uniqueEmail = (label = 'user') =>
   `${label}-${randomBytes(5).toString('hex')}@example.test`;
 export const PASSWORD = 'correct-horse-battery-9';
 
-let ipCounter = 1;
-const nextIp = () => `198.51.100.${(ipCounter++ % 250) + 1}`;
+/**
+ * A random client IP per browser. Test files run in fresh module scopes against one Redis db, so a
+ * per-file counter would reuse addresses (and their rate-limit buckets) across files.
+ */
+const nextIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 
 interface FetchOptions {
   method?: string;
@@ -235,5 +238,5 @@ export async function signInWithTotp(
 }
 
 export async function selectTenant(browser: Browser, tenantId: string) {
-  return browser.json('/api/v1/session/tenant', { method: 'PUT', body: { tenantId } });
+  return browser.json('/api/v1/session/tenant', { method: 'PUT', body: { tenant_id: tenantId } });
 }

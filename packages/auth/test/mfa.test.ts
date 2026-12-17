@@ -50,22 +50,14 @@ async function adminInNewTenant() {
 
 describe('client admin MFA enforcement', () => {
   it('refuses admin routes until MFA is enrolled and verified in this session', async () => {
-    const { browser } = await adminInNewTenant();
+    const { browser, tenantId } = await adminInNewTenant();
     const before = await browser.json<{ error: { code: string } }>('/api/v1/tenant/members');
     expect(before.status).toBe(403);
     expect(before.body.error.code).toBe('mfa_required');
 
     await enrollMfa(browser);
     // Enrolment replaces the session; tenant selection must be made again on the new session.
-    expect(
-      (
-        await selectTenant(
-          browser,
-          (await browser.json<{ memberships: { tenantId: string }[] }>('/api/v1/me')).body
-            .memberships[0]!.tenantId,
-        )
-      ).status,
-    ).toBe(200);
+    expect((await selectTenant(browser, tenantId)).status).toBe(200);
     expect((await browser.json('/api/v1/tenant/members')).status).toBe(200);
   });
 
@@ -122,11 +114,37 @@ describe('client admin MFA enforcement', () => {
     expect(fresh.sessionToken()).toBeUndefined();
   });
 
-  it('does not require MFA for non-admin roles', async () => {
+  it.each(['PRIVACY_OFFICER', 'CONSULTANT', 'AUDITOR'] as const)(
+    'requires MFA for %s (product decision)',
+    async (role) => {
+      const browser = new Browser(server);
+      const userId = await signUpVerifiedAndSignIn(browser, uniqueEmail(role.toLowerCase()));
+      const tenant = await seedTenant(owner, userId);
+      await seedMembership(owner, tenant.id, userId, role);
+      expect((await selectTenant(browser, tenant.id)).status).toBe(200);
+      const res = await browser.json<{ error: { code: string } }>('/api/v1/tenant/members');
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('mfa_required');
+    },
+  );
+
+  it('keeps MFA optional for DEPARTMENT_OWNER (denied only by role, never for missing MFA)', async () => {
+    const browser = new Browser(server);
+    const userId = await signUpVerifiedAndSignIn(browser, uniqueEmail('dept-owner'));
+    const tenant = await seedTenant(owner, userId);
+    await seedMembership(owner, tenant.id, userId, 'DEPARTMENT_OWNER');
+    expect((await selectTenant(browser, tenant.id)).status).toBe(200);
+    const res = await browser.json<{ error: { code: string } }>('/api/v1/tenant/members');
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('role_not_permitted');
+  });
+
+  it('a privacy officer with a verified MFA session can read members', async () => {
     const browser = new Browser(server);
     const userId = await signUpVerifiedAndSignIn(browser, uniqueEmail('officer'));
     const tenant = await seedTenant(owner, userId);
     await seedMembership(owner, tenant.id, userId, 'PRIVACY_OFFICER');
+    await enrollMfa(browser);
     await selectTenant(browser, tenant.id);
     expect((await browser.json('/api/v1/tenant/members')).status).toBe(200);
   });

@@ -1,0 +1,71 @@
+/**
+ * @dpdp/shared-types: types generated from docs/openapi.yaml (do not edit src/generated/),
+ * plus API conventions shared by server and clients.
+ */
+import type { components } from './generated/openapi.js';
+
+export type { components, operations, paths, webhooks } from './generated/openapi.js';
+
+export type Schemas = components['schemas'];
+export type ErrorEnvelope = Schemas['ErrorEnvelope'];
+
+/** Cursor pagination limits (blueprint section 15). */
+export const PAGINATION = Object.freeze({ defaultLimit: 50, maxLimit: 100 });
+
+// ---- Events (docs/events.md) ---------------------------------------------------------
+
+export type EventType = Schemas['EventType'];
+
+/** Every outbox event type. A test checks this list against docs/openapi.yaml and docs/events.md. */
+export const EVENT_TYPES = [
+  'consent.granted',
+  'consent.denied',
+  'consent.withdrawn',
+  'notice.published',
+  'privacy_request.created',
+  'privacy_request.status_changed',
+  'grievance.created',
+  'grievance.status_changed',
+  'incident.created',
+  'deletion_task.completed',
+  'membership.revoked',
+  'report.ready',
+] as const satisfies readonly EventType[];
+
+// Compile-time check that EVENT_TYPES covers the whole EventType enum.
+type MissingEventTypes = Exclude<EventType, (typeof EVENT_TYPES)[number]>;
+export const _eventTypesAreExhaustive: MissingEventTypes extends never ? true : never = true;
+
+/** Envelope + typed `data` for each event type. */
+export interface EventByType {
+  'consent.granted': Schemas['ConsentGrantedEvent'];
+  'consent.denied': Schemas['ConsentDeniedEvent'];
+  'consent.withdrawn': Schemas['ConsentWithdrawnEvent'];
+  'notice.published': Schemas['NoticePublishedEvent'];
+  'privacy_request.created': Schemas['PrivacyRequestCreatedEvent'];
+  'privacy_request.status_changed': Schemas['PrivacyRequestStatusChangedEvent'];
+  'grievance.created': Schemas['GrievanceCreatedEvent'];
+  'grievance.status_changed': Schemas['GrievanceStatusChangedEvent'];
+  'incident.created': Schemas['IncidentCreatedEvent'];
+  'deletion_task.completed': Schemas['DeletionTaskCompletedEvent'];
+  'membership.revoked': Schemas['MembershipRevokedEvent'];
+  'report.ready': Schemas['ReportReadyEvent'];
+}
+
+export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
+
+/** Schema version per event type. Bump on any breaking change to `data` (docs/events.md). */
+export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze({
+  'consent.granted': 1,
+  'consent.denied': 1,
+  'consent.withdrawn': 1,
+  'notice.published': 1,
+  'privacy_request.created': 1,
+  'privacy_request.status_changed': 1,
+  'grievance.created': 1,
+  'grievance.status_changed': 1,
+  'incident.created': 1,
+  'deletion_task.completed': 1,
+  'membership.revoked': 1,
+  'report.ready': 1,
+});

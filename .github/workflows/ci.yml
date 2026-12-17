@@ -1,0 +1,169 @@
+# Continuous integration. Must stay green: never disable a step to make a change pass (CLAUDE.md rule 7).
+#
+# All secrets are generated randomly per run and masked. No repository secrets are needed and no
+# real or production data is used: tests create synthetic records in throwaway databases.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Lint, typecheck, migrate, verify, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:18.7-alpine3.25
+        env:
+          POSTGRES_USER: dpdp_owner
+          POSTGRES_DB: dpdp
+          # Bootstrap only: replaced by a random password in "Configure services" below.
+          POSTGRES_PASSWORD: ci-bootstrap-only
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U dpdp_owner -d dpdp"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8.6.10-alpine3.23
+        ports: ['16379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mailpit:
+        image: axllent/mailpit:v1.35.1
+        ports: ['11025:1025', '18025:8025']
+
+    env:
+      APP_BASE_URL: http://localhost:3000
+      PUBLIC_BASE_URL: http://localhost:3000
+      BETTER_AUTH_URL: http://localhost:3000
+      SESSION_MAX_AGE_SECONDS: '28800'
+      SESSION_IDLE_TIMEOUT_SECONDS: '1800'
+      SMTP_HOST: localhost
+      SMTP_PORT: '11025'
+      SMTP_SECURE: 'false'
+      SMTP_FROM: 'DPDP Platform CI <no-reply@localhost>'
+      MAILPIT_UI_HOST_PORT: '18025'
+      ENCRYPTION_ACTIVE_KEY_VERSION: '1'
+      RATE_LIMIT_AUTH_PER_MINUTE: '10'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm (version from package.json "packageManager")
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js (version from .node-version)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Generate per-run secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          put() { echo "::add-mask::$2"; echo "$1=$2" >> "$GITHUB_ENV"; }
+          owner_pw=$(openssl rand -hex 24)
+          app_pw=$(openssl rand -hex 24)
+          auth_pw=$(openssl rand -hex 24)
+          platform_pw=$(openssl rand -hex 24)
+          redis_pw=$(openssl rand -hex 24)
+          put POSTGRES_OWNER_PASSWORD "$owner_pw"
+          put DPDP_APP_DB_PASSWORD "$app_pw"
+          put DPDP_AUTH_DB_PASSWORD "$auth_pw"
+          put DPDP_PLATFORM_DB_PASSWORD "$platform_pw"
+          put REDIS_PASSWORD "$redis_pw"
+          put BETTER_AUTH_SECRET "$(openssl rand -hex 32)"
+          put ENCRYPTION_MASTER_KEY_V1 "$(openssl rand -base64 32)"
+          put LOOKUP_HMAC_KEY "$(openssl rand -base64 32)"
+          put DATABASE_MIGRATION_URL "postgresql://dpdp_owner:${owner_pw}@localhost:15432/dpdp"
+          put DATABASE_URL "postgresql://dpdp_app:${app_pw}@localhost:15432/dpdp"
+          put DATABASE_AUTH_URL "postgresql://dpdp_auth:${auth_pw}@localhost:15432/dpdp"
+          put DATABASE_PLATFORM_URL "postgresql://dpdp_platform:${platform_pw}@localhost:15432/dpdp"
+          put REDIS_URL "redis://:${redis_pw}@localhost:16379/0"
+
+      - name: Configure services (database roles, Redis password and eviction policy)
+        shell: bash
+        env:
+          PG: ${{ job.services.postgres.id }}
+          REDIS: ${{ job.services.redis.id }}
+        run: |
+          set -euo pipefail
+          # Same role bootstrap as local Docker. Runs inside the container over the local socket.
+          docker exec -i \
+            -e POSTGRES_USER=dpdp_owner -e POSTGRES_DB=dpdp \
+            -e DPDP_APP_DB_PASSWORD -e DPDP_AUTH_DB_PASSWORD -e DPDP_PLATFORM_DB_PASSWORD \
+            "$PG" sh -s < infrastructure/docker/postgres/init/01-roles.sh
+          # Secrets go through stdin, never the command line.
+          printf "ALTER ROLE dpdp_owner PASSWORD '%s';\n" "$POSTGRES_OWNER_PASSWORD" \
+            | docker exec -i "$PG" psql -v ON_ERROR_STOP=1 -q -U dpdp_owner -d dpdp
+          # Match docker-compose.yml: password required, never evict queued jobs.
+          printf 'CONFIG SET maxmemory-policy noeviction\nCONFIG SET requirepass %s\n' "$REDIS_PASSWORD" \
+            | docker exec -i "$REDIS" redis-cli
+          printf 'AUTH %s\nPING\n' "$REDIS_PASSWORD" | docker exec -i "$REDIS" redis-cli | grep -q PONG
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: API types are up to date with docs/openapi.yaml
+        shell: bash
+        run: |
+          pnpm --filter @dpdp/shared-types generate
+          if [ -n "$(git status --porcelain -- packages/shared-types)" ]; then
+            git status --porcelain -- packages/shared-types
+            echo "::error::Generated API types are stale. Run: pnpm --filter @dpdp/shared-types generate"
+            exit 1
+          fi
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Apply migrations to a fresh database (prisma migrate deploy)
+        run: pnpm db:deploy
+
+      - name: Schema drift check (migrations match prisma/schema)
+        run: pnpm --filter @dpdp/database exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+
+      - name: Database security verification
+        run: pnpm db:verify-security
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+  secret-scan:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --verbose --exit-code 1 /repo

@@ -75,11 +75,37 @@ const deny = (reason: Extract<Decision, { allowed: false }>['reason']): Decision
   reason,
 });
 
-/** Roles that must have an MFA-verified session for any tenant action. */
-export const MFA_REQUIRED_ROLES: ReadonlySet<MembershipRole> = new Set(['CLIENT_ADMIN']);
+/**
+ * Roles that must have an MFA-verified session for any tenant action (product owner decision,
+ * 17 Dec 2026). MFA is optional for DEPARTMENT_OWNER. Platform staff always need MFA (canPlatform).
+ */
+export const MFA_REQUIRED_ROLES: ReadonlySet<MembershipRole> = new Set([
+  'CLIENT_ADMIN',
+  'PRIVACY_OFFICER',
+  'CONSULTANT',
+  'AUDITOR',
+]);
 
 /** Modules that need no plan entitlement. */
 const ALWAYS_ENTITLED: ReadonlySet<ModuleKey> = new Set(['tenant_admin']);
+
+/**
+ * Records that are never hard-deleted by any role (legal/audit trail). Their lifecycle ends through
+ * state transitions on 'update': close (grievances, incidents, audits), refuse/close (privacy
+ * requests), withdraw (consent), expire (evidence). can() also refuses 'delete' on these modules
+ * outright, so a future grant cannot reintroduce it.
+ */
+export const NO_DELETE_MODULES: ReadonlySet<ModuleKey> = new Set([
+  'consent',
+  'evidence',
+  'privacy_requests',
+  'grievances',
+  'audits',
+  'incidents',
+]);
+
+/** Modules an auditor may read only through an audit scope that covers them (see tenantUserCan). */
+const AUDIT_SCOPED_MODULES: ReadonlySet<ModuleKey> = new Set(['consent']);
 
 const ALL: readonly Action[] = ACTIONS;
 const WORK: readonly Action[] = ['read', 'create', 'update', 'delete', 'approve', 'export'];
@@ -90,7 +116,12 @@ function grant(
   modules: readonly ModuleKey[],
   actions: readonly Action[],
 ): Partial<Record<ModuleKey, readonly Action[]>> {
-  return Object.fromEntries(modules.map((m) => [m, actions]));
+  return Object.fromEntries(
+    modules.map((m) => [
+      m,
+      NO_DELETE_MODULES.has(m) ? actions.filter((a) => a !== 'delete') : actions,
+    ]),
+  );
 }
 
 const BUSINESS_MODULES = MODULES.filter((m) => m !== 'tenant_admin');
@@ -106,10 +137,11 @@ export const ROLE_GRANTS: Readonly<
     reports: ['read'],
   },
   // Contributes to objects they own or that sit in their department scope.
-  DEPARTMENT_OWNER: grant(
-    ['ropa', 'vendors', 'risk', 'compliance', 'evidence', 'incidents'],
-    CONTRIBUTE,
-  ),
+  DEPARTMENT_OWNER: {
+    ...grant(['ropa', 'vendors', 'risk', 'compliance', 'evidence', 'incidents'], CONTRIBUTE),
+    // Only requests assigned to them (ownerUserId = assignee); see tenantUserCan.
+    privacy_requests: ['read', 'update'],
+  },
   AUDITOR: grant(
     [
       'compliance',
@@ -122,7 +154,7 @@ export const ROLE_GRANTS: Readonly<
       'vendors',
       'incidents',
       'notices',
-      'consent',
+      // 'consent' is deliberately absent: it is reachable only via an audit scope (AUDIT_SCOPED_MODULES).
     ],
     READ_EXPORT,
   ),
@@ -147,8 +179,19 @@ function tenantUserCan(ctx: TenantRequestContext, action: Action, resource: Reso
   if (!ALWAYS_ENTITLED.has(resource.module) && !ctx.entitlements.has(`module.${resource.module}`)) {
     return deny('module_not_entitled');
   }
+  if (action === 'delete' && NO_DELETE_MODULES.has(resource.module)) {
+    return deny('role_not_permitted');
+  }
+  const auditScopes =
+    ctx.role === 'AUDITOR' ? ctx.scopes.filter((s) => s.type === 'AUDIT').map((s) => s.value) : [];
   const allowed = ROLE_GRANTS[ctx.role][resource.module];
-  if (!allowed?.includes(action)) return deny('role_not_permitted');
+  const coveredByAudit =
+    ctx.role === 'AUDITOR' &&
+    AUDIT_SCOPED_MODULES.has(resource.module) &&
+    READ_EXPORT.includes(action) &&
+    resource.auditId != null &&
+    auditScopes.includes(resource.auditId);
+  if (!allowed?.includes(action) && !coveredByAudit) return deny('role_not_permitted');
 
   if (ctx.role === 'CLIENT_ADMIN' || ctx.role === 'PRIVACY_OFFICER') return ALLOW;
 
@@ -158,9 +201,9 @@ function tenantUserCan(ctx: TenantRequestContext, action: Action, resource: Reso
     return deny('out_of_scope');
 
   if (ctx.role === 'AUDITOR') {
-    const auditScopes = ctx.scopes.filter((s) => s.type === 'AUDIT').map((s) => s.value);
+    // An auditor with no AUDIT scope has no engagement to work on: denied everywhere.
+    if (auditScopes.length === 0) return deny('out_of_scope');
     if (
-      auditScopes.length > 0 &&
       resource.module === 'audits' &&
       (!resource.auditId || !auditScopes.includes(resource.auditId))
     ) {
@@ -173,12 +216,16 @@ function tenantUserCan(ctx: TenantRequestContext, action: Action, resource: Reso
     const departments = ctx.scopes.filter((s) => s.type === 'DEPARTMENT').map((s) => s.value);
     const isObject = resource.ownerUserId !== undefined || resource.departmentId !== undefined;
     if (!isObject) {
-      // Module-level read/create only. Listing services must filter rows to the user's scope.
-      return action === 'read' || action === 'create' ? ALLOW : deny('out_of_scope');
+      // Module-level create only. List reads must carry the owner/department filter they apply
+      // (ownerUserId = caller, or departmentId within their scope); an unfiltered read is refused.
+      return action === 'create' ? ALLOW : deny('out_of_scope');
     }
     const owns = resource.ownerUserId != null && resource.ownerUserId === ctx.userId;
+    // Privacy requests are visible only to their assignee, never by department.
     const inDepartment =
-      resource.departmentId != null && departments.includes(resource.departmentId);
+      resource.module !== 'privacy_requests' &&
+      resource.departmentId != null &&
+      departments.includes(resource.departmentId);
     return owns || inDepartment ? ALLOW : deny('out_of_scope');
   }
 

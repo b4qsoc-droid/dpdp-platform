@@ -43,7 +43,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | `packages/database`     | Prisma schema, migrations, RLS, `withTenant` & audit writers     | D1        |
 | `packages/auth`         | Better Auth, sessions, MFA, tenant resolution, RBAC, routes      | D1        |
 | `packages/crypto`       | Envelope encryption, lookup HMACs, API key format                | D1        |
-| `packages/shared-types` | Zod schemas, API contracts, error envelope, enums                | D1        |
+| `packages/shared-types` | Types generated from `docs/openapi.yaml`, events, pagination     | D1        |
 | `packages/ui`           | Design system (shadcn/ui based)                                  | D1        |
 | `packages/consent`      | Purposes, notices, consent ledger, processing validation         | D2        |
 | `packages/privacy`      | Privacy centre, rights requests, grievances, nominations         | D2        |
@@ -64,7 +64,7 @@ update docs → open a PR to `develop` with acceptance evidence and known limita
 ## Prompt pattern for AI-assisted work
 
 "Implement [module ID] only. Read CLAUDE.md, docs/ARCHITECTURE.md, docs/DATABASE_SCHEMA.md and
-docs/API_CONTRACTS.md. Deliver working database, API and UI with tenant isolation, state
+docs/openapi.yaml and docs/events.md. Deliver working database, API and UI with tenant isolation, state
 transitions, audit events, tests and docs. List files changed, test results, limitations and
 dependencies. Do not claim completion until acceptance tests pass."
 
@@ -78,7 +78,18 @@ pnpm db:deploy               # apply migrations
 pnpm db:generate             # generate Prisma client
 pnpm db:verify-security      # RLS / ledger / privilege verification (must be 100% PASS)
 pnpm lint; pnpm typecheck; pnpm test
+pnpm --filter @dpdp/shared-types generate   # after editing docs/openapi.yaml (CI checks it)
 ```
+
+## API and session rules
+
+- Change `docs/openapi.yaml` first, regenerate types, then implement. JSON keys are snake_case.
+  Errors use `{ error: { code, message, request_id } }`. Lists use cursor pagination
+  (`parsePage`/`toPage`). New outbox events go in `docs/events.md` and the spec's `webhooks`.
+- MFA is required for CLIENT_ADMIN, PRIVACY_OFFICER, CONSULTANT, AUDITOR and platform staff;
+  optional for DEPARTMENT_OWNER (ADR 0001, approved 17 Dec 2026).
+- Sessions: 8 h absolute (Better Auth `expiresIn`, no refresh) and 30 min idle
+  (`session-policy.ts`). Do not enable Better Auth's cookie cache or session refresh.
 
 ## Data access and authorisation in code
 

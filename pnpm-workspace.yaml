@@ -8,3 +8,9 @@ allowBuilds:
   '@prisma/engines': true
   esbuild: true
   prisma: true
+
+# openapi-typescript 7.13.0 declares a TypeScript ^5 peer. It generates correctly with
+# TypeScript 6.0.3 (the generated file typechecks, and CI regenerates it and checks it is unchanged).
+# This rewrites only that package's typescript peer range. Remove when it supports TypeScript 6.
+overrides:
+  'openapi-typescript>typescript:peer': '6.0.3'

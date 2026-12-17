@@ -6,3 +6,4 @@ coverage
 packages/database/src/generated
 packages/database/prisma/migrations
 *.prisma
+packages/shared-types/src/generated

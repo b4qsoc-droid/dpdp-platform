@@ -14,6 +14,7 @@
   "dependencies": {
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
     "better-auth": "1.7.30",
     "ioredis": "6.2.0",
     "nodemailer": "10.6.7",
@@ -25,6 +26,7 @@
     "dotenv": "18.0.10",
     "typescript": "6.0.3",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }

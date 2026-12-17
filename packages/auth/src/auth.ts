@@ -3,6 +3,7 @@
  * hashing, reset tokens, verification tokens, session tokens and TOTP all come from Better Auth.
  *
  * What we add on top:
+ * - fixed 8 h session lifetime (Better Auth) plus a 30 min idle timeout (session-policy.ts);
  * - Redis rate limiting (per IP via Better Auth, per email via a before-hook);
  * - trusted devices disabled, so MFA is asked at every sign-in;
  * - sessions.mfa_verified_at, set only after a successful TOTP/backup-code check, which
@@ -18,6 +19,7 @@ import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { AuthEnv } from './env.js';
 import type { Mailer } from './mailer.js';
 import type { RedisRateLimiter } from './rate-limit.js';
+import { sessionActivity } from './session-policy.js';
 
 export interface CreateAuthDeps {
   env: AuthEnv;
@@ -88,10 +90,11 @@ export function createAuth({ env, mailer, limiter, hasher }: CreateAuthDeps) {
     },
 
     session: {
-      // Idle timeout: the session slides forward when used (at most every 5 minutes).
-      // The absolute 8 h limit is enforced in session.ts.
-      expiresIn: env.SESSION_IDLE_TIMEOUT_SECONDS,
-      updateAge: Math.min(300, Math.floor(env.SESSION_IDLE_TIMEOUT_SECONDS / 2)),
+      // Absolute lifetime, enforced by Better Auth on every endpoint (including /api/auth/*):
+      // expiresAt = sign-in + 8 h and is never extended. The idle timeout is enforced by the
+      // before-hook below and by the /api/v1 resolver (session-policy.ts).
+      expiresIn: env.SESSION_MAX_AGE_SECONDS,
+      disableSessionRefresh: true,
       // No cookie cache: every request reads the session row, so revocation is immediate.
       cookieCache: { enabled: false },
       additionalFields: {
@@ -135,6 +138,23 @@ export function createAuth({ env, mailer, limiter, hasher }: CreateAuthDeps) {
 
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Idle timeout for /api/auth/* requests that carry a session cookie.
+        const token = await ctx.getSignedCookie(
+          ctx.context.authCookies.sessionToken.name,
+          ctx.context.secret,
+        );
+        if (token) {
+          const found = await ctx.context.internalAdapter.findSession(token);
+          if (found) {
+            const activity = sessionActivity(found.session, env);
+            if (activity === 'idle_expired' || activity === 'absolute_expired') {
+              // Deleted before the endpoint runs: it then sees no session (401 where required).
+              await ctx.context.internalAdapter.deleteSession(token);
+            } else if (activity === 'touch') {
+              await ctx.context.internalAdapter.updateSession(token, { updatedAt: new Date() });
+            }
+          }
+        }
         const body = (ctx.body ?? {}) as Record<string, unknown>;
         if (TRUST_DEVICE_PATHS.has(ctx.path) && body.trustDevice) {
           throw new APIError('BAD_REQUEST', {

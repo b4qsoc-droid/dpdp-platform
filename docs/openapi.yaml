@@ -1,0 +1,1269 @@
+openapi: 3.1.0
+info:
+  title: DPDP Platform API
+  version: 0.1.0
+  summary: Phase 1 REST API (prefix /api/v1) and outbound webhook events.
+  description: |
+    Source of truth for the REST contract. TypeScript types are generated from this file into
+    `packages/shared-types/src/generated/openapi.ts` (`pnpm --filter @dpdp/shared-types generate`;
+    CI fails if the generated file is stale).
+
+    `x-status` on every operation:
+      - `implemented`: built, tested, and checked against the route table by a contract test.
+      - `planned`: agreed contract from blueprint section 15. Not implemented; the server returns 404.
+        Request/response shapes may still change in review with the owning developer.
+
+    Conventions (blueprint section 15):
+      - JSON, snake_case fields, UTC ISO-8601 timestamps.
+      - Errors use the envelope `{ "error": { "code", "message", "request_id" } }` with
+        400/401/403/404/405/409/429. Objects in another tenant return 404.
+      - List endpoints use cursor pagination: `?cursor=&limit=` (limit 1-100, default 50) and
+        return `{ "data": [...], "next_cursor": string | null }`.
+      - Create endpoints accept `Idempotency-Key`. Retries with the same key return the first result.
+      - The tenant is never a request parameter. It comes from the session's selected workspace,
+        the API key or the site key. A `tenant_id` sent in a body, path or query is ignored or rejected.
+
+    Authentication endpoints under `/api/auth/*` (sign-up, sign-in, sign-out, password reset,
+    email verification, TOTP) are provided by Better Auth 1.7.30 (ADR 0001) and are not repeated here.
+servers:
+  - url: /api/v1
+tags:
+  - name: identity
+  - name: tenant-admin
+  - name: platform
+  - name: consent
+  - name: privacy
+  - name: governance
+  - name: compliance
+  - name: integrations
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: dpdp.session_token
+      description: >
+        Better Auth session cookie (`__Secure-dpdp.session_token` in production). State-changing
+        requests must also send an `Origin` header equal to the application origin.
+    apiKey:
+      type: http
+      scheme: bearer
+      description: Server API key `dpdp_<live|test>_<prefix>_<secret>`. Never used in browsers.
+    siteKey:
+      type: apiKey
+      in: header
+      name: X-Site-Key
+      description: Public SDK site key. Valid only with an `Origin` that is a VERIFIED domain of the application.
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous page's `next_cursor`.
+      schema: { type: string, maxLength: 200 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{8,128}$' }
+
+  responses:
+    BadRequest:
+      description: Invalid body or query.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    Unauthenticated:
+      description: Missing or invalid credential.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    Forbidden:
+      description: Authenticated but not permitted (role, scope, MFA, entitlement, tenant status, origin).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    NotFound:
+      description: Not found, or the object belongs to another tenant.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    Conflict:
+      description: State conflict.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    TooManyRequests:
+      description: Rate limited. See `Retry-After`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code, e.g. `unauthenticated`, `mfa_required`, `not_found`.
+            message: { type: string }
+            request_id: { type: string, format: uuid }
+
+    PageInfo:
+      type: object
+      required: [next_cursor]
+      properties:
+        next_cursor: { type: [string, 'null'] }
+
+    MembershipRole:
+      type: string
+      enum: [CLIENT_ADMIN, PRIVACY_OFFICER, CONSULTANT, DEPARTMENT_OWNER, AUDITOR]
+    MembershipStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, REVOKED]
+    TenantStatus:
+      type: string
+      enum: [PENDING_VERIFICATION, PROVISIONED, CONFIGURING, ACTIVE, SUSPENDED, OFFBOARDING, CLOSED]
+
+    MeResponse:
+      type: object
+      required: [user, session, memberships]
+      properties:
+        user:
+          type: object
+          required: [id, name, email]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            email: { type: string, format: email }
+        session:
+          type: object
+          required: [email_verified, two_factor_enabled, mfa_verified, active_tenant_id, expires_at]
+          properties:
+            email_verified: { type: boolean }
+            two_factor_enabled: { type: boolean }
+            mfa_verified:
+              type: boolean
+              description: True only if this session passed a TOTP/backup-code check.
+            active_tenant_id: { type: [string, 'null'], format: uuid }
+            expires_at:
+              type: string
+              format: date-time
+              description: Absolute expiry (8 h after sign-in). The 30 min idle timeout can end it earlier.
+        memberships:
+          type: array
+          items:
+            type: object
+            required: [membership_id, role, tenant_id, tenant_name, tenant_status]
+            properties:
+              membership_id: { type: string, format: uuid }
+              role: { $ref: '#/components/schemas/MembershipRole' }
+              tenant_id: { type: string, format: uuid }
+              tenant_name: { type: string }
+              tenant_status: { $ref: '#/components/schemas/TenantStatus' }
+
+    SelectTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+          description: The workspace to select. Accepted only with an ACTIVE membership; re-checked on every request.
+    SelectTenantResponse:
+      type: object
+      required: [active_tenant_id, role, tenant_status]
+      properties:
+        active_tenant_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        tenant_status: { $ref: '#/components/schemas/TenantStatus' }
+
+    Member:
+      type: object
+      required: [membership_id, role, status, created_at, revoked_at, user]
+      properties:
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        status: { $ref: '#/components/schemas/MembershipStatus' }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        user:
+          type: object
+          required: [id, name, email]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            email: { type: string, format: email }
+    MemberPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Member' } }
+    RevokeMembershipResponse:
+      type: object
+      required: [membership_id, status]
+      properties:
+        membership_id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+
+    PlatformTenant:
+      type: object
+      required: [id, slug, name, status, created_at, active_members, applications]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/TenantStatus' }
+        created_at: { type: string, format: date-time }
+        active_members:
+          { type: integer, description: Count only. Operators never see tenant business data. }
+        applications: { type: integer }
+    PlatformTenantPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/PlatformTenant' } }
+
+    # ---- Planned contracts (blueprint section 15). Minimal shapes; refined by the owning developer. ----
+    JobAccepted:
+      type: object
+      required: [job_id, status]
+      properties:
+        job_id: { type: string, format: uuid }
+        status: { type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED] }
+    CreatedResource:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    CreateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name, legal_name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        legal_name: { type: string, minLength: 2, maxLength: 200 }
+        default_locale: { type: string, default: en-IN }
+    InviteUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    CreateApplicationRequest:
+      type: object
+      additionalProperties: false
+      required: [name, environment, domains]
+      properties:
+        name: { type: string }
+        environment: { type: string, enum: [DEVELOPMENT, STAGING, PRODUCTION] }
+        domains:
+          { type: array, items: { type: string, description: Lower-case hostname. }, minItems: 1 }
+    CreatePurposeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, description, ground]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        ground:
+          type: string
+          enum: [CONSENT, LEGITIMATE_USE]
+          description: Legitimate use needs an approved, scoped basis (blueprint). Values mirror the schema enum.
+        data_element_ids: { type: array, items: { type: string, format: uuid } }
+    SdkConfig:
+      type: object
+      description: Published, safe notice and purpose metadata only.
+      required: [application_id, notice_version_id, purposes]
+      properties:
+        application_id: { type: string, format: uuid }
+        notice_version_id: { type: string, format: uuid }
+        locale: { type: string }
+        purposes:
+          type: array
+          items:
+            type: object
+            required: [purpose_id, purpose_version_id, title, required]
+            properties:
+              purpose_id: { type: string, format: uuid }
+              purpose_version_id: { type: string, format: uuid }
+              title: { type: string }
+              required: { type: boolean, description: Optional choices are never preselected. }
+    ConsentEventRequest:
+      type: object
+      additionalProperties: false
+      required: [subject_ref, purpose_version_id, notice_version_id, decision, nonce]
+      properties:
+        subject_ref:
+          {
+            type: string,
+            description: Client's pseudonymous subject identifier. Hashed before storage.,
+          }
+        purpose_version_id: { type: string, format: uuid }
+        notice_version_id: { type: string, format: uuid }
+        decision: { type: string, enum: [GRANTED, DENIED] }
+        nonce: { type: string, description: Single-use anti-replay value. }
+    ConsentReceipt:
+      type: object
+      required: [receipt_id, subject_id, recorded_at]
+      properties:
+        receipt_id: { type: string, format: uuid }
+        subject_id:
+          {
+            type: string,
+            format: uuid,
+            description: Pseudonymous subject id used in events as subject_ref.,
+          }
+        recorded_at: { type: string, format: date-time }
+    ProcessingValidateRequest:
+      type: object
+      additionalProperties: false
+      required: [application_id, subject_ref, purpose_id]
+      properties:
+        application_id: { type: string, format: uuid }
+        subject_ref: { type: string }
+        purpose_id: { type: string, format: uuid }
+    ProcessingDecision:
+      type: object
+      required: [decision, decision_id]
+      properties:
+        decision: { type: string, enum: [ALLOW, DENY, REVIEW] }
+        decision_id: { type: string, format: uuid }
+    ConsentWithdrawRequest:
+      type: object
+      additionalProperties: false
+      required: [purpose_id]
+      properties:
+        purpose_id: { type: string, format: uuid }
+    PrivacyRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [type, contact_email]
+      properties:
+        type: { type: string, enum: [ACCESS, CORRECTION, ERASURE, NOMINATION, GRIEVANCE] }
+        contact_email: { type: string, format: email, description: Encrypted at rest. }
+        details: { type: string, maxLength: 4000 }
+    PrivacyRequestUpdate:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, description: Next state; transitions are guarded server-side. }
+        note: { type: string, maxLength: 4000 }
+    GenericCreate:
+      type: object
+      description: Planned. Fields are defined by the owning module's PR.
+      additionalProperties: true
+    WebhookCreate:
+      type: object
+      additionalProperties: false
+      required: [url, event_types]
+      properties:
+        url:
+          {
+            type: string,
+            format: uri,
+            description: HTTPS only; private and loopback targets are rejected.,
+          }
+        event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
+        application_id: { type: string, format: uuid }
+
+    # ---- Events (outbox envelope, see docs/events.md) ----
+    EventType:
+      type: string
+      enum:
+        - consent.granted
+        - consent.denied
+        - consent.withdrawn
+        - notice.published
+        - privacy_request.created
+        - privacy_request.status_changed
+        - grievance.created
+        - grievance.status_changed
+        - incident.created
+        - deletion_task.completed
+        - membership.revoked
+        - report.ready
+    EventActor:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          { type: string, enum: [USER, PLATFORM_STAFF, API_KEY, WEB_SDK, DATA_PRINCIPAL, SYSTEM] }
+        id: { type: [string, 'null'], format: uuid }
+    EventEnvelopeBase:
+      type: object
+      required: [id, type, version, tenant_id, occurred_at, actor, subject_ref]
+      properties:
+        id: { type: string, format: uuid, description: Outbox event id. Use for de-duplication. }
+        type: { $ref: '#/components/schemas/EventType' }
+        version: { type: integer, minimum: 1 }
+        tenant_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        actor: { $ref: '#/components/schemas/EventActor' }
+        subject_ref:
+          type: [string, 'null']
+          format: uuid
+          description: Pseudonymous subject id (never a raw identifier). Null when no Data Principal is involved.
+    ConsentEventData:
+      type: object
+      required:
+        [consent_event_id, purpose_id, purpose_version_id, notice_version_id, application_id]
+      properties:
+        consent_event_id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        purpose_version_id: { type: string, format: uuid }
+        notice_version_id: { type: [string, 'null'], format: uuid }
+        application_id: { type: [string, 'null'], format: uuid }
+    NoticePublishedData:
+      type: object
+      required: [notice_id, notice_version_id, locale]
+      properties:
+        notice_id: { type: string, format: uuid }
+        notice_version_id: { type: string, format: uuid }
+        locale: { type: string }
+    CaseCreatedData:
+      type: object
+      required: [case_id, case_type, due_at]
+      properties:
+        case_id: { type: string, format: uuid }
+        case_type: { type: string }
+        due_at: { type: [string, 'null'], format: date-time }
+    CaseStatusChangedData:
+      type: object
+      required: [case_id, from_status, to_status]
+      properties:
+        case_id: { type: string, format: uuid }
+        from_status: { type: string }
+        to_status: { type: string }
+    IncidentCreatedData:
+      type: object
+      required: [incident_id, severity]
+      properties:
+        incident_id: { type: string, format: uuid }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+    DeletionTaskCompletedData:
+      type: object
+      required: [deletion_task_id, records_deleted]
+      properties:
+        deletion_task_id: { type: string, format: uuid }
+        records_deleted: { type: integer, minimum: 0 }
+    MembershipRevokedData:
+      type: object
+      required: [membership_id, role]
+      properties:
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    ReportReadyData:
+      type: object
+      required: [report_id, job_id]
+      properties:
+        report_id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+
+    ConsentGrantedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: consent.granted }
+            data: { $ref: '#/components/schemas/ConsentEventData' }
+    ConsentDeniedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: consent.denied }
+            data: { $ref: '#/components/schemas/ConsentEventData' }
+    ConsentWithdrawnEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: consent.withdrawn }
+            data: { $ref: '#/components/schemas/ConsentEventData' }
+    NoticePublishedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: notice.published }
+            data: { $ref: '#/components/schemas/NoticePublishedData' }
+    PrivacyRequestCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: privacy_request.created }
+            data: { $ref: '#/components/schemas/CaseCreatedData' }
+    PrivacyRequestStatusChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: privacy_request.status_changed }
+            data: { $ref: '#/components/schemas/CaseStatusChangedData' }
+    GrievanceCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: grievance.created }
+            data: { $ref: '#/components/schemas/CaseCreatedData' }
+    GrievanceStatusChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: grievance.status_changed }
+            data: { $ref: '#/components/schemas/CaseStatusChangedData' }
+    IncidentCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: incident.created }
+            data: { $ref: '#/components/schemas/IncidentCreatedData' }
+    DeletionTaskCompletedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: deletion_task.completed }
+            data: { $ref: '#/components/schemas/DeletionTaskCompletedData' }
+    MembershipRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: membership.revoked }
+            data: { $ref: '#/components/schemas/MembershipRevokedData' }
+    ReportReadyEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: report.ready }
+            data: { $ref: '#/components/schemas/ReportReadyData' }
+
+paths:
+  # ------------------------------------------------------------------ implemented
+  /me:
+    get:
+      operationId: getMe
+      tags: [identity]
+      x-status: implemented
+      summary: Current user, session state and active memberships.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/MeResponse' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /session/tenant:
+    put:
+      operationId: selectTenant
+      tags: [identity]
+      x-status: implemented
+      summary: Select the workspace for this session.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/SelectTenantRequest' } } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/SelectTenantResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /tenant/members:
+    get:
+      operationId: listMembers
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: Members of the selected workspace.
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/MemberPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/members/{membershipId}/revoke:
+    post:
+      operationId: revokeMembership
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Revoke a membership in the selected workspace (audited).
+      security: [{ session: [] }]
+      parameters:
+        - { name: membershipId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/RevokeMembershipResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/tenants:
+    get:
+      operationId: listPlatformTenants
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: tenants.read
+      summary: Platform operator tenant list (lifecycle data and counts only).
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/PlatformTenantPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ------------------------------------------------------------------ planned (blueprint section 15)
+  /tenants:
+    post:
+      operationId: createTenant
+      tags: [tenant-admin]
+      x-status: planned
+      x-owner: D1
+      summary: Provision a tenant for a verified user (idempotent; tenant id derived server-side).
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CreateTenantRequest' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /users/invite:
+    post:
+      operationId: inviteUser
+      tags: [tenant-admin]
+      x-status: planned
+      x-owner: D1
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/InviteUserRequest' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /applications:
+    post:
+      operationId: createApplication
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/CreateApplicationRequest' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /purposes:
+    post:
+      operationId: createPurpose
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /notices/{id}/publish:
+    post:
+      operationId: publishNotice
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Approver publishes a notice version; the version is immutable afterwards.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: Published,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /sdk/config:
+    get:
+      operationId: getSdkConfig
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      security: [{ siteKey: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/SdkConfig' } } },
+          }
+  /consent/events:
+    post:
+      operationId: recordConsentEvent
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Record a consent decision (scoped SDK token or server key).
+      security: [{ siteKey: [] }, { apiKey: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentEventRequest' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Recorded,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
+  /processing/validate:
+    post:
+      operationId: validateProcessing
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      security: [{ apiKey: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/ProcessingValidateRequest' } },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: Decision,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ProcessingDecision' } } },
+          }
+  /consent/withdraw:
+    post:
+      operationId: withdrawConsent
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/ConsentWithdrawRequest' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Recorded,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
+  /privacy-requests:
+    post:
+      operationId: createPrivacyRequest
+      tags: [privacy]
+      x-status: planned
+      x-owner: D2
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /privacy-requests/{id}:
+    patch:
+      operationId: updatePrivacyRequest
+      tags: [privacy]
+      x-status: planned
+      x-owner: D2
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: Updated,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /data-assets:
+    post:
+      operationId: createDataAsset
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Create a data asset in the inventory.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /ropa:
+    post:
+      operationId: createRopaEntry
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Create a record of processing activity.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /retention:
+    post:
+      operationId: createRetentionRule
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Create a retention rule.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /vendors:
+    post:
+      operationId: createVendor
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Register a processor/vendor.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /incidents:
+    post:
+      operationId: createIncident
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Open a personal data breach / incident record.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /controls:
+    get:
+      operationId: listControls
+      tags: [compliance]
+      x-status: planned
+      x-owner: D1/D3
+      summary: Applicable controls for the selected workspace.
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageInfo'
+                  - type: object
+                    required: [data]
+                    properties:
+                      {
+                        data:
+                          { type: array, items: { $ref: '#/components/schemas/GenericCreate' } },
+                      }
+  /assessments:
+    post:
+      operationId: createAssessment
+      tags: [compliance]
+      x-status: planned
+      x-owner: D1/D3
+      summary: Start a control assessment.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /evidence:
+    post:
+      operationId: createEvidence
+      tags: [compliance]
+      x-status: planned
+      x-owner: D1/D3
+      summary: Register evidence and obtain a signed upload URL; a separate reviewer reviews it.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+  /reports:
+    post:
+      operationId: createReport
+      tags: [compliance]
+      x-status: planned
+      x-owner: D1
+      summary: Request an export or report snapshot (asynchronous job).
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+        }
+      responses:
+        '202':
+          {
+            description: Accepted,
+            content: { application/json: { schema: { $ref: '#/components/schemas/JobAccepted' } } },
+          }
+  /webhooks:
+    post:
+      operationId: createWebhook
+      tags: [integrations]
+      x-status: planned
+      x-owner: D1
+      summary: Subscribe an HTTPS endpoint to signed event delivery.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+
+# Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
+webhooks:
+  consent.granted:
+    post:
+      operationId: eventConsentGranted
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentGrantedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  consent.denied:
+    post:
+      operationId: eventConsentDenied
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentDeniedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  consent.withdrawn:
+    post:
+      operationId: eventConsentWithdrawn
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/ConsentWithdrawnEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  notice.published:
+    post:
+      operationId: eventNoticePublished
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/NoticePublishedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  privacy_request.created:
+    post:
+      operationId: eventPrivacyRequestCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyRequestCreatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  privacy_request.status_changed:
+    post:
+      operationId: eventPrivacyRequestStatusChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyRequestStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  grievance.created:
+    post:
+      operationId: eventGrievanceCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/GrievanceCreatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  grievance.status_changed:
+    post:
+      operationId: eventGrievanceStatusChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/GrievanceStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  incident.created:
+    post:
+      operationId: eventIncidentCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentCreatedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  deletion_task.completed:
+    post:
+      operationId: eventDeletionTaskCompleted
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/DeletionTaskCompletedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  membership.revoked:
+    post:
+      operationId: eventMembershipRevoked
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/MembershipRevokedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  report.ready:
+    post:
+      operationId: eventReportReady
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ReportReadyEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }

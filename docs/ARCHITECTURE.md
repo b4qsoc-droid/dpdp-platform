@@ -48,7 +48,7 @@ on 26 Dec.
 | 19 Dec    | GRC                 | Notice text, consent purposes, inventory/RoPA fields, role permissions                         | M08–M10, M17, M20, M05 |
 | 20–21 Dec | GRC                 | Rights, retention, incident, vendor, risk templates; Rule 6 evidence tests                     | M15–M16, M22–M26, M36  |
 | 22–23 Dec | GRC                 | Synthetic client records, report format, sign-off criteria                                     | M34, T12               |
-| 18 Dec    | Product owner       | Confirm authentication approach (decision D-04)                                                | M04                    |
+| 18 Dec    | Product owner       | Confirm authentication approach (decision D-04). **Approved 17 Dec 2026.**                     | M04                    |
 
 Engineering will not write statutory content to fill gaps. Until the approved catalogue arrives,
 the catalogue tables stay empty and the readiness engine reports "no approved catalogue".
@@ -59,7 +59,7 @@ the catalogue tables stay empty and the readiness engine reports "no approved ca
 | -------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Branch names   | `feature/saas-core`, `feature/consent-sdk`, `feature/privacy-ops` | `feature/dev1-saas-grc`, `feature/dev2-consent-privacy`, `feature/dev3-data-governance` | Use the instruction's names. Same ownership split.                                   |
 | AI tooling     | Claude Code                                                       | Claude Chat                                                                             | Both are supported. CLAUDE.md works for either. AI output always needs human review. |
-| "Managed auth" | Managed login/reset, admin MFA                                    | Secure authentication + MFA                                                             | Better Auth (see D-04). Product owner to confirm.                                    |
+| "Managed auth" | Managed login/reset, admin MFA                                    | Secure authentication + MFA                                                             | Better Auth (see D-04). Approved by the product owner, 17 Dec 2026.                  |
 | Docs location  | `docs/dfd.md`, `architecture.md`                                  | Upper-case names                                                                        | Upper-case names under `docs/`. `CLAUDE.md` and `README.md` at the root.             |
 
 ---
@@ -124,7 +124,7 @@ dpdp-platform/
 │  ├─ database/            Prisma schema (multi-file), migrations, RLS, withTenant & audit writers  [created]
 │  ├─ auth/                Better Auth, sessions + MFA, tenant/API-key/site-key resolution, RBAC, route layer  [created]
 │  ├─ crypto/              Envelope encryption (KMS interface), lookup HMACs, API key format  [created]
-│  ├─ shared-types/        Zod schemas, error envelope, pagination, enums, OpenAPI source
+│  ├─ shared-types/        Types generated from docs/openapi.yaml, error envelope, pagination, event catalogue  [created]
 │  ├─ ui/                  Design system on shadcn/ui + Tailwind
 │  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
 │  ├─ privacy/             Privacy centre, rights, grievances, nominations (D2)
@@ -148,20 +148,20 @@ response.
 
 ## 4. Key decisions
 
-| ID   | Decision                                                                                                                                                                                                 | Rationale                                                                                                                                                                                                                                                   |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D-01 | pnpm workspaces, no Turborepo                                                                                                                                                                            | Fewer tools in a 10-day window. `pnpm -r` is enough for 3 apps/packages per developer.                                                                                                                                                                      |
-| D-02 | One Next.js app hosts workspace, Super Admin (`/admin`), privacy centre (`/p/[slug]`) and REST API (`/api/v1`). A separate worker app.                                                                   | One deployable for 3 developers. Route groups keep surfaces apart. Workers scale independently.                                                                                                                                                             |
-| D-03 | Shared-schema multi-tenancy. `tenant_id` on every tenant table, composite FKs, PostgreSQL RLS, four DB roles.                                                                                            | The blueprint's database guardrails. Isolation holds even if application code has a bug. Verified by `pnpm db:verify-security`.                                                                                                                             |
-| D-04 | **Authentication: Better Auth 1.7.30** (email + password with verification, reset, TOTP MFA enforced for admins, session revocation). It runs in-process and stores data in our India-region PostgreSQL. | Proven library, not a homemade password flow. Keeps identity data in-region. Recorded in `docs/adr/0001-auth-better-auth.md`. **Pending product owner sign-off.** If a hosted IdP is required instead, only the identity tables and `packages/auth` change. |
-| D-05 | Prisma 7.10.1 with `@prisma/adapter-pg`, multi-file schema (one file per domain)                                                                                                                         | Stable line (Prisma 8 is still RC). Per-domain files reduce merge conflicts.                                                                                                                                                                                |
-| D-06 | TypeScript **6.0.3** (not 7.x)                                                                                                                                                                           | `typescript-eslint` 8.76 and `eslint-config-next` 16.5 support `<6.1.0`.                                                                                                                                                                                    |
-| D-07 | Local S3: RustFS 1.0.7. Production: managed S3 in an India region.                                                                                                                                       | MinIO no longer publishes community images. RustFS is Apache-2.0 and S3-compatible. The app only uses the AWS SDK.                                                                                                                                          |
-| D-08 | Ledger tamper evidence via DB triggers: per-tenant audit chain, per-subject consent chain, platform chain, plus periodic checkpoints                                                                     | Application bugs cannot skip it. Per-subject chains survive lawful erasure of other subjects.                                                                                                                                                               |
-| D-09 | Transactional outbox → BullMQ                                                                                                                                                                            | Withdrawal events and webhooks are never lost or sent for rolled-back changes.                                                                                                                                                                              |
-| D-10 | Field-level AES-256-GCM for personal data columns (`*_enc`), HMAC-SHA-256 lookup hashes (`*_hash`)                                                                                                       | Limits exposure in backups and support. The key version travels inside the ciphertext envelope.                                                                                                                                                             |
-| D-11 | Local host ports below 20000                                                                                                                                                                             | Hyper-V reserves blocks of the Windows dynamic range (49152–65535) unpredictably.                                                                                                                                                                           |
-| D-12 | UUIDv7 primary keys (generated by Prisma)                                                                                                                                                                | Time-ordered for index locality. Not guessable in a useful way, and authorisation never relies on that.                                                                                                                                                     |
+| ID   | Decision                                                                                                                                                                             | Rationale                                                                                                                                                                                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D-01 | pnpm workspaces, no Turborepo                                                                                                                                                        | Fewer tools in a 10-day window. `pnpm -r` is enough for 3 apps/packages per developer.                                                                                                                                                                                                                       |
+| D-02 | One Next.js app hosts workspace, Super Admin (`/admin`), privacy centre (`/p/[slug]`) and REST API (`/api/v1`). A separate worker app.                                               | One deployable for 3 developers. Route groups keep surfaces apart. Workers scale independently.                                                                                                                                                                                                              |
+| D-03 | Shared-schema multi-tenancy. `tenant_id` on every tenant table, composite FKs, PostgreSQL RLS, four DB roles.                                                                        | The blueprint's database guardrails. Isolation holds even if application code has a bug. Verified by `pnpm db:verify-security`.                                                                                                                                                                              |
+| D-04 | **Authentication: Better Auth 1.7.30** (email + password with verification, reset, TOTP MFA, session revocation). It runs in-process and stores data in our India-region PostgreSQL. | Proven library, not a homemade password flow. Keeps identity data in-region. Recorded in `docs/adr/0001-auth-better-auth.md`. **Approved by the product owner, 17 Dec 2026.** MFA is required for client admins, privacy officers, consultants, auditors and platform staff; optional for department owners. |
+| D-05 | Prisma 7.10.1 with `@prisma/adapter-pg`, multi-file schema (one file per domain)                                                                                                     | Stable line (Prisma 8 is still RC). Per-domain files reduce merge conflicts.                                                                                                                                                                                                                                 |
+| D-06 | TypeScript **6.0.3** (not 7.x)                                                                                                                                                       | `typescript-eslint` 8.76 and `eslint-config-next` 16.5 support `<6.1.0`.                                                                                                                                                                                                                                     |
+| D-07 | Local S3: RustFS 1.0.7. Production: managed S3 in an India region.                                                                                                                   | MinIO no longer publishes community images. RustFS is Apache-2.0 and S3-compatible. The app only uses the AWS SDK.                                                                                                                                                                                           |
+| D-08 | Ledger tamper evidence via DB triggers: per-tenant audit chain, per-subject consent chain, platform chain, plus periodic checkpoints                                                 | Application bugs cannot skip it. Per-subject chains survive lawful erasure of other subjects.                                                                                                                                                                                                                |
+| D-09 | Transactional outbox → BullMQ                                                                                                                                                        | Withdrawal events and webhooks are never lost or sent for rolled-back changes.                                                                                                                                                                                                                               |
+| D-10 | Field-level AES-256-GCM for personal data columns (`*_enc`), HMAC-SHA-256 lookup hashes (`*_hash`)                                                                                   | Limits exposure in backups and support. The key version travels inside the ciphertext envelope.                                                                                                                                                                                                              |
+| D-11 | Local host ports below 20000                                                                                                                                                         | Hyper-V reserves blocks of the Windows dynamic range (49152–65535) unpredictably.                                                                                                                                                                                                                            |
+| D-12 | UUIDv7 primary keys (generated by Prisma)                                                                                                                                            | Time-ordered for index locality. Not guessable in a useful way, and authorisation never relies on that.                                                                                                                                                                                                      |
 
 ---
 
@@ -173,7 +173,11 @@ response.
 2. Tenant resolution: the active tenant comes from the session's selected membership, never from
    the request body. Membership, role and scopes are loaded server-side.
 3. The RBAC guard checks the permission for the route, the target object's tenant and the scope.
-   Admin routes also need an MFA-verified session.
+   Client admins, privacy officers, consultants and auditors need an MFA-verified session for
+   every action. MFA is optional for department owners. Platform staff always need it.
+   Sessions end 8 h after sign-in (Better Auth `expiresIn`, never refreshed, so `/api/auth/*`
+   enforces it too) or after 30 min without activity (`sessions.updated_at`, checked by the
+   Better Auth before-hook and the `/api/v1` resolver).
 4. The service runs inside `withTenant(ctx.db, tx => …)`. The context is minted by `@dpdp/auth`
    from the verified credential (plain objects are rejected). It sets
    `app.tenant_id`/`app.user_id` with `set_config(..., true)` for that transaction only.
@@ -263,6 +267,14 @@ Installed and verified in the foundation (`pnpm install`, typecheck, lint, migra
 | ioredis                                                          | 6.2.0                              |
 | nodemailer / @types/nodemailer                                   | 10.6.7 / 8.0.2                     |
 | vitest / vite                                                    | 5.1.2 / 8.4.4                      |
+| openapi-typescript / yaml                                        | 7.13.0 / 2.9.1                     |
+
+`openapi-typescript` 7.13.0 declares a peer of `typescript ^5.x`. It runs correctly on 6.0.3
+(generation and typecheck pass), so `pnpm-workspace.yaml` overrides that one peer to 6.0.3.
+
+CI (`.github/workflows/ci.yml`), actions pinned by commit SHA: `actions/checkout` v7.0.1,
+`pnpm/action-setup` v6.1.1, `actions/setup-node` v7.2.0. Secret scan: `gitleaks` v8.30.1
+(container `ghcr.io/gitleaks/gitleaks:v8.30.1`).
 
 Selected for later steps. Peer ranges were checked against the npm registry on 17 Dec 2026.
 Each is pinned when its step installs it:
@@ -290,12 +302,16 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 ---
 
-## 7. API standards (summary; full contract in `docs/API_CONTRACTS.md`, Step 8)
+## 7. API standards (contract: `docs/openapi.yaml`, events: `docs/events.md`)
 
-- Prefix `/api/v1`. JSON. OpenAPI 3.1 generated from Zod schemas in `packages/shared-types`.
+- Prefix `/api/v1`. JSON with **snake_case** keys. Contract-first: `docs/openapi.yaml` (OpenAPI 3.1)
+  is the source; `pnpm --filter @dpdp/shared-types generate` produces the TypeScript types, and
+  CI fails if they are stale. Operations carry `x-status: implemented | planned`; a contract test
+  checks that every implemented operation matches a served route (method, path, auth, permission).
+- `request_id` in the error envelope equals the `X-Request-Id` response header.
 - Error envelope `{ "error": { "code", "message", "request_id", "details?" } }` with statuses
   400/401/403/404/409/422/429. A 404 is returned for objects in another tenant (no existence leak).
-- Cursor pagination (`?cursor=&limit=`, max 100). UTC ISO-8601 timestamps. `Idempotency-Key`
+- Cursor pagination (`?cursor=&limit=`, default 50, max 100; response `{ data, next_cursor }`). UTC ISO-8601 timestamps. `Idempotency-Key`
   required on create/consent endpoints (`idempotency_records`).
 - Arbitrary `tenant_id` input is rejected. API keys never appear in browser code.
 - Rate limits in Redis per IP, per site key, per API key and per user. `Retry-After` on 429.
@@ -311,14 +327,14 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 | Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants`                                             | DB layer done                                 |
 | Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                            | Not started (evidence/file step)              |
 | Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production. | Helpers + tests done. KMS adapter pending.    |
-| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute, 30 min idle, TOTP per session for client admins and platform staff         | Done (T03 Vitest)                             |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff | Done (T03 Vitest)                             |
 | Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)            | Auth limits + origin check done. CSP Step 7.  |
 | Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                      | Step 8 (D2)                                   |
 | Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                       | Not started (evidence/file step)              |
 | Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                | Done and verified (B8–B12, B17)               |
 | Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                | Done and verified                             |
 | No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                              | Hashes + audit guard done. pino in Step 7.    |
-| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI. | Done locally. CI in Step 11.                  |
+| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI. | CI workflow with gitleaks added.              |
 | Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                    | Runbook in Step 12                            |
 | Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                          | P2                                            |
 
