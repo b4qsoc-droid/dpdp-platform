@@ -135,8 +135,13 @@ describe('event -> notifications -> email', () => {
     const links = mail[0]!.text.match(/https?:\/\/[^\s]+/g) ?? [];
     expect(links).toEqual(['http://localhost:3000/workspace']);
 
-    // The jobs are recorded.
-    const runs = await owner.jobRun.findMany({ where: { tenantId: t.tenantId } });
+    // The jobs are recorded. The delivery marks the notification SENT before it writes its job run
+    // as SUCCEEDED (and the event job records SUCCEEDED just after queueing the email), so wait for
+    // both runs instead of reading them the moment the notification is SENT.
+    const runs = await waitFor(async () => {
+      const found = await owner.jobRun.findMany({ where: { tenantId: t.tenantId } });
+      return found.length === 2 && found.every((j) => j.status === 'SUCCEEDED') ? found : null;
+    }, 'both job runs SUCCEEDED');
     expect(runs.map((j) => [j.queue, j.status]).sort()).toEqual([
       ['notification-delivery', 'SUCCEEDED'],
       ['outbox-events', 'SUCCEEDED'],
@@ -370,10 +375,13 @@ describe('mailer failures are recorded and retried', () => {
       expect(dump).not.toContain(t.adminEmail);
       expect(dump).not.toContain('@example.test');
       expect(dump).not.toContain('ECONNREFUSED');
-      const runs = await owner.jobRun.findMany({
-        where: { tenantId: t.tenantId, queue: 'notification-delivery' },
-      });
-      expect(runs).toHaveLength(1);
+      // Same ordering as above: the row is SENT before the run is written as SUCCEEDED.
+      const runs = await waitFor(async () => {
+        const found = await owner.jobRun.findMany({
+          where: { tenantId: t.tenantId, queue: 'notification-delivery' },
+        });
+        return found.length === 1 && found[0]!.status === 'SUCCEEDED' ? found : null;
+      }, 'delivery run SUCCEEDED');
       expect(runs[0]).toMatchObject({ status: 'SUCCEEDED', attempts: 3 });
     } finally {
       await r.close();
