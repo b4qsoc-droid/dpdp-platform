@@ -9,7 +9,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed:test-site": "tsx scripts/seed-test-site.ts",
+    "dev:test-site": "tsx scripts/test-site-server.ts"
   },
   "dependencies": {
     "@dpdp/auth": "workspace:*",
@@ -22,6 +24,7 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "dotenv": "18.0.10",
+    "tsx": "4.23.16",
     "typescript": "6.0.3",
     "vite": "8.4.4",
     "vitest": "5.1.2",

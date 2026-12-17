@@ -41,8 +41,9 @@ export default tseslint.config(
     },
   },
   {
-    // Route tests seed through the owner client (test-support); contexts are still never minted here.
-    files: ['packages/consent/test/**'],
+    // Route tests and the local test-site seed script write through the owner client (test-support);
+    // contexts are still never minted here.
+    files: ['packages/consent/test/**', 'packages/consent/scripts/seed-test-site.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

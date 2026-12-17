@@ -1,0 +1,183 @@
+/**
+ * T06 (core): the web SDK on the synthetic test site, against the real API and database.
+ * Prerequisites: examples/test-site/README.md ("Run it"). Skips itself when the stack is down.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+const SITE = 'http://localhost:4010/';
+const API = 'http://localhost:4011/api/v1';
+const SEED_FILE = path.resolve(__dirname, '../../examples/test-site/.seed.json');
+
+interface Seed {
+  application_id: string;
+  api_key: string;
+  purposes: Record<string, string>;
+}
+
+let seed: Seed | null = null;
+let skipReason = '';
+
+test.beforeAll(async () => {
+  if (!existsSync(SEED_FILE)) {
+    skipReason = 'run `pnpm --filter @dpdp/consent seed:test-site` first';
+  } else {
+    seed = JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
+    try {
+      const res = await fetch(SITE);
+      const sdk = await fetch(`${SITE}dpdp/v1/sdk.js`);
+      if (!res.ok || !sdk.ok) skipReason = 'test site is up but the SDK is not built';
+    } catch {
+      skipReason = 'local stack is not running (pnpm --filter @dpdp/consent dev:test-site)';
+    }
+  }
+  if (skipReason && process.env.DPDP_E2E) throw new Error(`DPDP_E2E is set but ${skipReason}`);
+});
+
+test.beforeEach(() => {
+  test.skip(skipReason !== '', skipReason);
+});
+
+const flag = (page: Page, name: '__analyticsLoaded' | '__pixelLoaded') =>
+  page.evaluate((n) => (globalThis as unknown as Record<string, unknown>)[n], name);
+const cookieNames = async (page: Page) =>
+  (await page.context().cookies()).map((c) => c.name).sort();
+
+/** Records anything the browser says about CSP so a violation fails the test. */
+function watchCsp(page: Page) {
+  const problems: string[] = [];
+  page.on('console', (m) => {
+    if (/content security policy/i.test(m.text())) problems.push(m.text());
+  });
+  page.on('pageerror', (e) => problems.push(e.message));
+  return problems;
+}
+
+async function validate(request: APIRequestContext, purpose: string, subject: string) {
+  const res = await request.post(`${API}/processing/validate`, {
+    headers: { authorization: `Bearer ${seed!.api_key}` },
+    data: { application_id: seed!.application_id, subject_ref: subject, purpose_id: purpose },
+  });
+  expect(res.status()).toBe(200);
+  return (await res.json()) as { decision: string; reason: string };
+}
+
+const banner = (page: Page) =>
+  page.getByRole('dialog', { name: 'Synthetic test site: privacy choices' });
+
+test('nothing optional runs before consent; accept analytics loads it; withdraw makes validate DENY', async ({
+  page,
+  request,
+}) => {
+  const csp = watchCsp(page);
+  await page.goto(SITE);
+  await expect(banner(page)).toBeVisible();
+
+  // Before any choice: no analytics, no marketing, no tracking cookies.
+  expect(await flag(page, '__analyticsLoaded')).toBeUndefined();
+  expect(await flag(page, '__pixelLoaded')).toBeUndefined();
+  expect(await cookieNames(page)).not.toContain('_test_analytics');
+  expect(await cookieNames(page)).not.toContain('_test_marketing');
+  // Page code that injects the analytics script (as a tag manager would) is held back too.
+  await page.getByRole('button', { name: 'Add the analytics script from page code' }).click();
+  await page.waitForTimeout(300);
+  expect(await flag(page, '__analyticsLoaded')).toBeUndefined();
+  expect(await cookieNames(page)).not.toContain('_test_analytics');
+
+  // Accept the analytics purpose only. Nothing is pre-ticked.
+  await page.getByRole('button', { name: 'Customise' }).click();
+  const stats = page.getByRole('checkbox', { name: /^Statistics/ });
+  const marketing = page.getByRole('checkbox', { name: /^Marketing measurement/ });
+  await expect(stats).not.toBeChecked();
+  await expect(marketing).not.toBeChecked();
+  await stats.check();
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+
+  await expect.poll(() => flag(page, '__analyticsLoaded')).toBe(true);
+  expect(await cookieNames(page)).toContain('_test_analytics');
+  expect(await flag(page, '__pixelLoaded')).toBeUndefined();
+  expect(await cookieNames(page)).not.toContain('_test_marketing');
+
+  // The ledger agrees: analytics ALLOW, marketing (declined in the same submission) DENY.
+  const cookies = await page.context().cookies();
+  const sid = cookies.find((c) => c.name === 'dpdp_sid');
+  expect(sid?.value).toMatch(/^anon_[0-9a-f]{32}$/);
+  expect(sid?.sameSite).toBe('Lax');
+  expect(sid?.httpOnly).toBe(false);
+  const subject = sid!.value;
+  expect(await validate(request, seed!.purposes.site_statistics!, subject)).toMatchObject({
+    decision: 'ALLOW',
+    reason: 'CONSENT_GRANTED',
+  });
+  expect(await validate(request, seed!.purposes.site_marketing!, subject)).toMatchObject({
+    decision: 'DENY',
+    reason: 'CONSENT_DECLINED',
+  });
+
+  // The choice is kept for the next page view: no banner, analytics still allowed.
+  await page.reload();
+  await expect(banner(page)).toBeHidden();
+  await expect.poll(() => flag(page, '__analyticsLoaded')).toBe(true);
+  expect(await flag(page, '__pixelLoaded')).toBeUndefined();
+
+  // Withdraw: the cookie goes and validation flips to DENY.
+  await page.evaluate(() =>
+    (globalThis as unknown as { dpdp: { withdraw(k: string): Promise<void> } }).dpdp.withdraw(
+      'site_statistics',
+    ),
+  );
+  expect(await cookieNames(page)).not.toContain('_test_analytics');
+  expect(await validate(request, seed!.purposes.site_statistics!, subject)).toMatchObject({
+    decision: 'DENY',
+    reason: 'CONSENT_WITHDRAWN',
+  });
+
+  // And after a reload the analytics script stays blocked.
+  await page.reload();
+  await page.waitForTimeout(500);
+  expect(await flag(page, '__analyticsLoaded')).toBeUndefined();
+  expect(await cookieNames(page)).not.toContain('_test_analytics');
+  expect(csp).toEqual([]);
+});
+
+test('reject all: nothing optional ever runs and validation denies both purposes', async ({
+  page,
+  request,
+}) => {
+  const csp = watchCsp(page);
+  await page.goto(SITE);
+  await expect(banner(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Reject all' }).first().click();
+  await expect(banner(page)).toBeHidden();
+  await page.waitForTimeout(300);
+  expect(await flag(page, '__analyticsLoaded')).toBeUndefined();
+  expect(await flag(page, '__pixelLoaded')).toBeUndefined();
+  const subject = (await page.context().cookies()).find((c) => c.name === 'dpdp_sid')!.value;
+  for (const purpose of Object.values(seed!.purposes)) {
+    expect(await validate(request, purpose, subject)).toMatchObject({
+      decision: 'DENY',
+      reason: 'CONSENT_DECLINED',
+    });
+  }
+  expect(csp).toEqual([]);
+});
+
+test('accept all: both scripts run and both purposes are allowed', async ({ page, request }) => {
+  const csp = watchCsp(page);
+  await page.goto(SITE);
+  await page.getByRole('button', { name: 'Accept all' }).first().click();
+  await expect.poll(() => flag(page, '__analyticsLoaded')).toBe(true);
+  await expect.poll(() => flag(page, '__pixelLoaded')).toBe(true);
+  expect(await cookieNames(page)).toEqual(
+    expect.arrayContaining(['_test_analytics', '_test_marketing', 'dpdp_sid']),
+  );
+  const subject = (await page.context().cookies()).find((c) => c.name === 'dpdp_sid')!.value;
+  for (const purpose of Object.values(seed!.purposes)) {
+    expect(await validate(request, purpose, subject)).toMatchObject({
+      decision: 'ALLOW',
+      reason: 'CONSENT_GRANTED',
+    });
+  }
+  expect(csp).toEqual([]);
+});

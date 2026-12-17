@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synthetic consent test site</title>
+    <!-- No inline script or style: the dev server sends a strict CSP (script-src 'self'; style-src 'self'). -->
+    <link rel="stylesheet" href="/site.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Synthetic consent test site</h1>
+      <p>
+        A static page for testing the DPDP web SDK. Everything here is synthetic: the
+        &ldquo;analytics&rdquo; and &ldquo;marketing&rdquo; scripts are local files that only set a
+        cookie and a flag.
+      </p>
+
+      <h2>State</h2>
+      <ul>
+        <li>Analytics script loaded: <output id="analytics-state">no</output></li>
+        <li>Marketing pixel loaded: <output id="pixel-state">no</output></li>
+        <li>Cookies: <output id="cookie-state">(none)</output></li>
+        <li>Consent: <output id="consent-state">(undecided)</output></li>
+      </ul>
+
+      <p>
+        <button type="button" id="inject-analytics">Add the analytics script from page code</button>
+        <a href="#" data-dpdp-open>Cookie settings</a>
+      </p>
+    </main>
+
+    <!-- Publisher-tagged optional scripts: inert until their category is granted. -->
+    <script type="text/plain" data-dpdp-category="analytics" data-src="/fake-analytics.js"></script>
+    <script type="text/plain" data-dpdp-category="marketing" data-src="/fake-pixel.js"></script>
+
+    <script src="/page.js"></script>
+
+    <!-- SDK last, deferred. Replace the key and API base when pointing at another stack. -->
+    <script
+      src="/dpdp/v1/sdk.js"
+      data-site-key="sk_testsite_example_0001"
+      data-api-base="http://localhost:4011"
+      defer
+    ></script>
+  </body>
+</html>
