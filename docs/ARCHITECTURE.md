@@ -273,10 +273,13 @@ action (ids, enums and counts only; reasons and notes stay on their own rows, th
 `plans.manage`; `SUPPORT` can read tenants and request support access.
 
 - **Suspend** (reason required) stores the previous status; **reactivate** restores it (CONFIGURING if none
-  was recorded, never ACTIVE by guess). A SUSPENDED tenant's members get 403 `tenant_suspended` on every
-  route except `export` and the essential-rights routes (privacy centre, withdrawal), which stay reachable
-  (`essentialRights` on the route permission; those routes arrive with the privacy module).
-- **Support access:** staff request (reason, 1–480 minutes) → a tenant CLIENT_ADMIN approves (optionally
+  was recorded, never ACTIVE by guess). A SUSPENDED tenant's members keep **read** (GET) access on every route their role
+  permits, plus `export` and the essential-rights routes (privacy centre, withdrawal, marked
+  `essentialRights` on the route permission; those routes arrive with the privacy module). Every write
+  (create, update, delete, approve, manage, including tenant administration) returns 403 `tenant_suspended`.
+  OFFBOARDING behaves the same way.
+- **Support access:** staff request (reason, 1–480 minutes; a request nobody decides within 24 h lapses,
+  reported EXPIRED at read time, and approving it is 409 `request_lapsed`) → a tenant CLIENT_ADMIN approves (optionally
   `allow_write`), denies, or later revokes → staff enter with `PUT /session/tenant`. Without an APPROVED,
   unexpired grant staff get 404 on tenant routes. The grant is re-checked on every request. Access is
   read-only (plus create/update if `allow_write`); never delete, approve, export or manage. Each step is

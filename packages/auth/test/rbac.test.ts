@@ -124,11 +124,12 @@ describe('can(): tenant users', () => {
     expect(can(ctx, 'read', { module: 'tenant_admin' })).toEqual({ allowed: true });
   });
 
-  it('tenant status: closed denies all, suspended allows read/export and essential rights only', () => {
+  it('tenant status: closed denies all, suspended allows read/export (and essential rights) but no writes', () => {
     expect(
       can(tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' }), 'read', { module: 'consent' }),
     ).toEqual({ allowed: false, reason: 'tenant_closed' });
     const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'export', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'create', { module: 'consent' })).toEqual({
       allowed: false,

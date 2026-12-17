@@ -4,7 +4,7 @@
  * verifier. Every platform action must leave a PlatformAuditEvent carrying its request id.
  * Real Better Auth, Postgres, Redis. Synthetic @example.test identities only.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { LookupHasher } from '@dpdp/crypto';
 import {
   seedMembership,
@@ -499,15 +499,21 @@ describe('suspend and reactivate', () => {
     expect(event!.metadata).toEqual({ previousStatus: 'ACTIVE', reasonLength: reason.length });
     expect(metadataText(event!)).not.toContain('billing');
 
-    // Members: 403 tenant_suspended on tenant routes, reads included. Session routes still work.
+    // Members keep READ access on the routes their role permits; every write is 403 tenant_suspended.
     for (const p of [
       '/api/v1/tenant/members',
       '/api/v1/tenant/subscription',
       '/api/v1/tenant/invitations',
     ]) {
-      const res = await call(tenant, 'GET', p);
-      expect([res.status, code(res)], p).toEqual([403, 'tenant_suspended']);
+      expect((await call(tenant, 'GET', p)).status, p).toBe(200);
     }
+    const revokeOne = await call(
+      tenant,
+      'POST',
+      `/api/v1/tenant/members/${randomUUID()}/revoke`,
+      {},
+    );
+    expect([revokeOne.status, code(revokeOne)]).toEqual([403, 'tenant_suspended']);
     const write = await call(tenant, 'POST', '/api/v1/users/invite', {
       email: uniqueEmail('x'),
       role: 'AUDITOR',
@@ -588,14 +594,21 @@ describe('suspend and reactivate', () => {
     ).toBe(404);
   });
 
-  it('a suspended workspace can still export its own data (the one route kept open)', async () => {
+  it('a suspended workspace keeps reads and export; its writes are refused', async () => {
     const tenant = await newTenant('suspend-export');
     await call(operator, 'POST', `/api/v1/admin/tenants/${tenant.tenantId}/suspend`, {
       reason: 'export stays available',
     });
     const b = onModule(tenant);
     expect((await b.json('/api/v1/test/export')).status).toBe(200);
-    expect((await b.json('/api/v1/test/consent')).status).toBe(403);
+    expect((await b.json('/api/v1/test/consent')).status).toBe(200); // reads stay open
+    for (const p of ['create', 'update', 'delete', 'approve']) {
+      const res = await b.json(`/api/v1/test/consent/${p}`, { body: {} });
+      expect([res.status, (res.body as ErrorBody).error.code], p).toEqual([
+        403,
+        'tenant_suspended',
+      ]);
+    }
   });
 });
 
@@ -1438,7 +1451,75 @@ describe('support access', () => {
     }
   });
 
-  it('a suspended tenant refuses staff too, and a closed tenant takes no new requests', async () => {
+  it('a request nobody decides lapses after 24 hours (read time): approving it is 409, it can be re-requested', async () => {
+    const a = await newTenant('sa-lapse');
+    const staff = await newStaff('SUPPORT');
+    const lapsed = (await request(staff, a.tenantId)).body.id;
+    const hoursAgo = (h: number, m = 0) => new Date(Date.now() - (h * 60 + m) * 60_000);
+
+    // Just inside the window: still REQUESTED and approvable (23 h 59 min old).
+    await owner.supportAccessGrant.update({
+      where: { id: lapsed },
+      data: { requestedAt: hoursAgo(23, 59) },
+    });
+    const live = await call<Schemas['SupportAccessGrantPage']>(
+      a,
+      'GET',
+      '/api/v1/tenant/support-access',
+    );
+    expect(live.body.data[0]).toMatchObject({ id: lapsed, status: 'REQUESTED' });
+    expect((await request(staff, a.tenantId)).status).toBe(409); // still open
+
+    // 24 h old: lapsed. Reported EXPIRED to the tenant and to the platform; the row is untouched.
+    await owner.supportAccessGrant.update({
+      where: { id: lapsed },
+      data: { requestedAt: hoursAgo(24) },
+    });
+    const list = await call<Schemas['SupportAccessGrantPage']>(
+      a,
+      'GET',
+      '/api/v1/tenant/support-access',
+    );
+    expect(list.body.data[0]).toMatchObject({ id: lapsed, status: 'EXPIRED', decided_at: null });
+    const detail = await call<Schemas['PlatformTenantDetail']>(
+      support,
+      'GET',
+      `/api/v1/admin/tenants/${a.tenantId}`,
+    );
+    expect(detail.body.support_access.find((g) => g.id === lapsed)?.status).toBe('EXPIRED');
+    expect(
+      (await owner.supportAccessGrant.findUniqueOrThrow({ where: { id: lapsed } })).status,
+    ).toBe('REQUESTED');
+
+    // Approving (or denying) it is refused and changes nothing; staff get nothing from it.
+    for (const action of ['approve', 'deny'] as const) {
+      const res = await decide(a, lapsed, action);
+      expect([res.status, code(res)], action).toEqual([409, 'request_lapsed']);
+    }
+    expect(
+      await owner.supportAccessGrant.findUniqueOrThrow({ where: { id: lapsed } }),
+    ).toMatchObject({
+      status: 'REQUESTED',
+      decidedById: null,
+      startsAt: null,
+      expiresAt: null,
+    });
+    expect((await selectTenant(staff.browser, a.tenantId)).status).toBe(404);
+    expect((await platformLedger(lapsed)).map((e) => e.action)).toEqual([
+      'support_access.requested',
+    ]);
+    expect((await tenantLedger(a.tenantId, lapsed)).map((e) => e.action)).toEqual([
+      'support_access.requested',
+    ]);
+
+    // The lapsed request no longer blocks a new one, and the new one works end to end.
+    const again = await request(staff, a.tenantId);
+    expect(again.status).toBe(201);
+    expect((await decide(a, again.body.id, 'approve')).status).toBe(200);
+    expect((await selectTenant(staff.browser, a.tenantId)).status).toBe(200);
+  });
+
+  it('a suspended tenant: staff with a grant keep read-only access, a closed one takes no requests', async () => {
     const a = await newTenant('sa-suspended');
     const staff = await newStaff('SUPPORT');
     const grantId = (await request(staff, a.tenantId)).body.id;
@@ -1447,8 +1528,10 @@ describe('support access', () => {
     await call(operator, 'POST', `/api/v1/admin/tenants/${a.tenantId}/suspend`, {
       reason: 'suspended while staff are in',
     });
-    const res = await call(staff, 'GET', '/api/v1/tenant/members');
-    expect([res.status, code(res)]).toEqual([403, 'tenant_suspended']);
+    expect((await call(staff, 'GET', '/api/v1/tenant/members')).status).toBe(200);
+    expect((await onModule(staff).json('/api/v1/test/consent/create', { body: {} })).status).toBe(
+      403,
+    );
 
     const closed = await newTenant('sa-closed', { status: 'CLOSED' });
     const closedRes = await request(staff, closed.tenantId);

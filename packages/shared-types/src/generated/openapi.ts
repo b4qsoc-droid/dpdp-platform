@@ -307,7 +307,8 @@ export interface paths {
          * Approve a staff support access request (client admin only; audited in both ledgers).
          * @description The access window starts now and lasts the duration the staff member asked for (at most 8 hours);
          *     it cannot be lengthened. Access is read-only unless `allow_write` is true. The person who
-         *     requested the access cannot approve it.
+         *     requested the access cannot approve it. A request not decided within 24 hours has lapsed
+         *     (status `EXPIRED`): approving it returns 409 `request_lapsed`.
          */
         post: operations["approveSupportAccess"];
         delete?: never;
@@ -325,7 +326,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deny a staff support access request (client admin only; audited in both ledgers). */
+        /**
+         * Deny a staff support access request (client admin only; audited in both ledgers).
+         * @description A request not decided within 24 hours has lapsed (status `EXPIRED`); denying it returns 409 `request_lapsed`.
+         */
         post: operations["denySupportAccess"];
         delete?: never;
         options?: never;
@@ -1240,7 +1244,7 @@ export interface components {
             usage: components["schemas"]["UsageMetric"][];
         };
         /**
-         * @description `EXPIRED` is reported for an APPROVED grant whose window has passed.
+         * @description `EXPIRED` is reported (computed on read; the stored status is not rewritten) for an APPROVED grant whose window has passed, and for a REQUESTED grant nobody decided within 24 hours.
          * @enum {string}
          */
         SupportAccessStatus: "REQUESTED" | "APPROVED" | "DENIED" | "REVOKED" | "EXPIRED";
@@ -2692,6 +2696,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createPurpose: {
@@ -2719,6 +2724,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     publishNotice: {
@@ -2741,6 +2747,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
             409: components["responses"]["Conflict"];
         };
     };
@@ -2789,6 +2796,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentReceipt"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     validateProcessing: {
@@ -2893,6 +2901,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
             409: components["responses"]["Conflict"];
         };
     };
@@ -2921,6 +2930,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createRopaEntry: {
@@ -2948,6 +2958,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createRetentionRule: {
@@ -2975,6 +2986,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createVendor: {
@@ -3002,6 +3014,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createIncident: {
@@ -3029,6 +3042,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     listControls: {
@@ -3082,6 +3096,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createEvidence: {
@@ -3109,6 +3124,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createReport: {
@@ -3136,6 +3152,7 @@ export interface operations {
                     "application/json": components["schemas"]["JobAccepted"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     createWebhook: {
@@ -3163,6 +3180,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            402: components["responses"]["PaymentRequired"];
         };
     };
     eventConsentGranted: {

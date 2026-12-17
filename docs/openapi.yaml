@@ -325,7 +325,9 @@ components:
 
     SupportAccessStatus:
       type: string
-      description: '`EXPIRED` is reported for an APPROVED grant whose window has passed.'
+      description: >
+        `EXPIRED` is reported (computed on read; the stored status is not rewritten) for an APPROVED grant
+        whose window has passed, and for a REQUESTED grant nobody decided within 24 hours.
       enum: [REQUESTED, APPROVED, DENIED, REVOKED, EXPIRED]
     SupportAccessGrant:
       type: object
@@ -1576,7 +1578,8 @@ paths:
       description: |
         The access window starts now and lasts the duration the staff member asked for (at most 8 hours);
         it cannot be lengthened. Access is read-only unless `allow_write` is true. The person who
-        requested the access cannot approve it.
+        requested the access cannot approve it. A request not decided within 24 hours has lapsed
+        (status `EXPIRED`): approving it returns 409 `request_lapsed`.
       security: [{ session: [] }]
       parameters:
         - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1606,6 +1609,7 @@ paths:
       x-status: implemented
       x-permission: { action: manage, module: tenant_admin }
       summary: Deny a staff support access request (client admin only; audited in both ledgers).
+      description: A request not decided within 24 hours has lapsed (status `EXPIRED`); denying it returns 409 `request_lapsed`.
       security: [{ session: [] }]
       parameters:
         - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1917,6 +1921,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /purposes:
     post:
       operationId: createPurpose
@@ -1938,6 +1943,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /notices/{id}/publish:
     post:
       operationId: publishNotice
@@ -1955,6 +1961,7 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /sdk/config:
     get:
       operationId: getSdkConfig
@@ -1990,6 +1997,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /processing/validate:
     post:
       operationId: validateProcessing
@@ -2078,6 +2086,7 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-assets:
     post:
       operationId: createDataAsset
@@ -2099,6 +2108,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /ropa:
     post:
       operationId: createRopaEntry
@@ -2120,6 +2130,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention:
     post:
       operationId: createRetentionRule
@@ -2141,6 +2152,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors:
     post:
       operationId: createVendor
@@ -2162,6 +2174,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents:
     post:
       operationId: createIncident
@@ -2183,6 +2196,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /controls:
     get:
       operationId: listControls
@@ -2229,6 +2243,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence:
     post:
       operationId: createEvidence
@@ -2250,6 +2265,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /reports:
     post:
       operationId: createReport
@@ -2270,6 +2286,7 @@ paths:
             description: Accepted,
             content: { application/json: { schema: { $ref: '#/components/schemas/JobAccepted' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /webhooks:
     post:
       operationId: createWebhook
@@ -2291,6 +2308,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
 
 # Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
 webhooks:

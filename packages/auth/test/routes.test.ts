@@ -252,14 +252,12 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     expect((await revoke(adminA, memberA.membershipId)).body.error?.code).toBe('already_revoked');
   });
 
-  it('suspended tenant: every tenant route is refused with tenant_suspended (reads included)', async () => {
+  it('suspended tenant: reads still work, every write is refused with tenant_suspended', async () => {
     const extra = await newUser('suspended-target');
     const m = await seedMembership(owner, tenantA, extra.userId, 'AUDITOR');
     await owner.tenant.update({ where: { id: tenantA }, data: { status: 'SUSPENDED' } });
     try {
-      const read = await adminA.browser.json<ErrorBody>('/api/v1/tenant/members');
-      expect(read.status).toBe(403);
-      expect(read.body.error.code).toBe('tenant_suspended');
+      expect((await adminA.browser.json('/api/v1/tenant/members')).status).toBe(200);
       const res = await revoke(adminA, m.id);
       expect(res.status).toBe(403);
       expect(res.body.error?.code).toBe('tenant_suspended');

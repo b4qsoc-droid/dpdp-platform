@@ -31,6 +31,11 @@ import { toPage, type PageRequest } from './http.js';
 import { buildSupportContext, type ResolverDeps } from './resolve.js';
 
 const MINUTE_MS = 60 * 1000;
+/** A request nobody decided within this time lapses (reported EXPIRED; the stored row is not rewritten). */
+export const REQUEST_TTL_MS = 24 * 60 * MINUTE_MS;
+
+/** The oldest `requested_at` that still counts as a live request at `now`. */
+const requestCutoff = (now: Date): Date => new Date(now.getTime() - REQUEST_TTL_MS);
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
 type GrantRow = {
@@ -61,14 +66,22 @@ const GRANT_SELECT = {
   revokedAt: true,
 } as const;
 
-/** An APPROVED grant whose window has passed is reported EXPIRED (the stored row is not rewritten). */
+/**
+ * Computed at read time, like subscription status; the stored row is not rewritten.
+ * - APPROVED whose window has passed is EXPIRED.
+ * - REQUESTED for 24 hours or more is EXPIRED (the request lapsed).
+ */
 export function effectiveGrantStatus(
-  grant: { status: Schemas['SupportAccessStatus']; expiresAt: Date | null },
+  grant: {
+    status: Schemas['SupportAccessStatus'];
+    expiresAt: Date | null;
+    requestedAt: Date;
+  },
   now: Date,
 ): Schemas['SupportAccessStatus'] {
-  return grant.status === 'APPROVED' && grant.expiresAt && grant.expiresAt <= now
-    ? 'EXPIRED'
-    : grant.status;
+  if (grant.status === 'APPROVED' && grant.expiresAt && grant.expiresAt <= now) return 'EXPIRED';
+  if (grant.status === 'REQUESTED' && grant.requestedAt <= requestCutoff(now)) return 'EXPIRED';
+  return grant.status;
 }
 
 function toApi(row: GrantRow, now: Date): Schemas['SupportAccessGrant'] {
@@ -125,7 +138,7 @@ export async function requestSupportAccess(
         tenantId,
         staffUserId,
         OR: [
-          { status: 'REQUESTED' },
+          { status: 'REQUESTED', requestedAt: { gt: requestCutoff(now) } },
           { status: 'APPROVED', revokedAt: null, expiresAt: { gt: now } },
         ],
       },
@@ -206,13 +219,25 @@ async function decide(
     if (decision === 'approve' && grant.staffUserId === ctx.userId) {
       throw forbidden('self_approval', 'You cannot approve your own support access request');
     }
+    if (grant.status === 'REQUESTED' && effectiveGrantStatus(grant, now) === 'EXPIRED') {
+      throw new HttpError(
+        409,
+        'request_lapsed',
+        'This request was not decided within 24 hours and has lapsed; ask the staff member to request again',
+      );
+    }
     if (grant.status !== 'REQUESTED') {
       throw new HttpError(409, 'grant_not_pending', 'Only a requested grant can be decided');
     }
     const startsAt = now;
     const expiresAt = new Date(now.getTime() + grant.requestedDurationMinutes * MINUTE_MS);
     const claimed = await db.supportAccessGrant.updateMany({
-      where: { id: grant.id, tenantId: ctx.tenantId, status: 'REQUESTED' },
+      where: {
+        id: grant.id,
+        tenantId: ctx.tenantId,
+        status: 'REQUESTED',
+        requestedAt: { gt: requestCutoff(now) },
+      },
       data:
         decision === 'approve'
           ? {

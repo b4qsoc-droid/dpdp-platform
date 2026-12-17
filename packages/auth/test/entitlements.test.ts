@@ -287,9 +287,12 @@ describe('can(): an expired subscription', () => {
 });
 
 describe('can(): a suspended workspace', () => {
-  it('refuses everything except exporting own data and Data Principal rights', () => {
+  it('keeps reads and exports, refuses every write, and keeps Data Principal rights open', () => {
     const ctx = tenantCtx(testBilling(ALL_MODULES), { tenantStatus: 'SUSPENDED' });
-    for (const action of ['read', 'create', 'update', 'delete', 'approve', 'manage'] as const) {
+    for (const module of ['ropa', 'tenant_admin'] as const) {
+      expect(can(ctx, 'read', { module }), module).toEqual({ allowed: true });
+    }
+    for (const action of ['create', 'update', 'delete', 'approve', 'manage'] as const) {
       expect(can(ctx, action, { module: 'ropa' }), action).toEqual({
         allowed: false,
         reason: 'tenant_suspended',

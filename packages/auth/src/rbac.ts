@@ -152,8 +152,10 @@ export const ROLE_GRANTS: Readonly<
 function statusDecision(status: TenantStatus, action: Action, resource: Resource): Decision | null {
   if (status === 'CLOSED') return deny('tenant_closed');
   if (resource.essentialRights) return null;
-  if (status === 'SUSPENDED' && action !== 'export') return deny('tenant_suspended');
-  if (status === 'OFFBOARDING' && !READ_EXPORT.includes(action)) return deny('tenant_suspended');
+  // SUSPENDED and OFFBOARDING: members keep read and export; every write is refused.
+  if ((status === 'SUSPENDED' || status === 'OFFBOARDING') && !READ_EXPORT.includes(action)) {
+    return deny('tenant_suspended');
+  }
   return null;
 }
 
