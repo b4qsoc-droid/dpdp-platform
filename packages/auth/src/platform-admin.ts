@@ -51,6 +51,38 @@ const lock = (db: PlatformDb, key: string) =>
 
 export const tenantStatusFilter = z.enum(TenantStatus);
 
+export async function listPlatformPlans(
+  ctx: PlatformRequestContext,
+): Promise<Schemas['PlatformPlanList']> {
+  return withPlatform(ctx.platform, async (db) => {
+    const plans = await db.plan.findMany({
+      select: {
+        code: true,
+        name: true,
+        description: true,
+        isTrial: true,
+        trialDays: true,
+        isActive: true,
+      },
+      orderBy: [{ isTrial: 'desc' }, { code: 'asc' }],
+    });
+    await writePlatformAuditEvent(db, ctx.platform, {
+      action: 'plan.list_viewed',
+      metadata: { count: plans.length },
+    });
+    return {
+      data: plans.map((p) => ({
+        code: p.code,
+        name: p.name,
+        description: p.description,
+        is_trial: p.isTrial,
+        trial_days: p.trialDays,
+        is_active: p.isActive,
+      })),
+    };
+  });
+}
+
 export async function listPlatformTenants(
   ctx: PlatformRequestContext,
   page: PageRequest,

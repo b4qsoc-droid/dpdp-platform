@@ -414,6 +414,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plans (code, name, trial or paid, active) a subscription can be activated on. Audited. */
+        get: operations["listPlatformPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants/{id}/subscription": {
         parameters: {
             query?: never;
@@ -1267,7 +1284,11 @@ export interface components {
         MembershipStatus: "ACTIVE" | "SUSPENDED" | "REVOKED";
         /** @enum {string} */
         TenantStatus: "PENDING_VERIFICATION" | "PROVISIONED" | "CONFIGURING" | "ACTIVE" | "SUSPENDED" | "OFFBOARDING" | "CLOSED";
+        /** @enum {string} */
+        PlatformRole: "SUPER_ADMIN" | "OPERATOR" | "SUPPORT";
         MeResponse: {
+            /** @description The caller's role in the platform console when they are active platform staff, else null. Only tells the web app where to send them; every `/admin` route still checks the role itself. */
+            platform_role: components["schemas"]["PlatformRole"] | null;
             user: {
                 /** Format: uuid */
                 id: string;
@@ -1531,6 +1552,18 @@ export interface components {
             entitlement_overrides: components["schemas"]["PlatformEntitlementOverride"][];
             /** @description The 20 most recent support access grants. */
             support_access: components["schemas"]["PlatformSupportGrant"][];
+        };
+        /** @description A plan staff can activate for a workspace (reference data, no tenant content). */
+        PlatformPlan: {
+            code: string;
+            name: string;
+            description: string | null;
+            is_trial: boolean;
+            trial_days: number | null;
+            is_active: boolean;
+        };
+        PlatformPlanList: {
+            data: components["schemas"]["PlatformPlan"][];
         };
         /**
          * @description Why a workspace was suspended, as a fixed category. This is the only part of a suspension that reaches the workspace's members (notification, event); the operator's free-text `reason` never does.
@@ -2778,6 +2811,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listPlatformPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPlanList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     setTenantSubscription: {

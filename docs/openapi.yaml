@@ -144,10 +144,20 @@ components:
       type: string
       enum: [PENDING_VERIFICATION, PROVISIONED, CONFIGURING, ACTIVE, SUSPENDED, OFFBOARDING, CLOSED]
 
+    PlatformRole:
+      type: string
+      enum: [SUPER_ADMIN, OPERATOR, SUPPORT]
     MeResponse:
       type: object
-      required: [user, session, memberships]
+      required: [user, session, memberships, platform_role]
       properties:
+        platform_role:
+          description: >
+            The caller's role in the platform console when they are active platform staff, else null. Only
+            tells the web app where to send them; every `/admin` route still checks the role itself.
+          oneOf:
+            - { $ref: '#/components/schemas/PlatformRole' }
+            - { type: 'null' }
         user:
           type: object
           required: [id, name, email]
@@ -527,6 +537,24 @@ components:
           type: array
           description: The 20 most recent support access grants.
           items: { $ref: '#/components/schemas/PlatformSupportGrant' }
+    PlatformPlan:
+      type: object
+      description: A plan staff can activate for a workspace (reference data, no tenant content).
+      required: [code, name, description, is_trial, trial_days, is_active]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        is_trial: { type: boolean }
+        trial_days: { type: [integer, 'null'] }
+        is_active: { type: boolean }
+    PlatformPlanList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/PlatformPlan' }
     SuspensionCategory:
       type: string
       enum: [BILLING, SECURITY, COMPLIANCE, CUSTOMER_REQUEST, OTHER]
@@ -1894,6 +1922,23 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /admin/plans:
+    get:
+      operationId: listPlatformPlans
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: tenants.read
+      summary: The plans (code, name, trial or paid, active) a subscription can be activated on. Audited.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/PlatformPlanList' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /admin/tenants/{id}/subscription:
     put:
       operationId: setTenantSubscription

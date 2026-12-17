@@ -341,6 +341,48 @@ describe('platform console authorisation', () => {
 
 // ---- List and detail ---------------------------------------------------------------------
 
+describe('platform role in /me and GET /api/v1/admin/plans', () => {
+  it('/me tells staff their platform role and everyone else null', async () => {
+    const me = (who: Actor) => call<Schemas['MeResponse']>(who, 'GET', '/api/v1/me');
+    expect((await me(superAdmin)).body.platform_role).toBe('SUPER_ADMIN');
+    expect((await me(operator)).body.platform_role).toBe('OPERATOR');
+    expect((await me(support)).body.platform_role).toBe('SUPPORT');
+    expect((await me(await newTenant('me-role'))).body.platform_role).toBeNull();
+    // Staff who were deactivated are not staff any more.
+    const former = await newStaff('OPERATOR');
+    await owner.platformStaff.update({
+      where: { userId: former.userId },
+      data: { isActive: false },
+    });
+    expect((await me(former)).body.platform_role).toBeNull();
+  });
+
+  it('lists the plans for any active staff role, audited, and refuses everyone else', async () => {
+    const plan = await makePlan({ keys: ['module.consent'] });
+    for (const who of [superAdmin, operator, support]) {
+      const res = await call<Schemas['PlatformPlanList']>(who, 'GET', '/api/v1/admin/plans');
+      expect(res.status).toBe(200);
+      const found = res.body.data.find((p) => p.code === plan.code);
+      expect(found).toEqual({
+        code: plan.code,
+        name: 'Paid (test)',
+        description: null,
+        is_trial: false,
+        trial_days: null,
+        is_active: true,
+      });
+      const [event] = await platformAudit(res.requestId);
+      expect(event).toMatchObject({ action: 'plan.list_viewed', actorId: who.userId });
+      expect(event!.metadata).toEqual({ count: res.body.data.length });
+    }
+    const tenantAdmin = await newTenant('plans-denied');
+    expect((await call(tenantAdmin, 'GET', '/api/v1/admin/plans')).status).toBe(403);
+    expect((await call(noMfaOperator, 'GET', '/api/v1/admin/plans')).status).toBe(403);
+    const anonymous = { browser: new Browser(server) };
+    expect((await call(anonymous, 'GET', '/api/v1/admin/plans')).status).toBe(401);
+  });
+});
+
 describe('GET /api/v1/admin/tenants and /admin/tenants/{id}', () => {
   it('filters by status, paginates by cursor, and writes an audit row', async () => {
     const a = await newTenant('list-offboarding', { status: 'OFFBOARDING' });
