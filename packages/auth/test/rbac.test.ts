@@ -5,6 +5,7 @@ import { mintPlatformContext, mintTenantContext } from '@dpdp/database/internal'
 import { describe, expect, it } from 'vitest';
 import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from '../src/context.js';
 import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
+import { testBilling } from './support/billing.js';
 
 const session = {} as SessionInfo;
 
@@ -14,6 +15,7 @@ function tenantCtx(
     mfa?: boolean;
     status?: TenantStatus;
     entitlements?: string[];
+    billing?: TenantRequestContext['billing'];
     scopes?: { type: 'DEPARTMENT' | 'MODULE' | 'AUDIT' | 'ASSESSMENT'; value: string }[];
   } = {},
 ): TenantRequestContext {
@@ -39,7 +41,8 @@ function tenantCtx(
     role,
     scopes: opts.scopes ?? [],
     tenantStatus: opts.status ?? 'ACTIVE',
-    entitlements: new Set(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    billing: opts.billing ?? testBilling(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    support: null,
     mfa: opts.mfa ?? true,
   };
 }

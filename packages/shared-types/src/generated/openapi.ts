@@ -29,7 +29,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Select the workspace for this session. */
+        /**
+         * Select the workspace for this session.
+         * @description Needs an ACTIVE membership. Active platform staff without one may select a workspace only while
+         *     they hold an APPROVED, unexpired support grant for it (then `role` is null and every request is
+         *     audited in both ledgers); without a grant the answer is 404.
+         */
         put: operations["selectTenant"];
         post?: never;
         delete?: never;
@@ -79,7 +84,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Platform operator tenant list (lifecycle data and counts only). */
+        /** Platform operator tenant list (lifecycle data and counts only; audited). */
         get: operations["listPlatformTenants"];
         put?: never;
         post?: never;
@@ -240,6 +245,266 @@ export interface paths {
         put?: never;
         /** Revoke a pending invitation of the selected workspace (audited). */
         post: operations["revokeInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan, status, trial end, effective entitlements and usage of the selected workspace.
+         * @description Entitlements are evaluated on the server on every request: an active, unexpired per-tenant
+         *     override wins over the current plan's entitlement; a key that neither grants is denied.
+         *     A `TRIALING` subscription past `trial_ends_at`, or an `ACTIVE` one past `current_period_end`, is
+         *     reported as `EXPIRED` (`writable: false`): reads keep working and tenant administration stays
+         *     open, but every other create, update, delete or approve is refused with 402 `subscription_expired`.
+         *     A module the plan does not include is refused with 403 `entitlement_required`.
+         *     Plan limits and entitlements are PLACEHOLDER values pending the product owner.
+         */
+        get: operations["getTenantSubscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/support-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Support access requested by platform staff for the selected workspace, and their outcome. */
+        get: operations["listSupportAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/support-access/{grantId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a staff support access request (client admin only; audited in both ledgers).
+         * @description The access window starts now and lasts the duration the staff member asked for (at most 8 hours);
+         *     it cannot be lengthened. Access is read-only unless `allow_write` is true. The person who
+         *     requested the access cannot approve it.
+         */
+        post: operations["approveSupportAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/support-access/{grantId}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny a staff support access request (client admin only; audited in both ledgers). */
+        post: operations["denySupportAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/support-access/{grantId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an approved support access early (client admin only; audited in both ledgers). */
+        post: operations["revokeSupportAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lifecycle and subscription metadata of one tenant (never tenant content).
+         * @description Audited in the platform ledger.
+         */
+        get: operations["getPlatformTenant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a tenant (reason required; audited).
+         * @description Members of a suspended tenant get 403 `tenant_suspended` on every tenant route except exporting
+         *     their own data. Data Principal rights routes (privacy centre, consent withdrawal) are exempt by
+         *     design (`essentialRights` in the authorisation layer); those routes are not built yet.
+         *     The reason is stored on the tenant row; the audit ledgers keep only its length.
+         */
+        post: operations["suspendTenant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reactivate a suspended tenant to the status it had before suspension (audited). */
+        post: operations["reactivateTenant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Activate a plan manually or extend a trial (audited). Payments are not built.
+         * @description `mode: activate` ends the current subscription and starts an `ACTIVE` one on the named plan until
+         *     `current_period_end`. `mode: extend_trial` moves `trial_ends_at` of a tenant on the trial plan later.
+         */
+        put: operations["setTenantSubscription"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/entitlement-overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set (or replace) a per-tenant entitlement override with a reason and optional expiry (audited).
+         * @description An active override wins over the plan. `limit.*` keys need `limit_value` when enabled; `module.*`
+         *     keys take none. `module.tenant_admin` is always granted and cannot be overridden.
+         *     Returns 201 when created and 200 when it replaced an existing override of the same key.
+         */
+        post: operations["setEntitlementOverride"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/entitlement-overrides/{featureKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a per-tenant entitlement override; the plan's value applies again (audited). */
+        delete: operations["removeEntitlementOverride"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{id}/support-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the tenant's admin for time-bound access to its workspace (audited in both ledgers).
+         * @description Staff can enter a tenant only with an APPROVED, unexpired, unrevoked grant. Once approved, the staff
+         *     member calls `PUT /session/tenant` with that tenant and then uses the ordinary tenant routes with
+         *     read-only rights (create/update only if the tenant allowed writes; never delete, approve, export or
+         *     administer). Every request made that way is written to both audit ledgers. Without a grant, tenant
+         *     routes answer 404. One open request or live grant per staff member and tenant.
+         */
+        post: operations["requestSupportAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recompute the hash chain of the platform audit ledger and report the first broken row. */
+        get: operations["verifyPlatformAuditChain"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -883,7 +1148,8 @@ export interface components {
         SelectTenantResponse: {
             /** Format: uuid */
             active_tenant_id: string;
-            role: components["schemas"]["MembershipRole"];
+            /** @description Null for platform staff acting under a support grant. */
+            role: components["schemas"]["MembershipRole"] | null;
             tenant_status: components["schemas"]["TenantStatus"];
         };
         Member: {
@@ -926,6 +1192,203 @@ export interface components {
         };
         PlatformTenantPage: components["schemas"]["PageInfo"] & {
             data: components["schemas"]["PlatformTenant"][];
+        };
+        /**
+         * @description A plan feature. `module.<module>` switches a module on; `limit.*` carry a numeric cap in `limit`.
+         * @enum {string}
+         */
+        FeatureKey: "module.tenant_admin" | "module.consent" | "module.notices" | "module.privacy_requests" | "module.grievances" | "module.ropa" | "module.vendors" | "module.risk" | "module.dpia" | "module.incidents" | "module.compliance" | "module.evidence" | "module.audits" | "module.reports" | "module.integrations" | "limit.users" | "limit.applications";
+        /**
+         * @description Evaluated at read time. `NONE` means the tenant has no current subscription.
+         * @enum {string}
+         */
+        EffectiveSubscriptionStatus: "TRIALING" | "ACTIVE" | "EXPIRED" | "SUSPENDED" | "CANCELLED" | "NONE";
+        EffectiveEntitlement: {
+            feature_key: components["schemas"]["FeatureKey"];
+            enabled: boolean;
+            /** @description Numeric cap of a `limit.*` key; null for modules. */
+            limit: number | null;
+            /**
+             * @description Where the value comes from. `none` = denied by default.
+             * @enum {string}
+             */
+            source: "override" | "plan" | "always" | "none";
+        };
+        UsageMetric: {
+            /** @enum {string} */
+            metric: "users" | "applications";
+            /** @description users = ACTIVE memberships + pending, unexpired invitations; applications = applications. */
+            used: number;
+            /** @description The effective `limit.*` value (0 when not granted). */
+            limit: number;
+        };
+        TenantSubscription: {
+            plan: {
+                code: string;
+                name: string;
+            } | null;
+            status: components["schemas"]["EffectiveSubscriptionStatus"];
+            /** @description False when the subscription is not TRIALING or ACTIVE: changes are refused with 402. */
+            writable: boolean;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            trial_ends_at: string | null;
+            /** Format: date-time */
+            current_period_end: string | null;
+            entitlements: components["schemas"]["EffectiveEntitlement"][];
+            usage: components["schemas"]["UsageMetric"][];
+        };
+        /**
+         * @description `EXPIRED` is reported for an APPROVED grant whose window has passed.
+         * @enum {string}
+         */
+        SupportAccessStatus: "REQUESTED" | "APPROVED" | "DENIED" | "REVOKED" | "EXPIRED";
+        SupportAccessGrant: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            staff_user_id: string;
+            reason: string;
+            status: components["schemas"]["SupportAccessStatus"];
+            allow_write: boolean;
+            requested_duration_minutes: number;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        SupportAccessGrantPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["SupportAccessGrant"][];
+        };
+        ApproveSupportAccessRequest: {
+            /**
+             * @description Read-only unless the client admin says otherwise.
+             * @default false
+             */
+            allow_write: boolean;
+        };
+        RequestSupportAccessRequest: {
+            /** @description Why staff need access. Shown to the tenant admin. No personal data. */
+            reason: string;
+            /** @description At most 8 hours. */
+            duration_minutes: number;
+        };
+        PlatformSubscription: {
+            /** Format: uuid */
+            id: string;
+            plan_code: string;
+            plan_name: string;
+            status: components["schemas"]["SubscriptionStatus"];
+            stored_status: components["schemas"]["SubscriptionStatus"];
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            trial_ends_at: string | null;
+            /** Format: date-time */
+            current_period_end: string | null;
+        };
+        PlatformEntitlementOverride: {
+            /** Format: uuid */
+            id: string;
+            feature_key: components["schemas"]["FeatureKey"];
+            enabled: boolean;
+            limit_value: number | null;
+            reason: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PlatformSupportGrant: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["SupportAccessStatus"];
+            allow_write: boolean;
+            requested_duration_minutes: number;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            expires_at: string | null;
+        };
+        /** @description Lifecycle and subscription metadata only. Operators never see tenant content. */
+        PlatformTenantDetail: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            status: components["schemas"]["TenantStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            suspended_at: string | null;
+            suspended_reason: string | null;
+            /** Format: date-time */
+            offboarding_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            subscription: components["schemas"]["PlatformSubscription"] | null;
+            entitlement_overrides: components["schemas"]["PlatformEntitlementOverride"][];
+            /** @description The 20 most recent support access grants. */
+            support_access: components["schemas"]["PlatformSupportGrant"][];
+        };
+        SuspendTenantRequest: {
+            /** @description No personal data. */
+            reason: string;
+        };
+        SetSubscriptionRequest: {
+            /** @constant */
+            mode: "activate";
+            plan_code: string;
+            /**
+             * Format: date-time
+             * @description Must be in the future (at most 5 years ahead).
+             */
+            current_period_end: string;
+            note?: string;
+        } | {
+            /** @constant */
+            mode: "extend_trial";
+            /**
+             * Format: date-time
+             * @description Later than the current end and at most 90 days from now.
+             */
+            trial_ends_at: string;
+            note?: string;
+        };
+        SetEntitlementOverrideRequest: {
+            feature_key: components["schemas"]["FeatureKey"];
+            enabled: boolean;
+            /** @description Required for an enabled `limit.*` key; not allowed for `module.*`. */
+            limit_value?: number | null;
+            reason: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        RemoveEntitlementOverrideRequest: {
+            reason: string;
+        };
+        RemoveEntitlementOverrideResponse: {
+            feature_key: components["schemas"]["FeatureKey"];
+            /** @constant */
+            removed: true;
+        };
+        PlatformAuditVerification: {
+            ok: boolean;
+            /** @description Rows checked. */
+            checked: number;
+            /** @description Sequence number of the first row that fails. */
+            first_bad_seq: number | null;
         };
         /** @enum {string} */
         AgreementType: "TERMS_OF_SERVICE" | "DATA_PROCESSING_AGREEMENT" | "PLATFORM_PRIVACY_NOTICE" | "ACCEPTABLE_USE_POLICY";
@@ -1424,6 +1887,15 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description The workspace's subscription is not TRIALING or ACTIVE (code `subscription_expired`). Reads and tenant administration still work; other changes are refused. Data Principal routes are never blocked. */
+        PaymentRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description Well-formed request that is refused on its content (for example an agreement version that is not current). */
         Unprocessable: {
             headers: {
@@ -1511,6 +1983,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMembers: {
@@ -1573,6 +2046,8 @@ export interface operations {
                 /** @description Opaque cursor from a previous page's `next_cursor`. */
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
+                /** @description Only tenants in this lifecycle status. */
+                status?: components["schemas"]["TenantStatus"];
             };
             header?: never;
             path?: never;
@@ -1818,6 +2293,378 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getTenantSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantSubscription"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listSupportAccess: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportAccessGrantPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    approveSupportAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveSupportAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportAccessGrant"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    denySupportAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportAccessGrant"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeSupportAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportAccessGrant"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getPlatformTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformTenantDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    suspendTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspendTenantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformTenantDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reactivateTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformTenantDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setTenantSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformSubscription"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    setEntitlementOverride: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEntitlementOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformEntitlementOverride"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformEntitlementOverride"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    removeEntitlementOverride: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                featureKey: components["schemas"]["FeatureKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveEntitlementOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoveEntitlementOverrideResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestSupportAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestSupportAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportAccessGrant"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    verifyPlatformAuditChain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAuditVerification"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createApplication: {

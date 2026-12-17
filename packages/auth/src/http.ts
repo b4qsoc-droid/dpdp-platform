@@ -16,8 +16,16 @@ import type {
   TenantRequestContext,
 } from './context.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
-import { can, canPlatform, type Action, type ModuleKey, type PlatformAction } from './rbac.js';
 import {
+  can,
+  canPlatform,
+  type Action,
+  type Decision,
+  type ModuleKey,
+  type PlatformAction,
+} from './rbac.js';
+import {
+  recordSupportUse,
   resolveApiKeyContext,
   resolvePlatformContext,
   resolveSession,
@@ -91,6 +99,12 @@ interface BaseRoute<C, S extends z.ZodType | undefined> {
 export interface Permission {
   action: Action;
   module: ModuleKey;
+  /**
+   * Data Principal rights or consent withdrawal (privacy centre, withdrawal). Such a route stays
+   * reachable while the tenant is suspended or offboarding and when its subscription has expired.
+   * It still needs the module entitlement and the credential's own permission.
+   */
+  essentialRights?: boolean;
 }
 
 export type RouteDefinition =
@@ -116,6 +130,11 @@ export type RouteDefinition =
 type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
+
+const resourceOf = (permission: Permission) => ({
+  module: permission.module,
+  ...(permission.essentialRights ? { essentialRights: true } : {}),
+});
 
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<PublicRequestContext, S> & { auth: 'public' },
@@ -215,6 +234,25 @@ function errorResponse(error: HttpError, requestId: string): Response {
   );
 }
 
+/**
+ * Maps a refused authorisation decision to its HTTP error. A plan that lacks the module is
+ * `entitlement_required` (403); a lapsed subscription is `subscription_expired` (402).
+ */
+export function decisionError(reason: Extract<Decision, { allowed: false }>['reason']): HttpError {
+  switch (reason) {
+    case 'module_not_entitled':
+      return forbidden('entitlement_required', 'Your plan does not include this module');
+    case 'subscription_expired':
+      return new HttpError(
+        402,
+        'subscription_expired',
+        'Your subscription has expired: existing data stays readable, but changes are paused',
+      );
+    default:
+      return forbidden(reason);
+  }
+}
+
 export interface Router {
   handle(request: Request): Promise<Response>;
 }
@@ -299,8 +337,9 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           });
         } else if (route.auth === 'tenant') {
           const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
-          const decision = can(ctx, route.permission.action, { module: route.permission.module });
-          if (!decision.allowed) throw forbidden(decision.reason);
+          const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+          if (!decision.allowed) throw decisionError(decision.reason);
+          await recordSupportUse(ctx, request.method, route.path);
           result = await call(ctx);
         } else {
           const ctx = await resolvePlatformContext(deps, resolved.session, request, requestId);
@@ -312,15 +351,15 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
       case 'api_key': {
         const ctx = await resolveApiKeyContext(deps, request, requestId);
-        const decision = can(ctx, route.permission.action, { module: route.permission.module });
-        if (!decision.allowed) throw forbidden(decision.reason);
+        const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+        if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
         break;
       }
       case 'site_key': {
         const ctx = await resolveSiteKeyContext(deps, request, requestId);
-        const decision = can(ctx, route.permission.action, { module: route.permission.module });
-        if (!decision.allowed) throw forbidden(decision.reason);
+        const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+        if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
         break;
       }

@@ -7,6 +7,7 @@ import { LookupHasher, generateApiKey } from '@dpdp/crypto';
 import { withTenant } from '@dpdp/database';
 import {
   seedApplication,
+  seedSubscription,
   seedTenant,
   seedUser,
   type OwnerClient,
@@ -57,6 +58,7 @@ beforeAll(async () => {
   const u = await seedUser(owner);
   tenantA = (await seedTenant(owner, u.id)).id;
   tenantB = (await seedTenant(owner, u.id)).id;
+  await seedSubscription(owner, tenantA, ['module.consent', 'module.ropa']);
   appA = await seedApplication(owner, tenantA, u.id, 'shop.a.example.test');
   await seedApplication(owner, tenantB, u.id, 'shop.b.example.test');
 });

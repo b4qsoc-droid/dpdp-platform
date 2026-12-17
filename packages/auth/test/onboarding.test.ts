@@ -157,7 +157,14 @@ beforeAll(async () => {
   const suffix = randomBytes(4).toString('hex');
   trialPlanId = (
     await owner.plan.create({
-      data: { code: `TRIAL-${suffix}`, name: 'Trial (test)', isTrial: true, trialDays: 14 },
+      data: {
+        code: `TRIAL-${suffix}`,
+        name: 'Trial (test)',
+        isTrial: true,
+        trialDays: 14,
+        // A generous seat limit: these tests invite many people. Limits are tested in entitlements.test.ts.
+        entitlements: { create: [{ featureKey: 'limit.users', enabled: true, limitValue: 500 }] },
+      },
     })
   ).id;
   const past = new Date(Date.now() - 24 * 60 * 60 * 1000);

@@ -22,6 +22,7 @@ import { toPage, type PageRequest } from './http.js';
 import type { Mailer } from './mailer.js';
 import { writeOutboxEvent } from './outbox.js';
 import { MODULES } from './rbac.js';
+import { countSeats, enforceUserLimit, lockSeats } from './subscription.js';
 import type { SessionInfo } from './context.js';
 
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -157,6 +158,8 @@ export async function inviteUser(
   const expiresAt = new Date(now.getTime() + INVITATION_TTL_MS);
 
   const invitation = await withTenant(ctx, async (db) => {
+    // Seats are counted and taken under one lock, so parallel invites cannot overshoot limit.users.
+    await lockSeats(db, ctx.tenantId);
     await validateScopes(db, ctx.tenantId, body.role, scopes);
 
     // Inviting someone who already holds a seat is a mistake, not a resend. A REVOKED member can be
@@ -180,6 +183,9 @@ export async function inviteUser(
       if (revoked.count !== 1) continue;
       await recordRevocation(db, ctx, old, 'REPLACED');
     }
+
+    // After the replacement above, so re-inviting the same address does not count twice.
+    await enforceUserLimit(db, ctx.tenantId, now, await countSeats(db, ctx.tenantId, now));
 
     const created = await db.invitation.create({
       data: {
@@ -349,6 +355,7 @@ export async function acceptInvitation(
   });
   return withTenant(ctx, async (db) => {
     const now = new Date();
+    await lockSeats(db, ctx.tenantId);
     const invitation = await db.invitation.findFirst({
       where: { id: resolved.invitationId, tenantId: ctx.tenantId },
       select: {
@@ -398,6 +405,11 @@ export async function acceptInvitation(
       throw new HttpError(409, 'invitation_already_used', 'This invitation was already used');
     }
 
+    // The claimed invitation no longer counts as pending, so this counts every OTHER seat. The limit
+    // may have dropped since the invitation was sent; a refusal rolls the claim back with the rest.
+    const takeSeat = async () =>
+      enforceUserLimit(db, ctx.tenantId, now, await countSeats(db, ctx.tenantId, now));
+
     const existing = await db.membership.findUnique({
       where: { tenantId_userId: { tenantId: ctx.tenantId, userId: session.userId } },
       select: { id: true, status: true },
@@ -405,6 +417,7 @@ export async function acceptInvitation(
     let membershipId: string;
     let reactivated = false;
     if (!existing) {
+      await takeSeat();
       membershipId = (
         await db.membership.create({
           data: {
@@ -418,6 +431,7 @@ export async function acceptInvitation(
         })
       ).id;
     } else if (existing.status === 'REVOKED') {
+      await takeSeat();
       // Re-invited after removal: restore the seat with the invited role and ONLY the invited
       // scopes (the old membership's scopes must not survive).
       await db.membershipScope.deleteMany({

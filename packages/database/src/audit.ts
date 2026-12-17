@@ -8,6 +8,7 @@
  * rejects obvious personal data patterns. It is a backstop, not a guarantee: callers own
  * the rule.
  */
+import { getClient } from './clients.js';
 import {
   assertPlatformContext,
   assertTenantContext,
@@ -146,4 +147,84 @@ export async function writePlatformAuditEvent(
     },
     select: { id: true, seq: true, hash: true },
   });
+}
+
+/**
+ * Writes one tenant-ledger row on behalf of platform staff (support access requested). Goes through
+ * a SECURITY DEFINER function that accepts a single whitelisted action and checks the grant, because
+ * dpdp_platform has no table access to tenant ledgers. Call it in the same withPlatform transaction
+ * as the platform event.
+ */
+export async function writeTenantAuditAsPlatform(
+  db: PlatformDb,
+  ctx: PlatformContext,
+  input: {
+    action: 'support_access.requested';
+    tenantId: string;
+    grantId: string;
+    metadata?: AuditMetadata;
+  },
+): Promise<void> {
+  assertPlatformContext(ctx);
+  if (!isUuid(input.tenantId) || !isUuid(input.grantId)) {
+    throw new AuditMetadataError('tenantId and grantId must be UUIDs');
+  }
+  assertSafeAuditMetadata(input.metadata);
+  await db.$executeRaw`SELECT app_platform_tenant_audit(${input.tenantId}::uuid, ${input.action}, ${input.grantId}::uuid, ${ctx.requestId}, ${ctx.ipHash}, ${JSON.stringify(input.metadata ?? {})}::jsonb)`;
+}
+
+/**
+ * Records, in the PLATFORM ledger, a decision a tenant admin took about platform staff access
+ * (approve, deny, revoke). The actor is the tenant user. It runs on its own connection and
+ * transaction, so call it BEFORE the tenant transaction ends: if it fails the tenant change rolls
+ * back, and if the tenant commit then fails the platform ledger holds one row too many (the safe
+ * direction for an audit trail).
+ */
+export async function writePlatformAuditForTenantDecision(
+  ctx: TenantContext,
+  input: {
+    action: 'support_access.approved' | 'support_access.denied' | 'support_access.revoked';
+    targetId: string;
+    metadata?: AuditMetadata;
+  },
+): Promise<void> {
+  assertTenantContext(ctx);
+  if (!isUuid(input.targetId)) throw new AuditMetadataError('targetId must be a UUID');
+  assertSafeAuditMetadata(input.metadata);
+  await getClient('platform').platformAuditEvent.create({
+    data: {
+      actorType: ctx.actorType,
+      actorId: ctx.actorId,
+      action: input.action,
+      targetType: 'support_access_grant',
+      targetId: input.targetId,
+      tenantRef: ctx.tenantId,
+      requestId: ctx.requestId,
+      ipHash: ctx.ipHash,
+      metadata: input.metadata ?? {},
+    },
+    select: { id: true },
+  });
+}
+
+export interface ChainVerification {
+  ok: boolean;
+  checked: number;
+  firstBadSeq: number | null;
+}
+
+/** Recomputes every hash of the platform ledger (read-only; runs as dpdp_platform). */
+export async function verifyPlatformAuditChain(
+  db: PlatformDb,
+  ctx: PlatformContext,
+): Promise<ChainVerification> {
+  assertPlatformContext(ctx);
+  const [row] = await db.$queryRaw<
+    { ok: boolean; checked: bigint; first_bad_seq: bigint | null }[]
+  >`SELECT * FROM app_verify_platform_audit_chain()`;
+  return {
+    ok: row!.ok,
+    checked: Number(row!.checked),
+    firstBadSeq: row!.first_bad_seq === null ? null : Number(row!.first_bad_seq),
+  };
 }
