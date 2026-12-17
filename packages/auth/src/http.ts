@@ -31,6 +31,8 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface JsonResult {
   status?: number;
   body: unknown;
+  /** Extra response headers (e.g. a short Cache-Control on GET /sdk/config). Overrides the defaults. */
+  headers?: Readonly<Record<string, string>>;
 }
 
 interface HandlerArgs<C, B> {
@@ -187,12 +189,14 @@ function json(
   body: unknown,
   requestId: string,
   setCookie: string[] = [],
+  extra: Readonly<Record<string, string>> = {},
 ): Response {
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-request-id': requestId,
   });
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   for (const c of setCookie) headers.append('set-cookie', c);
   return new Response(
     JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
@@ -317,7 +321,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         break;
       }
     }
-    return json(result.status ?? 200, result.body, requestId, setCookie);
+    return json(result.status ?? 200, result.body, requestId, setCookie, result.headers);
   }
 
   return {
