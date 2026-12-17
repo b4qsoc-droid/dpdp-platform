@@ -1,11 +1,11 @@
 # Events: outbox catalogue and envelope
 
-| Field   | Value                                                                                          |
-| ------- | ---------------------------------------------------------------------------------------------- |
-| Status  | v1 contract. Producers are built by the owning module. None emit events yet.                   |
-| Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section         |
-| Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)        |
-| Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync |
+| Field   | Value                                                                                                                                |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Status  | v1 contract. Producers are built by the owning module. M02 (D1) emits `tenant.created` and `invitation.*`; the rest do not emit yet. |
+| Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section                                               |
+| Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)                                              |
+| Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync                                       |
 
 ## 1. Why an outbox
 
@@ -89,6 +89,14 @@ events drive workers and notifications.
 | `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                       | null          | `deletion_task_id`, `records_deleted`                                                         | no      |
 | `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                   | null          | `membership_id`, `role`                                                                       | no      |
 | `report.ready`                   | 1   | D1    | An export / report job finishes                                     | null          | `report_id`, `job_id`                                                                         | no      |
+| `tenant.created`                 | 1   | D1    | A workspace is provisioned (`POST /tenants`)                        | null          | `tenant_id`, `membership_id`, `subscription_id`, `plan_id`, `default_controls_seeded`         | no      |
+| `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)             | null          | `invitation_id`, `role`, `expires_at`                                                         | no      |
+| `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated      | null          | `invitation_id`, `membership_id`, `role`                                                      | no      |
+| `invitation.revoked`             | 1   | D1    | An invitation is revoked by an admin or replaced by a newer one     | null          | `invitation_id`, `role`, `reason` (`REVOKED_BY_ADMIN` \| `REPLACED`)                          | no      |
+
+`tenant.created` and `invitation.*` are internal (M02 onboarding). `data` carries ids, enum values, a
+count and an ISO timestamp only: never the invitee's email, the tenant name or the slug. The
+workspace's first outbox row is `tenant.created`; its audit twin is the `tenant.created` audit event.
 
 The catalogue reflects the blueprint's P0 flows (consent capture and withdrawal, T05 "signed
 webhook retried safely"; rights and grievance cases; retention and erasure; incidents; reports).

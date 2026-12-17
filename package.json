@@ -23,6 +23,7 @@
     "db:status": "pnpm --filter @dpdp/database run db:status",
     "db:studio": "pnpm --filter @dpdp/database run db:studio",
     "db:verify-security": "pnpm --filter @dpdp/database run db:verify-security",
+    "db:seed": "pnpm --filter @dpdp/database run db:seed",
     "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

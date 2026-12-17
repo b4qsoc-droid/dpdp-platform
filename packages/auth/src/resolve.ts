@@ -46,7 +46,8 @@ export function clientIp(request: Request): string | null {
   return first ? first : null;
 }
 
-function requestHashes(request: Request, hasher: LookupHasher) {
+/** Pseudonymous HMACs of the client IP and user agent, for audit and acceptance rows. */
+export function requestHashes(request: Request, hasher: LookupHasher) {
   const ip = clientIp(request);
   const ua = request.headers.get('user-agent');
   return {

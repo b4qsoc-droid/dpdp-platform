@@ -89,6 +89,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/terms/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current effective agreement versions and whether the signed-in user has accepted them.
+         * @description The current version of a type is its newest document whose `effective_at` is not in the future. A type with no document is omitted; workspace creation is then refused (`agreements_unavailable`).
+         */
+        get: operations["getCurrentTerms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The text of one agreement version.
+         * @description Any signed-in user can read a version whose `effective_at` has passed, so they can read what they are asked to accept. A version that is not yet effective, an unknown id and a malformed id are all 404.
+         */
+        get: operations["getAgreementDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terms/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the signed-in user's acceptance of current agreement versions (idempotent).
+         * @description Only currently effective versions of user-scoped agreements (terms of service, platform privacy notice) can be accepted. An older version, an unknown id or a workspace-scoped agreement is refused with 422 and nothing is recorded. Re-accepting a version is a no-op that returns the original `accepted_at`.
+         */
+        post: operations["acceptTerms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants": {
         parameters: {
             query?: never;
@@ -98,7 +158,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Provision a tenant for a verified user (idempotent; tenant id derived server-side). */
+        /**
+         * Provision a workspace for a verified user (atomic and idempotent; tenant id derived server-side).
+         * @description Requires a verified email, acceptance of the current terms of service and platform privacy notice, and `accept_dpa_document_id` equal to the current DPA. In one transaction: tenant (PROVISIONED), CLIENT_ADMIN membership for the caller, tenant agreement for the DPA the caller explicitly accepted, TRIALING subscription on the trial plan (`trial_ends_at` = now + the plan's trial days) and the default-controls hook (which creates nothing until the GRC-approved catalogue exists). Audit and outbox rows (`tenant.created`) are written in the same transaction.
+         *     Rate limit: 3 workspace-creation attempts per user per 24 hours (429 with `Retry-After`). A replay of an existing workspace and a request refused before any write (validation, unverified email, missing terms, wrong DPA) do not count. Parallel duplicates each count until one wins.
+         *     Idempotency: the same `provisioning_key` from the same user returns the existing workspace with 200 (the other body fields are ignored on a replay); from another user it is a 409. Parallel duplicates create exactly one workspace.
+         *     The call does not select the workspace. Use `PUT /session/tenant`; CLIENT_ADMIN actions then need an MFA-verified session.
+         */
         post: operations["createTenant"];
         delete?: never;
         options?: never;
@@ -115,7 +181,65 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Invite a user to the selected workspace by email (CLIENT_ADMIN only).
+         * @description Stores only the SHA-256 hash of a single-use token that expires after 7 days and emails the raw token to the invitee. A pending invitation for the same email is replaced (revoked, audited). If the email cannot be sent the call returns 503 and the invitation stays pending but unusable (nobody holds its token); invite again.
+         */
         post: operations["inviteUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invitation with the emailed token.
+         * @description The signed-in user must have a verified email equal to the invited email. An unknown token, a token for another email and a token of another workspace are all 404 (no existence leak). After the email matches, an expired, revoked or already used token is a 409. Does not select the workspace.
+         */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Invitations of the selected workspace. */
+        get: operations["listInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/invitations/{invitationId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a pending invitation of the selected workspace (audited). */
+        post: operations["revokeInvitation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -633,6 +757,70 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "tenant.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventTenantCreated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "invitation.created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventInvitationCreated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "invitation.accepted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventInvitationAccepted"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "invitation.revoked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventInvitationRevoked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface components {
     schemas: {
@@ -739,6 +927,151 @@ export interface components {
         PlatformTenantPage: components["schemas"]["PageInfo"] & {
             data: components["schemas"]["PlatformTenant"][];
         };
+        /** @enum {string} */
+        AgreementType: "TERMS_OF_SERVICE" | "DATA_PROCESSING_AGREEMENT" | "PLATFORM_PRIVACY_NOTICE" | "ACCEPTABLE_USE_POLICY";
+        /** @enum {string} */
+        SubscriptionStatus: "TRIALING" | "ACTIVE" | "EXPIRED" | "SUSPENDED" | "CANCELLED";
+        /**
+         * @description `EXPIRED` is reported for a `PENDING` invitation whose `expires_at` has passed (computed on read; the stored status is not rewritten).
+         * @enum {string}
+         */
+        InvitationStatus: "PENDING" | "ACCEPTED" | "REVOKED" | "EXPIRED";
+        /** @enum {string} */
+        ScopeType: "DEPARTMENT" | "MODULE" | "AUDIT" | "ASSESSMENT";
+        AgreementVersion: {
+            /** Format: uuid */
+            agreement_document_id: string;
+            type: components["schemas"]["AgreementType"];
+            version: string;
+            title: string;
+            /** @description SHA-256 (hex) of the agreement text this version identifies. */
+            content_hash: string;
+            /** Format: date-time */
+            effective_at: string;
+            /**
+             * @description `USER` versions are accepted with `POST /terms/accept` before a workspace can be created. `WORKSPACE` versions (the DPA) are recorded for the new workspace by `POST /tenants`.
+             * @enum {string}
+             */
+            acceptance_scope: "USER" | "WORKSPACE";
+            /** @description Whether the signed-in user has accepted this exact version. Always false for `WORKSPACE`. */
+            accepted: boolean;
+            /** Format: date-time */
+            accepted_at: string | null;
+        };
+        /** @description One agreement version including its text. */
+        AgreementDocument: components["schemas"]["AgreementVersionBase"] & {
+            /** @description The exact text the user is accepting; `content_hash` is its SHA-256 (hex of the UTF-8 bytes). Null only for a version whose text is not stored in the database. */
+            body: string | null;
+        };
+        AgreementVersionBase: {
+            /** Format: uuid */
+            agreement_document_id: string;
+            type: components["schemas"]["AgreementType"];
+            version: string;
+            title: string;
+            content_hash: string;
+            /** Format: date-time */
+            effective_at: string;
+        };
+        CurrentTermsResponse: {
+            /** @description At most one entry per agreement type (the current effective version). Not paginated. */
+            data: components["schemas"]["AgreementVersion"][];
+        };
+        AcceptTermsRequest: {
+            agreement_document_ids: string[];
+        };
+        AcceptTermsResponse: {
+            data: {
+                /** Format: uuid */
+                agreement_document_id: string;
+                type: components["schemas"]["AgreementType"];
+                version: string;
+                /** Format: date-time */
+                accepted_at: string;
+            }[];
+        };
+        CreateTenantRequest: {
+            name: string;
+            /** @description The `agreement_document_id` of the CURRENT effective data processing agreement (from `GET /terms/current`, `acceptance_scope: WORKSPACE`). The workspace's agreement is recorded from this explicit acceptance only. A missing, unknown or superseded id is refused with 422. */
+            accept_dpa_document_id: string;
+            /** @description Globally unique, lower-case. A short list of reserved words is refused. */
+            slug: string;
+            /** @description Client-generated idempotency key (use a random UUID). Globally unique: the same key from the same user returns the existing workspace; from another user it is a conflict. */
+            provisioning_key: string;
+        };
+        CreateTenantResponse: {
+            tenant: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+                status: components["schemas"]["TenantStatus"];
+                /** Format: date-time */
+                created_at: string;
+            };
+            membership: {
+                /** Format: uuid */
+                id: string;
+                role: components["schemas"]["MembershipRole"];
+            };
+            subscription: {
+                /** Format: uuid */
+                id: string;
+                status: components["schemas"]["SubscriptionStatus"];
+                plan_code: string;
+                /** Format: date-time */
+                trial_ends_at: string | null;
+            };
+        };
+        InvitationScope: {
+            scope_type: components["schemas"]["ScopeType"];
+            /** @description A department, audit or assessment id of this workspace, or a module key for `MODULE`. */
+            scope_value: string;
+        };
+        InviteUserRequest: {
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["MembershipRole"];
+            /** @description Optional. Not allowed for CLIENT_ADMIN or PRIVACY_OFFICER (their access is not scope-limited). */
+            scopes?: components["schemas"]["InvitationScope"][];
+        };
+        Invitation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["MembershipRole"];
+            status: components["schemas"]["InvitationStatus"];
+            scopes: components["schemas"]["InvitationScope"][];
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            invited_by_id: string;
+            /** Format: date-time */
+            accepted_at: string | null;
+        };
+        InvitationPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["Invitation"][];
+        };
+        AcceptInvitationRequest: {
+            /** @description The raw token from the invitation email. Only its SHA-256 hash is stored. */
+            token: string;
+        };
+        AcceptInvitationResponse: {
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: uuid */
+            membership_id: string;
+            role: components["schemas"]["MembershipRole"];
+        };
+        RevokeInvitationResponse: {
+            /** Format: uuid */
+            invitation_id: string;
+            /** @constant */
+            status: "REVOKED";
+        };
         JobAccepted: {
             /** Format: uuid */
             job_id: string;
@@ -748,17 +1081,6 @@ export interface components {
         CreatedResource: {
             /** Format: uuid */
             id: string;
-        };
-        CreateTenantRequest: {
-            name: string;
-            legal_name: string;
-            /** @default en-IN */
-            default_locale: string;
-        };
-        InviteUserRequest: {
-            /** Format: email */
-            email: string;
-            role: components["schemas"]["MembershipRole"];
         };
         CreateApplicationRequest: {
             name: string;
@@ -863,7 +1185,7 @@ export interface components {
             application_id?: string;
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready";
+        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -943,6 +1265,38 @@ export interface components {
             /** Format: uuid */
             job_id: string;
         };
+        TenantCreatedData: {
+            /** Format: uuid */
+            tenant_id: string;
+            /** Format: uuid */
+            membership_id: string;
+            /** Format: uuid */
+            subscription_id: string;
+            /** Format: uuid */
+            plan_id: string;
+            default_controls_seeded: number;
+        };
+        InvitationCreatedData: {
+            /** Format: uuid */
+            invitation_id: string;
+            role: components["schemas"]["MembershipRole"];
+            /** Format: date-time */
+            expires_at: string;
+        };
+        InvitationAcceptedData: {
+            /** Format: uuid */
+            invitation_id: string;
+            /** Format: uuid */
+            membership_id: string;
+            role: components["schemas"]["MembershipRole"];
+        };
+        InvitationRevokedData: {
+            /** Format: uuid */
+            invitation_id: string;
+            role: components["schemas"]["MembershipRole"];
+            /** @enum {string} */
+            reason: "REVOKED_BY_ADMIN" | "REPLACED";
+        };
         ConsentGrantedEvent: components["schemas"]["EventEnvelopeBase"] & {
             /** @constant */
             type: "consent.granted";
@@ -1003,6 +1357,26 @@ export interface components {
             type: "report.ready";
             data: components["schemas"]["ReportReadyData"];
         };
+        TenantCreatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "tenant.created";
+            data: components["schemas"]["TenantCreatedData"];
+        };
+        InvitationCreatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "invitation.created";
+            data: components["schemas"]["InvitationCreatedData"];
+        };
+        InvitationAcceptedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "invitation.accepted";
+            data: components["schemas"]["InvitationAcceptedData"];
+        };
+        InvitationRevokedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "invitation.revoked";
+            data: components["schemas"]["InvitationRevokedData"];
+        };
     };
     responses: {
         /** @description Invalid body or query. */
@@ -1050,8 +1424,26 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
+        /** @description Well-formed request that is refused on its content (for example an agreement version that is not current). */
+        Unprocessable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
         /** @description Rate limited. See `Retry-After`. */
         TooManyRequests: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description A dependency is missing or unavailable (for example the trial plan or the current agreements are not configured, or the invitation email could not be sent). Nothing was committed unless stated. */
+        ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1202,13 +1594,83 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    getCurrentTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentTermsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    getAgreementDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementDocument"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    acceptTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptTermsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptTermsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
     createTenant: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1218,25 +1680,37 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The workspace already existed for this key and user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateTenantResponse"];
+                };
+            };
             /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["CreateTenantResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     inviteUser: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1252,9 +1726,98 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Invitation"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptInvitationResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeInvitationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     createApplication: {
@@ -2007,6 +2570,94 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReportReadyEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventTenantCreated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantCreatedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventInvitationCreated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationCreatedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventInvitationAccepted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAcceptedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventInvitationRevoked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationRevokedEvent"];
             };
         };
         responses: {

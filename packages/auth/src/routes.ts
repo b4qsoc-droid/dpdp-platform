@@ -3,17 +3,43 @@
  * typed against the generated contract (@dpdp/shared-types) and a contract test checks the
  * route table against the spec.
  */
+import type { LookupHasher } from '@dpdp/crypto';
 import { isUuid, withPlatform, withTenant, withUser, writeAuditEvent } from '@dpdp/database';
 import { loadActiveMembership, mintTenantContext, mintUserContext } from '@dpdp/database/internal';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import type { Auth } from './auth.js';
+import type { SeedDefaultControls } from './default-controls.js';
+import type { AuthEnv } from './env.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import { defineRoute, parsePage, toPage, type RouteDefinition } from './http.js';
+import {
+  acceptInvitation,
+  acceptInvitationBody,
+  inviteUser,
+  inviteUserBody,
+  listInvitations,
+  revokeInvitation,
+} from './invitations.js';
+import type { Mailer } from './mailer.js';
+import { createTenantBody, provisionTenant } from './onboarding.js';
+import { requestHashes } from './resolve.js';
+import type { RedisRateLimiter } from './rate-limit.js';
+import { acceptTerms, getAgreementDocument, getCurrentTerms } from './terms.js';
 
 const iso = (d: Date) => d.toISOString();
 
-export function createRoutes(auth: Auth): RouteDefinition[] {
+/** Server-side collaborators the routes need beyond the auth instance. */
+export interface RouteDeps {
+  env: Pick<AuthEnv, 'APP_BASE_URL'>;
+  mailer: Mailer;
+  hasher: LookupHasher;
+  limiter: Pick<RedisRateLimiter, 'consume'>;
+  /** Runs inside the workspace-provisioning transaction (see default-controls.ts). */
+  seedDefaultControls: SeedDefaultControls;
+}
+
+export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
   const me = defineRoute({
     method: 'GET',
     path: '/api/v1/me',
@@ -233,5 +259,117 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
     },
   });
 
-  return [me, selectTenant, listMembers, revokeMember, adminTenants];
+  // ---- M02 client onboarding ------------------------------------------------------------
+
+  const currentTerms = defineRoute({
+    method: 'GET',
+    path: '/api/v1/terms/current',
+    auth: 'session',
+    handler: async ({ ctx }) => ({ body: await getCurrentTerms(ctx.session.userId) }),
+  });
+
+  // Registered after /terms/current: the router takes the first route that matches.
+  const agreementDocument = defineRoute({
+    method: 'GET',
+    path: '/api/v1/terms/:id',
+    auth: 'session',
+    handler: async ({ ctx, params }) => ({
+      body: await getAgreementDocument(ctx.session.userId, params.id ?? ''),
+    }),
+  });
+
+  const acceptTermsRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/terms/accept',
+    auth: 'session',
+    body: z.object({ agreement_document_ids: z.array(z.uuid()).min(1).max(4) }).strict(),
+    handler: async ({ ctx, body, request }) => {
+      const hashes = requestHashes(request, deps.hasher);
+      const result = await acceptTerms({
+        userId: ctx.session.userId,
+        agreementDocumentIds: body.agreement_document_ids,
+        ...hashes,
+      });
+      return { body: result };
+    },
+  });
+
+  const createTenant = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenants',
+    auth: 'session',
+    body: createTenantBody,
+    handler: async ({ ctx, body, request }) => {
+      const { created, response } = await provisionTenant(deps, {
+        userId: ctx.session.userId,
+        emailVerified: ctx.session.emailVerified,
+        requestId: ctx.requestId,
+        body,
+        ...requestHashes(request, deps.hasher),
+      });
+      return { status: created ? 201 : 200, body: response };
+    },
+  });
+
+  // CLIENT_ADMIN only: ROLE_GRANTS gives 'manage' on tenant_admin to no other role.
+  const inviteUserRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/users/invite',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    body: inviteUserBody,
+    handler: async ({ ctx, body }) => ({
+      status: 201,
+      body: await inviteUser(deps, ctx.db, ctx.requestId, body),
+    }),
+  });
+
+  const acceptInvitationRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/invitations/accept',
+    auth: 'session',
+    body: acceptInvitationBody,
+    handler: async ({ ctx, body, request }) => {
+      const { ipHash, userAgentHash } = requestHashes(request, deps.hasher);
+      return {
+        body: await acceptInvitation(ctx.session, ctx.requestId, ipHash, userAgentHash, body.token),
+      };
+    },
+  });
+
+  const listInvitationsRoute = defineRoute({
+    method: 'GET',
+    path: '/api/v1/tenant/invitations',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'tenant_admin' },
+    handler: async ({ ctx, query }) => ({
+      body: await listInvitations(ctx.db, parsePage(query)),
+    }),
+  });
+
+  const revokeInvitationRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/invitations/:invitationId/revoke',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    handler: async ({ ctx, params }) => ({
+      body: await revokeInvitation(ctx.db, params.invitationId ?? ''),
+    }),
+  });
+
+  return [
+    me,
+    selectTenant,
+    listMembers,
+    revokeMember,
+    adminTenants,
+    currentTerms,
+    agreementDocument,
+    acceptTermsRoute,
+    createTenant,
+    inviteUserRoute,
+    acceptInvitationRoute,
+    listInvitationsRoute,
+    revokeInvitationRoute,
+  ];
 }
