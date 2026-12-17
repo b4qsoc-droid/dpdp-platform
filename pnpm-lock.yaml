@@ -258,13 +258,31 @@ importers:
 
   packages/consent:
     dependencies:
+      '@dpdp/auth':
+        specifier: workspace:*
+        version: link:../auth
       '@dpdp/crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@dpdp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@dpdp/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      dotenv:
+        specifier: 18.0.10
+        version: 18.0.10
+      ioredis:
+        specifier: 6.2.0
+        version: 6.2.0(supports-color@10.2.2)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -274,6 +292,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/crypto:
     devDependencies:

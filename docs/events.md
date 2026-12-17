@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                          |
 | ------- | ---------------------------------------------------------------------------------------------- |
-| Status  | v1 contract. Producers are built by the owning module. None emit events yet.                   |
+| Status  | v1 contract. Producers are built by the owning module. Emitting today: `notice.published` (D2). |
 | Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section         |
 | Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)        |
 | Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync |
@@ -80,7 +80,7 @@ events drive workers and notifications.
 | `consent.granted`                | 1   | D2    | Consent event with decision GRANTED is recorded                     | subject       | `consent_event_id`, `purpose_id`, `purpose_version_id`, `notice_version_id`, `application_id` | yes     |
 | `consent.declined`               | 1   | D2    | Consent event with decision DECLINED is recorded                    | subject       | same as `consent.granted`                                                                     | yes     |
 | `consent.withdrawn`              | 1   | D2    | Withdrawal recorded (`POST /consent/withdraw`, privacy centre, API) | subject       | same as `consent.granted`                                                                     | yes     |
-| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards)                | null          | `notice_id`, `notice_version_id`, `locale`                                                    | yes     |
+| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards). **Emitted** by `POST /notices/{id}/publish`, same transaction | null          | `notice_id`, `notice_version_id`, `locale`                                                    | yes     |
 | `privacy_request.created`        | 1   | D2    | A verified rights request is opened                                 | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
 | `privacy_request.status_changed` | 1   | D2    | A guarded state transition of a rights request                      | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
 | `grievance.created`              | 1   | D2    | A grievance is opened                                               | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |

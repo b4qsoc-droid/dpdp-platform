@@ -41,6 +41,26 @@ export default tseslint.config(
     },
   },
   {
+    // Route tests seed through the owner client (test-support); contexts are still never minted here.
+    files: ['packages/consent/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
+      ],
+    },
+  },
+  {
+    // Test bootstrap only: points the role-bound clients at the throwaway test database.
+    files: ['packages/consent/test/support/setup.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: true, allowTestSupport: true }),
+      ],
+    },
+  },
+  {
     files: ['packages/auth/src/**'],
     rules: {
       'no-restricted-imports': [

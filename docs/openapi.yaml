@@ -266,27 +266,349 @@ components:
       properties:
         email: { type: string, format: email }
         role: { $ref: '#/components/schemas/MembershipRole' }
+    # ---- M07 Applications and keys, M08 Purposes, M09 Notices (D2, implemented) ----
+    ApplicationEnvironment:
+      type: string
+      enum: [DEVELOPMENT, STAGING, PRODUCTION]
+    DomainVerificationMethod:
+      type: string
+      enum: [DNS_TXT, HTTP_FILE]
+    DomainStatus:
+      type: string
+      enum: [PENDING, VERIFIED, FAILED, REVOKED]
+    ApiKeyScope:
+      type: string
+      enum: [consent:read, consent:write, notices:read]
     CreateApplicationRequest:
       type: object
       additionalProperties: false
-      required: [name, environment, domains]
+      required: [name, environment]
       properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+    ApplicationDomain:
+      type: object
+      required: [id, hostname, method, status, verified_at, last_checked_at]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verified_at: { type: [string, 'null'], format: date-time }
+        last_checked_at: { type: [string, 'null'], format: date-time }
+    ApiKeySummary:
+      type: object
+      required: [id, name, prefix, scopes, expires_at, revoked_at, rotated_from_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
         name: { type: string }
-        environment: { type: string, enum: [DEVELOPMENT, STAGING, PRODUCTION] }
-        domains:
-          { type: array, items: { type: string, description: Lower-case hostname. }, minItems: 1 }
+        prefix: { type: string, description: Public lookup handle. Not the secret. }
+        scopes: { type: array, items: { $ref: '#/components/schemas/ApiKeyScope' } }
+        expires_at: { type: [string, 'null'], format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+    Application:
+      type: object
+      required: [id, name, environment, status, site_key, created_at, domains, api_keys]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        site_key: { type: string, description: Public identifier for the SDK script tag. Not a secret. }
+        created_at: { type: string, format: date-time }
+        domains: { type: array, items: { $ref: '#/components/schemas/ApplicationDomain' } }
+        api_keys: { type: array, items: { $ref: '#/components/schemas/ApiKeySummary' } }
+    ApplicationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Application' } }
+    CreateDomainRequest:
+      type: object
+      additionalProperties: false
+      required: [hostname, method]
+      properties:
+        hostname:
+          type: string
+          description: Host name only. No scheme, port or path. Lower-cased by the server. IP literals and localhost are refused for PRODUCTION applications.
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+    DomainCreated:
+      type: object
+      required: [id, hostname, method, status, verification_token, dns_txt_record_name, dns_txt_record_value]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verification_token: { type: string, description: Shown once. Only its SHA-256 is stored. }
+        dns_txt_record_name: { type: string, description: 'TXT record name, `_dpdp-verify.<hostname>`.' }
+        dns_txt_record_value: { type: string, description: 'TXT record value, `dpdp-verify=<token>`.' }
+    DomainVerifyResult:
+      type: object
+      required: [id, hostname, status, verified, last_checked_at]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verified: { type: boolean }
+        last_checked_at: { type: string, format: date-time }
+    ApiKeyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ApiKeyScope' }
+        expires_at: { type: [string, 'null'], format: date-time, description: Must be in the future. }
+    ApiKeyCreated:
+      type: object
+      required: [id, application_id, name, prefix, scopes, expires_at, rotated_from_id, secret]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string }
+        scopes: { type: array, items: { $ref: '#/components/schemas/ApiKeyScope' } }
+        expires_at: { type: [string, 'null'], format: date-time }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        secret:
+          type: string
+          description: Full key `dpdp_<live|test>_<prefix>_<secret>`. Shown once; only an HMAC is stored.
+    ApiKeyRevoked:
+      type: object
+      required: [id, status, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+        revoked_at: { type: string, format: date-time }
+    CreateDataElementRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 500 }
+    DataElement:
+      type: object
+      required: [id, name, description, is_active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+    DataElementPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/DataElement' } }
+    LawfulGround:
+      type: string
+      enum: [CONSENT, LEGITIMATE_USE]
+    LegitimateUseClause:
+      type: string
+      description: Clause of Section 7. The legal owner confirms the clause for each purpose; the platform does not decide applicability.
+      enum: [S7_A, S7_B, S7_C, S7_D, S7_E, S7_F, S7_G, S7_H, S7_I]
+    PurposeVersionStatus:
+      type: string
+      enum: [DRAFT, PENDING_APPROVAL, APPROVED, RETIRED]
     CreatePurposeRequest:
       type: object
       additionalProperties: false
-      required: [name, description, ground]
+      required: [key, name, description, lawful_ground, data_element_ids]
       properties:
+        key: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$', description: Stable snake_case key, unique per tenant. }
+        name: { type: string, minLength: 2, maxLength: 160 }
+        description: { type: string, minLength: 2, maxLength: 2000 }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause: { $ref: '#/components/schemas/LegitimateUseClause' }
+        ground_rationale: { type: string, maxLength: 2000, description: Required with LEGITIMATE_USE. Refused with CONSENT. }
+        data_element_ids: { type: array, items: { type: string, format: uuid }, uniqueItems: true }
+        retention_summary: { type: [string, 'null'], maxLength: 1000 }
+        owner_user_id: { type: string, format: uuid, description: An ACTIVE member of the workspace. Defaults to the caller. }
+    PurposeVersionOverrides:
+      type: object
+      additionalProperties: false
+      description: Every field optional. Omitted fields are copied from the latest version.
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        description: { type: string, minLength: 2, maxLength: 2000 }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause: { $ref: '#/components/schemas/LegitimateUseClause' }
+        ground_rationale: { type: string, maxLength: 2000 }
+        data_element_ids: { type: array, items: { type: string, format: uuid }, uniqueItems: true }
+        retention_summary: { type: [string, 'null'], maxLength: 1000 }
+    PurposeCreated:
+      type: object
+      required: [id, key, version_id, version, status]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        version_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
+    PurposeVersionCreated:
+      type: object
+      required: [id, purpose_id, version, status]
+      properties:
+        id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
+    PurposeVersionTransition:
+      $ref: '#/components/schemas/PurposeVersionCreated'
+    PurposeRetired:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: RETIRED }
+    PurposeVersion:
+      type: object
+      required: [id, version, name, description, lawful_ground, legitimate_use_clause, ground_rationale, retention_summary, status, data_element_ids, created_by_id, approved_by_id, approved_at]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
         name: { type: string }
         description: { type: string }
-        ground:
-          type: string
-          enum: [CONSENT, LEGITIMATE_USE]
-          description: Legitimate use needs an approved, scoped basis (blueprint). Values mirror the schema enum.
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause: { oneOf: [{ $ref: '#/components/schemas/LegitimateUseClause' }, { type: 'null' }] }
+        ground_rationale: { type: [string, 'null'] }
+        retention_summary: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
         data_element_ids: { type: array, items: { type: string, format: uuid } }
+        created_by_id: { type: string, format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+    Purpose:
+      type: object
+      required: [id, key, status, owner_user_id, created_at, versions]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        versions: { type: array, items: { $ref: '#/components/schemas/PurposeVersion' } }
+    PurposePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Purpose' } }
+    NoticeChannel:
+      type: string
+      enum: [WEB, MOBILE_APP, EMAIL, SMS, PAPER, IN_PERSON, OTHER]
+    NoticeCreate:
+      type: object
+      additionalProperties: false
+      required: [name, channel]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        channel: { $ref: '#/components/schemas/NoticeChannel' }
+        application_id: { type: string, format: uuid }
+        is_legacy_notice: { type: boolean, default: false }
+    NoticeLink:
+      type: object
+      additionalProperties: false
+      required: [label, href, kind]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120 }
+        href: { type: string, maxLength: 2000, description: An absolute https URL or a relative path starting with a single slash. Nothing else is accepted. }
+        kind: { type: string, enum: [WITHDRAWAL, RIGHTS, GRIEVANCE, BOARD, OTHER] }
+    NoticeSection:
+      type: object
+      additionalProperties: false
+      required: [heading, paragraphs]
+      properties:
+        heading: { type: string, minLength: 1, maxLength: 200 }
+        paragraphs: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 4000 } }
+        links: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/NoticeLink' } }
+    NoticeContent:
+      type: object
+      additionalProperties: false
+      description: Structured, escaped-on-render content. Raw HTML (any `<` or `>`) is refused. There is no "default checked" field, so consent is never pre-selected.
+      required: [sections]
+      properties:
+        sections: { type: array, minItems: 1, maxItems: 30, items: { $ref: '#/components/schemas/NoticeSection' } }
+    NoticePurposeLink:
+      type: object
+      additionalProperties: false
+      required: [purpose_version_id]
+      properties:
+        purpose_version_id: { type: string, format: uuid }
+        is_optional: { type: boolean, default: true }
+        display_order: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+    NoticeVersionCreate:
+      type: object
+      additionalProperties: false
+      required: [locale, title, content, purposes]
+      properties:
+        locale: { type: string, description: 'BCP 47 style tag such as `en-IN` or `hi`.' }
+        title: { type: string, minLength: 2, maxLength: 200 }
+        content: { $ref: '#/components/schemas/NoticeContent' }
+        purposes: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/NoticePurposeLink' } }
+    NoticeVersionStatus:
+      type: string
+      enum: [DRAFT, APPROVED, PUBLISHED, SUPERSEDED]
+    NoticeVersionSummary:
+      type: object
+      required: [id, notice_id, version, locale, status, content_hash]
+      properties:
+        id: { type: string, format: uuid }
+        notice_id: { type: string, format: uuid }
+        version: { type: integer }
+        locale: { type: string }
+        status: { $ref: '#/components/schemas/NoticeVersionStatus' }
+        content_hash: { type: [string, 'null'], description: Set on approval. }
+    NoticeVersion:
+      allOf:
+        - $ref: '#/components/schemas/NoticeVersionSummary'
+        - type: object
+          required: [title, content, purposes, approved_at, published_at, superseded_at, created_at]
+          properties:
+            title: { type: string }
+            content: { $ref: '#/components/schemas/NoticeContent' }
+            purposes:
+              type: array
+              items:
+                type: object
+                required: [purpose_version_id, is_optional, display_order]
+                properties:
+                  purpose_version_id: { type: string, format: uuid }
+                  is_optional: { type: boolean }
+                  display_order: { type: integer }
+            approved_at: { type: [string, 'null'], format: date-time }
+            published_at: { type: [string, 'null'], format: date-time }
+            superseded_at: { type: [string, 'null'], format: date-time }
+            created_at: { type: string, format: date-time }
+    PublishNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [notice_version_id]
+      properties:
+        notice_version_id: { type: string, format: uuid }
+    NoticePublished:
+      type: object
+      required: [id, notice_id, locale, status, superseded_version_id]
+      properties:
+        id: { type: string, format: uuid }
+        notice_id: { type: string, format: uuid }
+        locale: { type: string }
+        status: { type: string, const: PUBLISHED }
+        superseded_version_id: { type: [string, 'null'], format: uuid }
+
     SdkConfig:
       type: object
       description: Published, safe notice and purpose metadata only.
@@ -491,41 +813,6 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
         next_cursor: { type: [string, 'null'] }
-    ApiKeyCreate:
-      type: object
-      additionalProperties: false
-      required: [name, scopes]
-      properties:
-        name: { type: string }
-        scopes:
-          type: array
-          minItems: 1
-          items: { type: string, enum: [consent:write, processing:validate, consent:read] }
-        expires_at: { type: [string, 'null'], format: date-time }
-    ApiKeyCreated:
-      type: object
-      required: [id, prefix, secret]
-      properties:
-        id: { type: string, format: uuid }
-        prefix: { type: string }
-        secret:
-          {
-            type: string,
-            description: Full key `dpdp_<env>_<prefix>_<secret>`. Shown once; only a hash is stored.,
-          }
-    NoticeCreate:
-      type: object
-      additionalProperties: false
-      required: [name, channel, locale, title, content, purpose_version_ids]
-      properties:
-        application_id: { type: string, format: uuid }
-        name: { type: string }
-        channel: { type: string, enum: [WEB, MOBILE_APP, EMAIL, SMS, PAPER, IN_PERSON, OTHER] }
-        locale: { type: string }
-        title: { type: string }
-        content:
-          { type: object, description: Structured sections only. No HTML is accepted or rendered. }
-        purpose_version_ids: { type: array, items: { type: string, format: uuid }, minItems: 1 }
     GrievanceCreate:
       type: object
       additionalProperties: false
@@ -836,6 +1123,411 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
 
   # ------------------------------------------------------------------ planned (blueprint section 15)
+  /applications:
+    get:
+      operationId: listApplications
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: tenant_admin }
+      summary: "List applications with their domains and key metadata. Secrets are never returned."
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApplicationPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createApplication
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Create an application and its public site key (server-generated)."
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateApplicationRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Application' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/domains:
+    post:
+      operationId: createApplicationDomain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Register a domain. The verification token is returned once; only its SHA-256 is stored."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateDomainRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DomainCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/domains/{domainId}/verify:
+    post:
+      operationId: verifyApplicationDomain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Check the domain proof. DNS_TXT is implemented. HTTP_FILE returns 501 (not implemented)."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DomainVerifyResult' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '501':
+          description: Not implemented. The response says so; nothing is faked.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+  /applications/{id}/api-keys:
+    post:
+      operationId: createApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Create a scoped server key. The secret is returned once; only an HMAC is stored."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api-keys/{id}/rotate:
+    post:
+      operationId: rotateApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api-keys/{id}/revoke:
+    post:
+      operationId: revokeApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "Revoke a key immediately."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyRevoked' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /data-elements:
+    get:
+      operationId: listDataElements
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "List personal data elements."
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DataElementPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createDataElement
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Create a personal data element."
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateDataElementRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DataElement' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes:
+    get:
+      operationId: listPurposes
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "List purposes with their versions."
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposePage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createPurpose
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Create a purpose and its first version as DRAFT."
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes/{id}/versions:
+    post:
+      operationId: createPurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Create a new DRAFT version from the latest one. Send {} to copy it unchanged, or only the fields to change."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionOverrides' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes/{id}/retire:
+    post:
+      operationId: retirePurpose
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: "Retire a purpose and all its versions. Refused while a PUBLISHED notice version still lists it."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeRetired' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purpose-versions/{id}/submit:
+    post:
+      operationId: submitPurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: "DRAFT to PENDING_APPROVAL."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionTransition' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purpose-versions/{id}/approve:
+    post:
+      operationId: approvePurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: "PENDING_APPROVAL to APPROVED. The approver must differ from the creator. Immutable afterwards."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionTransition' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices:
+    post:
+      operationId: createNotice
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: notices }
+      summary: "Create a notice (identity only). Content is added with POST /notices/{id}/versions."
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NoticeCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/versions:
+    post:
+      operationId: createNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: notices }
+      summary: "Create a DRAFT notice version. Only APPROVED purpose versions may be linked. Structured content only, no HTML."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/versions/{versionId}:
+    get:
+      operationId: getNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: notices }
+      summary: "The exact stored version: content, hash and purpose links."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeVersion' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notice-versions/{id}/approve:
+    post:
+      operationId: approveNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: notices }
+      summary: "DRAFT to APPROVED. Needs a withdrawal link and a rights or grievance link. Fixes content_hash."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionSummary' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/publish:
+    post:
+      operationId: publishNotice
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: notices }
+      summary: "APPROVED to PUBLISHED. The previous PUBLISHED version for the same locale becomes SUPERSEDED in the same transaction. Emits notice.published."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PublishNoticeRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticePublished' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /tenants:
     post:
       operationId: createTenant
@@ -877,83 +1569,6 @@ paths:
         '201':
           {
             description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-  /applications:
-    post:
-      operationId: createApplication
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content:
-            {
-              application/json:
-                { schema: { $ref: '#/components/schemas/CreateApplicationRequest' } },
-            },
-        }
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-  /purposes:
-    post:
-      operationId: createPurpose
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } },
-        }
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-  /notices/{id}/publish:
-    post:
-      operationId: publishNotice
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Approver publishes a notice version; the version is immutable afterwards.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: Published,
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
@@ -1129,130 +1744,6 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
-  /notices:
-    post:
-      operationId: createNotice
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Create a DRAFT notice and its first version.
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeCreate' } } },
-        }
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /notices/{id}/approve:
-    post:
-      operationId: approveNotice
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Approver approves a DRAFT version and fixes its content hash.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /applications/{id}/api-keys:
-    post:
-      operationId: createApiKey
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Create a scoped server key. The secret is returned once.
-      security: [{ session: [] }]
-      parameters:
-        [
-          { name: id, in: path, required: true, schema: { type: string, format: uuid } },
-          { $ref: '#/components/parameters/IdempotencyKey' },
-        ]
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreate' } } },
-        }
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /api-keys/{id}/rotate:
-    post:
-      operationId: rotateApiKey
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Issue a replacement key and schedule the old one for revocation.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /api-keys/{id}/revoke:
-    post:
-      operationId: revokeApiKey
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Revoke a key immediately.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
   /grievances:
     post:
       operationId: createGrievance

@@ -12,12 +12,19 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dpdp/crypto": "workspace:*"
+    "@dpdp/auth": "workspace:*",
+    "@dpdp/crypto": "workspace:*",
+    "@dpdp/database": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "dotenv": "18.0.10",
+    "ioredis": "6.2.0",
     "typescript": "6.0.3",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }

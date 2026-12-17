@@ -14,6 +14,7 @@ import { createTestServer } from './support/helpers.js';
 interface Operation {
   operationId: string;
   'x-status': 'implemented' | 'planned';
+  'x-owner'?: string;
   'x-permission'?: { action: string; module: string };
   'x-platform-permission'?: string;
   security?: Record<string, string[]>[];
@@ -38,7 +39,8 @@ function implementedOperations() {
   for (const [path, item] of Object.entries(spec.paths)) {
     for (const method of METHODS) {
       const op = item[method];
-      if (op?.['x-status'] === 'implemented') out.set(`${method.toUpperCase()} ${path}`, op);
+      // Routes owned by D2 are served by @dpdp/consent and checked by its own contract test.
+      if (op?.['x-status'] === 'implemented' && op['x-owner'] !== 'D2') out.set(`${method.toUpperCase()} ${path}`, op);
     }
   }
   return out;
