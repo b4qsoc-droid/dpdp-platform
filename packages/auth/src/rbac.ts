@@ -248,9 +248,12 @@ export function can(ctx: AuthzContext, action: Action, resource: Resource): Deci
     case 'site_key': {
       const status = statusDecision(ctx.tenantStatus, action, resource);
       if (status) return status;
-      // The public SDK may read notices and record consent decisions, nothing else.
+      // The public SDK may read notices, record consent decisions and withdraw consent (the
+      // 'update' lifecycle step of the consent module, see NO_DELETE_MODULES), nothing else.
       if (resource.module === 'notices' && action === 'read') return ALLOW;
-      if (resource.module === 'consent' && action === 'create') return ALLOW;
+      if (resource.module === 'consent' && (action === 'create' || action === 'update')) {
+        return ALLOW;
+      }
       return deny('role_not_permitted');
     }
     default:
