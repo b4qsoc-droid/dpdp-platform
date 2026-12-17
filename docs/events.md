@@ -75,25 +75,37 @@ Every event, internal or delivered by webhook, has this shape:
 `Webhook` = may be delivered to client webhook endpoints that subscribe to it. Internal-only
 events drive workers and notifications.
 
-| Type                             | Ver | Owner | Trigger                                                             | `subject_ref` | `data`                                                                                        | Webhook |
-| -------------------------------- | --- | ----- | ------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- | ------- |
-| `consent.granted`                | 1   | D2    | Consent event with decision GRANTED is recorded                     | subject       | `consent_event_id`, `purpose_id`, `purpose_version_id`, `notice_version_id`, `application_id` | yes     |
-| `consent.denied`                 | 1   | D2    | Consent event with decision DENIED is recorded                      | subject       | same as `consent.granted`                                                                     | yes     |
-| `consent.withdrawn`              | 1   | D2    | Withdrawal recorded (`POST /consent/withdraw`, privacy centre, API) | subject       | same as `consent.granted`                                                                     | yes     |
-| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards)                | null          | `notice_id`, `notice_version_id`, `locale`                                                    | yes     |
-| `privacy_request.created`        | 1   | D2    | A verified rights request is opened                                 | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
-| `privacy_request.status_changed` | 1   | D2    | A guarded state transition of a rights request                      | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
-| `grievance.created`              | 1   | D2    | A grievance is opened                                               | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
-| `grievance.status_changed`       | 1   | D2    | A guarded state transition of a grievance                           | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
-| `incident.created`               | 1   | D3    | An incident / personal data breach record is opened                 | null          | `incident_id`, `severity`                                                                     | no      |
-| `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                       | null          | `deletion_task_id`, `records_deleted`                                                         | no      |
-| `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                   | null          | `membership_id`, `role`                                                                       | no      |
-| `report.ready`                   | 1   | D1    | An export / report job finishes                                     | null          | `report_id`, `job_id`                                                                         | no      |
+| Type                             | Ver | Owner | Trigger                                                                                                      | `subject_ref` | `data`                                                                                        | Webhook |
+| -------------------------------- | --- | ----- | ------------------------------------------------------------------------------------------------------------ | ------------- | --------------------------------------------------------------------------------------------- | ------- |
+| `consent.granted`                | 1   | D2    | Consent event with decision GRANTED is recorded                                                              | subject       | `consent_event_id`, `purpose_id`, `purpose_version_id`, `notice_version_id`, `application_id` | yes     |
+| `consent.denied`                 | 1   | D2    | Consent event with decision DECLINED is recorded (ledger enum `DECLINED`; event name stays `consent.denied`) | subject       | same as `consent.granted`                                                                     | yes     |
+| `consent.withdrawn`              | 1   | D2    | Withdrawal recorded (`POST /consent/withdraw`, privacy centre, API)                                          | subject       | same as `consent.granted`                                                                     | yes     |
+| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards)                                                         | null          | `notice_id`, `notice_version_id`, `locale`                                                    | yes     |
+| `privacy_request.created`        | 1   | D2    | A verified rights request is opened                                                                          | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
+| `privacy_request.status_changed` | 1   | D2    | A guarded state transition of a rights request                                                               | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
+| `grievance.created`              | 1   | D2    | A grievance is opened                                                                                        | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
+| `grievance.status_changed`       | 1   | D2    | A guarded state transition of a grievance                                                                    | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
+| `incident.created`               | 1   | D3    | An incident / personal data breach record is opened                                                          | null          | `incident_id`, `severity`                                                                     | no      |
+| `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                                                                | null          | `deletion_task_id`, `records_deleted`                                                         | no      |
+| `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                                                            | null          | `membership_id`, `role`                                                                       | no      |
+| `report.ready`                   | 1   | D1    | An export / report job finishes                                                                              | null          | `report_id`, `job_id`                                                                         | no      |
 
 The catalogue reflects the blueprint's P0 flows (consent capture and withdrawal, T05 "signed
 webhook retried safely"; rights and grievance cases; retention and erasure; incidents; reports).
 It does not set any statutory deadline. Deadlines are configured from the GRC-approved
 catalogue and travel as `due_at`.
+
+### Consent event rules (D2)
+
+- `subject_ref` is `subjects.id`, derived from an HMAC of the client's identifier. The raw
+  identifier is never in an event, the ledger or a log.
+- The ledger stores only an HMAC of the client's `Idempotency-Key`. A retry returns the first
+  receipt and writes no second event or outbox row.
+- `consent.withdrawn` is written in the same transaction as the ledger row. `POST
+/processing/validate` returns `DENY` from that commit onward; processor actions are queued from
+  the outbox event.
+- Nonces for `POST /consent/events` are single-use, held in Redis with a TTL equal to the SDK token
+  lifetime. A reused nonce returns 409.
 
 ## 5. Webhook delivery
 

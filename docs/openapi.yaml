@@ -50,6 +50,13 @@ components:
       type: http
       scheme: bearer
       description: Server API key `dpdp_<live|test>_<prefix>_<secret>`. Never used in browsers.
+    portalSession:
+      type: apiKey
+      in: cookie
+      name: dpdp.portal_session
+      description: >
+        Privacy-centre session of a Data Principal after one-time-code verification. Scoped to one
+        tenant and one subject. Cannot call any staff or server-key route.
     siteKey:
       type: apiKey
       in: header
@@ -288,6 +295,31 @@ components:
         application_id: { type: string, format: uuid }
         notice_version_id: { type: string, format: uuid }
         locale: { type: string }
+        sdk_token:
+          type: string
+          description: Signed token bound to the site key, origin and notice version. Expires in minutes. Carry it in POST /consent/events.
+        sdk_token_expires_at: { type: string, format: date-time }
+        notice_url:
+          { type: string, description: Standalone notice page with withdrawal and rights links. }
+        cookie_categories:
+          type: array
+          description: Only explicitly configured categories and trackers. Nothing else is ever blocked.
+          items:
+            type: object
+            required: [key, name, essential, trackers]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              essential: { type: boolean }
+              purpose_id: { type: [string, 'null'], format: uuid }
+              trackers:
+                type: array
+                items:
+                  type: object
+                  required: [type, pattern]
+                  properties:
+                    type: { type: string, enum: [COOKIE, SCRIPT, PIXEL, LOCAL_STORAGE, OTHER] }
+                    pattern: { type: string }
         purposes:
           type: array
           items:
@@ -310,8 +342,17 @@ components:
           }
         purpose_version_id: { type: string, format: uuid }
         notice_version_id: { type: string, format: uuid }
-        decision: { type: string, enum: [GRANTED, DENIED] }
-        nonce: { type: string, description: Single-use anti-replay value. }
+        decision:
+          type: string
+          enum: [GRANTED, DECLINED]
+          description: Mirrors the ledger enum. Withdrawal uses POST /consent/withdraw. Optional purposes are never pre-selected.
+        sdk_token:
+          type: string
+          description: Short-lived signed token from GET /sdk/config. Required with a site key, ignored with a server key.
+        nonce:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{16,64}$'
+          description: Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce returns 409.
     ConsentReceipt:
       type: object
       required: [receipt_id, subject_id, recorded_at]
@@ -344,12 +385,16 @@ components:
       required: [purpose_id]
       properties:
         purpose_id: { type: string, format: uuid }
+        subject_ref:
+          type: string
+          description: Required with a server key. Ignored with a portal session (the verified subject is used). Hashed before storage.
     PrivacyRequestCreate:
       type: object
       additionalProperties: false
       required: [type, contact_email]
       properties:
-        type: { type: string, enum: [ACCESS, CORRECTION, ERASURE, NOMINATION, GRIEVANCE] }
+        type:
+          { type: string, enum: [ACCESS, CORRECTION, COMPLETION, UPDATING, ERASURE, NOMINATION] }
         contact_email: { type: string, format: email, description: Encrypted at rest. }
         details: { type: string, maxLength: 4000 }
     PrivacyRequestUpdate:
@@ -376,6 +421,87 @@ components:
           }
         event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
         application_id: { type: string, format: uuid }
+
+    WebhookUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+    WebhookSecretRotated:
+      type: object
+      required: [id, signing_secret, previous_secret_valid_until]
+      properties:
+        id: { type: string, format: uuid }
+        signing_secret:
+          { type: string, description: Shown once. Store it; it cannot be read again. }
+        previous_secret_valid_until: { type: string, format: date-time }
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, attempt, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        attempt: { type: integer }
+        status: { type: string, enum: [PENDING, SUCCEEDED, FAILED, DEAD_LETTERED] }
+        response_status: { type: [integer, 'null'] }
+        next_attempt_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    WebhookDeliveryList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
+        next_cursor: { type: [string, 'null'] }
+    ApiKeyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name: { type: string }
+        scopes:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [consent:write, processing:validate, consent:read] }
+        expires_at: { type: [string, 'null'], format: date-time }
+    ApiKeyCreated:
+      type: object
+      required: [id, prefix, secret]
+      properties:
+        id: { type: string, format: uuid }
+        prefix: { type: string }
+        secret:
+          {
+            type: string,
+            description: Full key `dpdp_<env>_<prefix>_<secret>`. Shown once; only a hash is stored.,
+          }
+    NoticeCreate:
+      type: object
+      additionalProperties: false
+      required: [name, channel, locale, title, content, purpose_version_ids]
+      properties:
+        application_id: { type: string, format: uuid }
+        name: { type: string }
+        channel: { type: string, enum: [WEB, MOBILE_APP, EMAIL, SMS, PAPER, IN_PERSON, OTHER] }
+        locale: { type: string }
+        title: { type: string }
+        content:
+          { type: object, description: Structured sections only. No HTML is accepted or rendered. }
+        purpose_version_ids: { type: array, items: { type: string, format: uuid }, minItems: 1 }
+    GrievanceCreate:
+      type: object
+      additionalProperties: false
+      required: [contact_email, details]
+      properties:
+        contact_email: { type: string, format: email, description: Encrypted at rest. }
+        details: { type: string, maxLength: 4000 }
+    GrievanceUpdate:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, description: Next state; transitions are guarded server-side. }
+        note: { type: string, maxLength: 4000 }
 
     # ---- Events (outbox envelope, see docs/events.md) ----
     EventType:
@@ -843,6 +969,7 @@ paths:
       x-status: planned
       x-owner: D2
       summary: Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
+      security: [{ portalSession: [] }, { apiKey: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
@@ -901,6 +1028,151 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
         '409': { $ref: '#/components/responses/Conflict' }
+  /notices:
+    post:
+      operationId: createNotice
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Create a DRAFT notice and its first version.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notices/{id}/approve:
+    post:
+      operationId: approveNotice
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Approver approves a DRAFT version and fixes its content hash.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /applications/{id}/api-keys:
+    post:
+      operationId: createApiKey
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Create a scoped server key. The secret is returned once.
+      security: [{ session: [] }]
+      parameters:
+        [
+          { name: id, in: path, required: true, schema: { type: string, format: uuid } },
+          { $ref: '#/components/parameters/IdempotencyKey' },
+        ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api-keys/{id}/rotate:
+    post:
+      operationId: rotateApiKey
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Issue a replacement key and schedule the old one for revocation.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '201':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api-keys/{id}/revoke:
+    post:
+      operationId: revokeApiKey
+      tags: [consent]
+      x-status: planned
+      x-owner: D2
+      summary: Revoke a key immediately.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /grievances:
+    post:
+      operationId: createGrievance
+      tags: [privacy]
+      x-status: planned
+      x-owner: D2
+      summary: Open a grievance (portal session or staff). The published response SLA is configured, not hard-coded.
+      security: [{ portalSession: [] }, { session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /grievances/{id}:
+    patch:
+      operationId: updateGrievance
+      tags: [privacy]
+      x-status: planned
+      x-owner: D2
+      summary: Guarded state transition of a grievance.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
   /data-assets:
     post:
       operationId: createDataAsset
@@ -1114,6 +1386,85 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+    get:
+      operationId: listWebhooks
+      tags: [integrations]
+      x-status: planned
+      x-owner: D2
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/PageInfo' } } },
+          }
+  /webhooks/{id}:
+    patch:
+      operationId: updateWebhook
+      tags: [integrations]
+      x-status: planned
+      x-owner: D2
+      summary: Change subscribed events or disable the endpoint.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      tags: [integrations]
+      x-status: planned
+      x-owner: D2
+      summary: Rotate the signing secret. The old one stays valid for a grace window.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/WebhookSecretRotated' } },
+              },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      tags: [integrations]
+      x-status: planned
+      x-owner: D2
+      summary: Delivery log, including retries and dead-lettered attempts.
+      security: [{ session: [] }]
+      parameters:
+        [
+          { name: id, in: path, required: true, schema: { type: string, format: uuid } },
+          { $ref: '#/components/parameters/Cursor' },
+          { $ref: '#/components/parameters/Limit' },
+        ]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/WebhookDeliveryList' } },
+              },
+          }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 # Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
 webhooks:

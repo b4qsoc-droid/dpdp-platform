@@ -269,6 +269,125 @@ export interface paths {
         patch: operations["updatePrivacyRequest"];
         trace?: never;
     };
+    "/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a DRAFT notice and its first version. */
+        post: operations["createNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notices/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approver approves a DRAFT version and fixes its content hash. */
+        post: operations["approveNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{id}/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a scoped server key. The secret is returned once. */
+        post: operations["createApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api-keys/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue a replacement key and schedule the old one for revocation. */
+        post: operations["rotateApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api-keys/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a key immediately. */
+        post: operations["revokeApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grievances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a grievance (portal session or staff). The published response SLA is configured, not hard-coded. */
+        post: operations["createGrievance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grievances/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Guarded state transition of a grievance. */
+        patch: operations["updateGrievance"];
+        trace?: never;
+    };
     "/data-assets": {
         parameters: {
             query?: never;
@@ -429,10 +548,61 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["listWebhooks"];
         put?: never;
         /** Subscribe an HTTPS endpoint to signed event delivery. */
         post: operations["createWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change subscribed events or disable the endpoint. */
+        patch: operations["updateWebhook"];
+        trace?: never;
+    };
+    "/webhooks/{id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate the signing secret. The old one stays valid for a grace window. */
+        post: operations["rotateWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery log, including retries and dead-lettered attempts. */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -783,6 +953,25 @@ export interface components {
             /** Format: uuid */
             notice_version_id: string;
             locale?: string;
+            /** @description Signed token bound to the site key, origin and notice version. Expires in minutes. Carry it in POST /consent/events. */
+            sdk_token?: string;
+            /** Format: date-time */
+            sdk_token_expires_at?: string;
+            /** @description Standalone notice page with withdrawal and rights links. */
+            notice_url?: string;
+            /** @description Only explicitly configured categories and trackers. Nothing else is ever blocked. */
+            cookie_categories?: {
+                key: string;
+                name: string;
+                essential: boolean;
+                /** Format: uuid */
+                purpose_id?: string | null;
+                trackers: {
+                    /** @enum {string} */
+                    type: "COOKIE" | "SCRIPT" | "PIXEL" | "LOCAL_STORAGE" | "OTHER";
+                    pattern: string;
+                }[];
+            }[];
             purposes: {
                 /** Format: uuid */
                 purpose_id: string;
@@ -800,9 +989,14 @@ export interface components {
             purpose_version_id: string;
             /** Format: uuid */
             notice_version_id: string;
-            /** @enum {string} */
-            decision: "GRANTED" | "DENIED";
-            /** @description Single-use anti-replay value. */
+            /**
+             * @description Mirrors the ledger enum. Withdrawal uses POST /consent/withdraw. Optional purposes are never pre-selected.
+             * @enum {string}
+             */
+            decision: "GRANTED" | "DECLINED";
+            /** @description Short-lived signed token from GET /sdk/config. Required with a site key, ignored with a server key. */
+            sdk_token?: string;
+            /** @description Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce returns 409. */
             nonce: string;
         };
         ConsentReceipt: {
@@ -832,10 +1026,12 @@ export interface components {
         ConsentWithdrawRequest: {
             /** Format: uuid */
             purpose_id: string;
+            /** @description Required with a server key. Ignored with a portal session (the verified subject is used). Hashed before storage. */
+            subject_ref?: string;
         };
         PrivacyRequestCreate: {
             /** @enum {string} */
-            type: "ACCESS" | "CORRECTION" | "ERASURE" | "NOMINATION" | "GRIEVANCE";
+            type: "ACCESS" | "CORRECTION" | "COMPLETION" | "UPDATING" | "ERASURE" | "NOMINATION";
             /**
              * Format: email
              * @description Encrypted at rest.
@@ -861,6 +1057,75 @@ export interface components {
             event_types: components["schemas"]["EventType"][];
             /** Format: uuid */
             application_id?: string;
+        };
+        WebhookUpdate: {
+            event_types?: components["schemas"]["EventType"][];
+            /** @enum {string} */
+            status?: "ACTIVE" | "DISABLED";
+        };
+        WebhookSecretRotated: {
+            /** Format: uuid */
+            id: string;
+            /** @description Shown once. Store it; it cannot be read again. */
+            signing_secret: string;
+            /** Format: date-time */
+            previous_secret_valid_until: string;
+        };
+        WebhookDelivery: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            event_id: string;
+            attempt: number;
+            /** @enum {string} */
+            status: "PENDING" | "SUCCEEDED" | "FAILED" | "DEAD_LETTERED";
+            response_status?: number | null;
+            /** Format: date-time */
+            next_attempt_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        WebhookDeliveryList: {
+            data: components["schemas"]["WebhookDelivery"][];
+            next_cursor: string | null;
+        };
+        ApiKeyCreate: {
+            name: string;
+            scopes: ("consent:write" | "processing:validate" | "consent:read")[];
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        ApiKeyCreated: {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** @description Full key `dpdp_<env>_<prefix>_<secret>`. Shown once; only a hash is stored. */
+            secret: string;
+        };
+        NoticeCreate: {
+            /** Format: uuid */
+            application_id?: string;
+            name: string;
+            /** @enum {string} */
+            channel: "WEB" | "MOBILE_APP" | "EMAIL" | "SMS" | "PAPER" | "IN_PERSON" | "OTHER";
+            locale: string;
+            title: string;
+            /** @description Structured sections only. No HTML is accepted or rendered. */
+            content: Record<string, never>;
+            purpose_version_ids: string[];
+        };
+        GrievanceCreate: {
+            /**
+             * Format: email
+             * @description Encrypted at rest.
+             */
+            contact_email: string;
+            details: string;
+        };
+        GrievanceUpdate: {
+            /** @description Next state; transitions are guarded server-side. */
+            status: string;
+            note?: string;
         };
         /** @enum {string} */
         EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready";
@@ -1486,6 +1751,188 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    createNotice: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    approveNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createApiKey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKeyCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyCreated"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rotateApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyCreated"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revokeApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createGrievance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrievanceCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateGrievance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrievanceUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     createDataAsset: {
         parameters: {
             query?: never;
@@ -1728,6 +2175,30 @@ export interface operations {
             };
         };
     };
+    listWebhooks: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageInfo"];
+                };
+            };
+        };
+    };
     createWebhook: {
         parameters: {
             query?: never;
@@ -1753,6 +2224,83 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+        };
+    };
+    updateWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedResource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rotateWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSecretRotated"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryList"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     eventConsentGranted: {
