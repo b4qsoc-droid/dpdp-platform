@@ -298,6 +298,57 @@ describe('can(): tenant users', () => {
   });
 });
 
+describe('can(): own-data resources (notification inbox)', () => {
+  const inbox = { module: 'tenant_admin', ownData: true } as const;
+  const roles: MembershipRole[] = [
+    'CLIENT_ADMIN',
+    'PRIVACY_OFFICER',
+    'CONSULTANT',
+    'DEPARTMENT_OWNER',
+    'AUDITOR',
+  ];
+
+  it('any member may read and update, whatever the role grants, module entitlement or scopes', () => {
+    for (const role of roles) {
+      const ctx = tenantCtx(role, { entitlements: [] });
+      expect(can(ctx, 'read', inbox), role).toEqual({ allowed: true });
+      expect(can(ctx, 'update', inbox), role).toEqual({ allowed: true });
+    }
+  });
+
+  it('nothing beyond read and update, and still no MFA bypass', () => {
+    const ctx = tenantCtx('CLIENT_ADMIN');
+    for (const action of ['create', 'delete', 'approve', 'export', 'manage'] as const) {
+      expect(can(ctx, action, inbox), action).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+    }
+    expect(can(tenantCtx('AUDITOR', { mfa: false }), 'read', inbox)).toEqual({
+      allowed: false,
+      reason: 'mfa_required',
+    });
+  });
+
+  it('tenant status still applies: suspended keeps read only, closed refuses all', () => {
+    const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', inbox)).toEqual({ allowed: true });
+    expect(can(suspended, 'update', inbox)).toEqual({ allowed: false, reason: 'tenant_suspended' });
+    const closed = tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' });
+    expect(can(closed, 'read', inbox)).toEqual({ allowed: false, reason: 'tenant_closed' });
+  });
+
+  it('a member without a role gets nothing', () => {
+    const ctx = { ...tenantCtx('CLIENT_ADMIN'), role: null };
+    expect(can(ctx, 'read', inbox)).toEqual({ allowed: false, reason: 'role_not_permitted' });
+  });
+
+  it('is not a back door: the flag is ignored for resources that do not set it', () => {
+    const ctx = tenantCtx('DEPARTMENT_OWNER', { entitlements: [] });
+    expect(can(ctx, 'read', { module: 'tenant_admin' }).allowed).toBe(false);
+  });
+});
+
 describe('can(): platform operator', () => {
   it('never gets tenant data access, whatever the role', () => {
     for (const role of ['SUPER_ADMIN', 'OPERATOR', 'SUPPORT'] as const) {

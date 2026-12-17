@@ -20,6 +20,7 @@ import { z } from 'zod';
 import type { PlatformRequestContext } from './context.js';
 import { FEATURE_KEYS, isLimitKey } from './entitlements.js';
 import { HttpError, notFound } from './errors.js';
+import { writePlatformOutboxEvent } from './outbox.js';
 import type { PageRequest } from './http.js';
 import { toPage } from './http.js';
 import { effectiveGrantStatus } from './support-access.js';
@@ -290,6 +291,12 @@ export async function suspendTenant(
       tenantRef: tenantId,
       metadata: { previousStatus: tenant.status, reasonLength: body.reason.length },
     });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'tenant.suspended',
+      aggregateType: 'tenant',
+      aggregateId: tenantId,
+      data: { tenant_id: tenantId, previous_status: tenant.status },
+    });
     return buildDetail(db, tenantId);
   });
 }
@@ -330,6 +337,12 @@ export async function reactivateTenant(
       targetId: tenantId,
       tenantRef: tenantId,
       metadata: { restoredStatus: restored, recordedPrevious: tenant.suspendedFromStatus !== null },
+    });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'tenant.reactivated',
+      aggregateType: 'tenant',
+      aggregateId: tenantId,
+      data: { tenant_id: tenantId, restored_status: restored },
     });
     return buildDetail(db, tenantId);
   });
@@ -375,6 +388,7 @@ export async function setTenantSubscription(
       orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
       select: {
         ...SUBSCRIPTION_SELECT,
+        planId: true,
         plan: { select: { code: true, name: true, isTrial: true } },
       },
     });
@@ -436,6 +450,17 @@ export async function setTenantSubscription(
           hasNote: body.note !== undefined,
         },
       });
+      await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+        type: 'subscription.changed',
+        aggregateType: 'subscription',
+        aggregateId: created.id,
+        data: {
+          change: 'PLAN_ACTIVATED',
+          subscription_id: created.id,
+          plan_id: plan.id,
+          feature_key: null,
+        },
+      });
       return subscriptionView(created, now);
     }
 
@@ -483,6 +508,17 @@ export async function setTenantSubscription(
         fromTrialEndsAt: iso(current.trialEndsAt),
         toTrialEndsAt: newEnd.toISOString(),
         hasNote: body.note !== undefined,
+      },
+    });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'subscription.changed',
+      aggregateType: 'subscription',
+      aggregateId: updated.id,
+      data: {
+        change: 'TRIAL_EXTENDED',
+        subscription_id: updated.id,
+        plan_id: current.planId,
+        feature_key: null,
       },
     });
     return subscriptionView(updated, now);
@@ -559,6 +595,12 @@ export async function setEntitlementOverride(
         reasonLength: body.reason.length,
       },
     });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'subscription.changed',
+      aggregateType: 'entitlement_override',
+      aggregateId: row.id,
+      data: { change: 'OVERRIDE_SET', subscription_id: null, plan_id: null, feature_key: key },
+    });
     return {
       created: existing === null,
       override: {
@@ -598,6 +640,17 @@ export async function removeEntitlementOverride(
       targetId: existing.id,
       tenantRef: tenantId,
       metadata: { featureKey, reasonLength: body.reason.length },
+    });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'subscription.changed',
+      aggregateType: 'entitlement_override',
+      aggregateId: existing.id,
+      data: {
+        change: 'OVERRIDE_REMOVED',
+        subscription_id: null,
+        plan_id: null,
+        feature_key: featureKey,
+      },
     });
     return { feature_key: featureKey as Schemas['FeatureKey'], removed: true };
   });

@@ -218,6 +218,55 @@ components:
             id: { type: string, format: uuid }
             name: { type: string }
             email: { type: string, format: email }
+    NotificationChannel:
+      type: string
+      enum: [EMAIL, IN_APP]
+    NotificationStatus:
+      type: string
+      description: >
+        IN_APP notifications are created `SENT`. An EMAIL notification is `QUEUED` until the worker sends
+        it (`SENDING` while it does), `SENT` on success, `FAILED` after the last retry.
+      enum: [QUEUED, SENDING, SENT, FAILED, CANCELLED]
+    Notification:
+      type: object
+      description: >
+        A notification addressed to the signed-in member. The text is generic on purpose (no workspace
+        name, no personal data); `link` is a path inside this application.
+      required:
+        [
+          id,
+          channel,
+          template_key,
+          title,
+          status,
+          attempts,
+          last_error,
+          created_at,
+          sent_at,
+          read_at,
+          link,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        channel: { $ref: '#/components/schemas/NotificationChannel' }
+        template_key: { type: string }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/NotificationStatus' }
+        attempts: { type: integer, minimum: 0 }
+        last_error:
+          type: [string, 'null']
+          description: A machine code (for example `smtp_unreachable`), never a message.
+        created_at: { type: string, format: date-time }
+        sent_at: { type: [string, 'null'], format: date-time }
+        read_at: { type: [string, 'null'], format: date-time }
+        link: { type: [string, 'null'], description: 'A path such as /settings/support-access.' }
+    NotificationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Notification' } }
     MemberPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -923,6 +972,13 @@ components:
         - invitation.created
         - invitation.accepted
         - invitation.revoked
+        - tenant.suspended
+        - tenant.reactivated
+        - subscription.changed
+        - support_access.requested
+        - support_access.approved
+        - support_access.denied
+        - support_access.revoked
     EventActor:
       type: object
       required: [type, id]
@@ -1029,6 +1085,48 @@ components:
         invitation_id: { type: string, format: uuid }
         role: { $ref: '#/components/schemas/MembershipRole' }
         reason: { type: string, enum: [REVOKED_BY_ADMIN, REPLACED] }
+    TenantSuspendedData:
+      type: object
+      required: [tenant_id, previous_status]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        previous_status: { $ref: '#/components/schemas/TenantStatus' }
+    TenantReactivatedData:
+      type: object
+      required: [tenant_id, restored_status]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        restored_status: { $ref: '#/components/schemas/TenantStatus' }
+    SubscriptionChangedData:
+      type: object
+      description: >
+        A Super Admin changed the workspace's plan, trial or entitlements. `feature_key` is set for the
+        two override changes; `subscription_id` and `plan_id` for the two subscription changes.
+      required: [change, subscription_id, plan_id, feature_key]
+      properties:
+        change:
+          { type: string, enum: [PLAN_ACTIVATED, TRIAL_EXTENDED, OVERRIDE_SET, OVERRIDE_REMOVED] }
+        subscription_id: { type: [string, 'null'], format: uuid }
+        plan_id: { type: [string, 'null'], format: uuid }
+        feature_key: { type: [string, 'null'] }
+    SupportAccessRequestedData:
+      type: object
+      required: [grant_id, requested_duration_minutes]
+      properties:
+        grant_id: { type: string, format: uuid }
+        requested_duration_minutes: { type: integer, minimum: 1, maximum: 480 }
+    SupportAccessApprovedData:
+      type: object
+      required: [grant_id, allow_write, expires_at]
+      properties:
+        grant_id: { type: string, format: uuid }
+        allow_write: { type: boolean }
+        expires_at: { type: string, format: date-time }
+    SupportAccessGrantRefData:
+      type: object
+      required: [grant_id]
+      properties:
+        grant_id: { type: string, format: uuid }
 
     ConsentGrantedEvent:
       allOf:
@@ -1158,6 +1256,62 @@ components:
           properties:
             type: { type: string, const: invitation.revoked }
             data: { $ref: '#/components/schemas/InvitationRevokedData' }
+    TenantSuspendedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.suspended }
+            data: { $ref: '#/components/schemas/TenantSuspendedData' }
+    TenantReactivatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.reactivated }
+            data: { $ref: '#/components/schemas/TenantReactivatedData' }
+    SubscriptionChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: subscription.changed }
+            data: { $ref: '#/components/schemas/SubscriptionChangedData' }
+    SupportAccessRequestedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.requested }
+            data: { $ref: '#/components/schemas/SupportAccessRequestedData' }
+    SupportAccessApprovedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.approved }
+            data: { $ref: '#/components/schemas/SupportAccessApprovedData' }
+    SupportAccessDeniedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.denied }
+            data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
+    SupportAccessRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.revoked }
+            data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
 
 paths:
   # ------------------------------------------------------------------ implemented
@@ -1895,6 +2049,63 @@ paths:
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+  /tenant/notifications:
+    get:
+      operationId: listNotifications
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin, ownData: true }
+      summary: The signed-in member's own notifications, newest first.
+      description: |
+        Any ACTIVE member of the workspace, whatever their role. Only the caller's own notifications are
+        ever returned. `channel` defaults to `IN_APP`; `EMAIL` shows the email delivery history
+        (status, attempts, last error code, sent time). Reads keep working while the workspace is
+        suspended or its subscription has expired.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: channel,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/NotificationChannel' },
+          }
+        - { name: unread, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/NotificationPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: update, module: tenant_admin, ownData: true }
+      summary: Mark one of the member's own notifications as read (idempotent).
+      description: |
+        Another member's notification, or one in another workspace, is 404. Not blocked by an expired
+        subscription; refused (403 `tenant_suspended`) while the workspace is suspended.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/Notification' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   # ------------------------------------------------------------------ planned (blueprint section 15)
   /applications:
@@ -2510,6 +2721,100 @@ webhooks:
           content:
             {
               application/json: { schema: { $ref: '#/components/schemas/InvitationRevokedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.suspended:
+    post:
+      operationId: eventTenantSuspended
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/TenantSuspendedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.reactivated:
+    post:
+      operationId: eventTenantReactivated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/TenantReactivatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  subscription.changed:
+    post:
+      operationId: eventSubscriptionChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubscriptionChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.requested:
+    post:
+      operationId: eventSupportAccessRequested
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessRequestedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.approved:
+    post:
+      operationId: eventSupportAccessApproved
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessApprovedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.denied:
+    post:
+      operationId: eventSupportAccessDenied
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessDeniedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.revoked:
+    post:
+      operationId: eventSupportAccessRevoked
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessRevokedEvent' } },
             },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }

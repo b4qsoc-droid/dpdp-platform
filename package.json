@@ -24,6 +24,7 @@
     "db:studio": "pnpm --filter @dpdp/database run db:studio",
     "db:verify-security": "pnpm --filter @dpdp/database run db:verify-security",
     "db:seed": "pnpm --filter @dpdp/database run db:seed",
+    "worker:start": "pnpm --filter @dpdp/worker run start",
     "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
