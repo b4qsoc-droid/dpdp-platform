@@ -16,10 +16,13 @@ info:
     Conventions (blueprint section 15):
       - JSON, snake_case fields, UTC ISO-8601 timestamps.
       - Errors use the envelope `{ "error": { "code", "message", "request_id" } }` with
-        400/401/403/404/405/409/429. Objects in another tenant return 404.
+        400/401/403/404/405/409/422/429/503. Objects in another tenant return 404.
       - List endpoints use cursor pagination: `?cursor=&limit=` (limit 1-100, default 50) and
         return `{ "data": [...], "next_cursor": string | null }`.
       - Create endpoints accept `Idempotency-Key`. Retries with the same key return the first result.
+        Exceptions: `POST /tenants` uses the body field `provisioning_key` (no tenant exists yet to scope an
+        `Idempotency-Key`), and `POST /users/invite` takes no key (a repeat invitation for the same email
+        replaces the pending one).
       - The tenant is never a request parameter. It comes from the session's selected workspace,
         the API key or the site key. A `tenant_id` sent in a body, path or query is ignored or rejected.
 
@@ -91,8 +94,16 @@ components:
     Conflict:
       description: State conflict.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    Unprocessable:
+      description: Well-formed request that is refused on its content (for example an agreement version that is not current).
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
     TooManyRequests:
       description: Rate limited. See `Retry-After`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    ServiceUnavailable:
+      description: >
+        A dependency is missing or unavailable (for example the trial plan or the current agreements are
+        not configured, or the invitation email could not be sent). Nothing was committed unless stated.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
 
   schemas:
@@ -232,6 +243,235 @@ components:
           properties:
             data: { type: array, items: { $ref: '#/components/schemas/PlatformTenant' } }
 
+    # ---- M02 client onboarding: agreements, tenant provisioning, invitations ----
+    AgreementType:
+      type: string
+      enum:
+        [
+          TERMS_OF_SERVICE,
+          DATA_PROCESSING_AGREEMENT,
+          PLATFORM_PRIVACY_NOTICE,
+          ACCEPTABLE_USE_POLICY,
+        ]
+    SubscriptionStatus:
+      type: string
+      enum: [TRIALING, ACTIVE, EXPIRED, SUSPENDED, CANCELLED]
+    InvitationStatus:
+      type: string
+      description: >
+        `EXPIRED` is reported for a `PENDING` invitation whose `expires_at` has passed
+        (computed on read; the stored status is not rewritten).
+      enum: [PENDING, ACCEPTED, REVOKED, EXPIRED]
+    ScopeType:
+      type: string
+      enum: [DEPARTMENT, MODULE, AUDIT, ASSESSMENT]
+
+    AgreementVersion:
+      type: object
+      required:
+        [
+          agreement_document_id,
+          type,
+          version,
+          title,
+          content_hash,
+          effective_at,
+          acceptance_scope,
+          accepted,
+          accepted_at,
+        ]
+      properties:
+        agreement_document_id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/AgreementType' }
+        version: { type: string }
+        title: { type: string }
+        content_hash:
+          type: string
+          description: SHA-256 (hex) of the agreement text this version identifies.
+        effective_at: { type: string, format: date-time }
+        acceptance_scope:
+          type: string
+          enum: [USER, WORKSPACE]
+          description: >
+            `USER` versions are accepted with `POST /terms/accept` before a workspace can be created.
+            `WORKSPACE` versions (the DPA) are recorded for the new workspace by `POST /tenants`.
+        accepted:
+          type: boolean
+          description: Whether the signed-in user has accepted this exact version. Always false for `WORKSPACE`.
+        accepted_at: { type: [string, 'null'], format: date-time }
+    AgreementDocument:
+      description: One agreement version including its text.
+      allOf:
+        - $ref: '#/components/schemas/AgreementVersionBase'
+        - type: object
+          required: [body]
+          properties:
+            body:
+              type: [string, 'null']
+              description: >
+                The exact text the user is accepting; `content_hash` is its SHA-256 (hex of the UTF-8
+                bytes). Null only for a version whose text is not stored in the database.
+    AgreementVersionBase:
+      type: object
+      required: [agreement_document_id, type, version, title, content_hash, effective_at]
+      properties:
+        agreement_document_id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/AgreementType' }
+        version: { type: string }
+        title: { type: string }
+        content_hash: { type: string }
+        effective_at: { type: string, format: date-time }
+    CurrentTermsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          description: At most one entry per agreement type (the current effective version). Not paginated.
+          items: { $ref: '#/components/schemas/AgreementVersion' }
+    AcceptTermsRequest:
+      type: object
+      additionalProperties: false
+      required: [agreement_document_ids]
+      properties:
+        agreement_document_ids:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { type: string, format: uuid }
+    AcceptTermsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [agreement_document_id, type, version, accepted_at]
+            properties:
+              agreement_document_id: { type: string, format: uuid }
+              type: { $ref: '#/components/schemas/AgreementType' }
+              version: { type: string }
+              accepted_at: { type: string, format: date-time }
+
+    CreateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name, slug, provisioning_key, accept_dpa_document_id]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        accept_dpa_document_id:
+          type: string
+          description: >
+            The `agreement_document_id` of the CURRENT effective data processing agreement (from
+            `GET /terms/current`, `acceptance_scope: WORKSPACE`). The workspace's agreement is recorded
+            from this explicit acceptance only. A missing, unknown or superseded id is refused with 422.
+        slug:
+          type: string
+          minLength: 3
+          maxLength: 40
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          description: Globally unique, lower-case. A short list of reserved words is refused.
+        provisioning_key:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{8,128}$'
+          description: >
+            Client-generated idempotency key (use a random UUID). Globally unique: the same key from
+            the same user returns the existing workspace; from another user it is a conflict.
+    CreateTenantResponse:
+      type: object
+      required: [tenant, membership, subscription]
+      properties:
+        tenant:
+          type: object
+          required: [id, slug, name, status, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            slug: { type: string }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/TenantStatus' }
+            created_at: { type: string, format: date-time }
+        membership:
+          type: object
+          required: [id, role]
+          properties:
+            id: { type: string, format: uuid }
+            role: { $ref: '#/components/schemas/MembershipRole' }
+        subscription:
+          type: object
+          required: [id, status, plan_code, trial_ends_at]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/SubscriptionStatus' }
+            plan_code: { type: string }
+            trial_ends_at: { type: [string, 'null'], format: date-time }
+
+    InvitationScope:
+      type: object
+      additionalProperties: false
+      required: [scope_type, scope_value]
+      properties:
+        scope_type: { $ref: '#/components/schemas/ScopeType' }
+        scope_value:
+          type: string
+          maxLength: 128
+          description: A department, audit or assessment id of this workspace, or a module key for `MODULE`.
+    InviteUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        scopes:
+          type: array
+          maxItems: 20
+          description: Optional. Not allowed for CLIENT_ADMIN or PRIVACY_OFFICER (their access is not scope-limited).
+          items: { $ref: '#/components/schemas/InvitationScope' }
+    Invitation:
+      type: object
+      required:
+        [id, email, role, status, scopes, expires_at, created_at, invited_by_id, accepted_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        status: { $ref: '#/components/schemas/InvitationStatus' }
+        scopes: { type: array, items: { $ref: '#/components/schemas/InvitationScope' } }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        invited_by_id: { type: string, format: uuid }
+        accepted_at: { type: [string, 'null'], format: date-time }
+    InvitationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Invitation' } }
+    AcceptInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,128}$'
+          description: The raw token from the invitation email. Only its SHA-256 hash is stored.
+    AcceptInvitationResponse:
+      type: object
+      required: [tenant_id, membership_id, role]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    RevokeInvitationResponse:
+      type: object
+      required: [invitation_id, status]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+
     # ---- Planned contracts (blueprint section 15). Minimal shapes; refined by the owning developer. ----
     JobAccepted:
       type: object
@@ -244,21 +484,6 @@ components:
       required: [id]
       properties:
         id: { type: string, format: uuid }
-    CreateTenantRequest:
-      type: object
-      additionalProperties: false
-      required: [name, legal_name]
-      properties:
-        name: { type: string, minLength: 2, maxLength: 120 }
-        legal_name: { type: string, minLength: 2, maxLength: 200 }
-        default_locale: { type: string, default: en-IN }
-    InviteUserRequest:
-      type: object
-      additionalProperties: false
-      required: [email, role]
-      properties:
-        email: { type: string, format: email }
-        role: { $ref: '#/components/schemas/MembershipRole' }
     CreateApplicationRequest:
       type: object
       additionalProperties: false
@@ -393,6 +618,10 @@ components:
         - deletion_task.completed
         - membership.revoked
         - report.ready
+        - tenant.created
+        - invitation.created
+        - invitation.accepted
+        - invitation.revoked
     EventActor:
       type: object
       required: [type, id]
@@ -469,6 +698,36 @@ components:
       properties:
         report_id: { type: string, format: uuid }
         job_id: { type: string, format: uuid }
+    TenantCreatedData:
+      type: object
+      required: [tenant_id, membership_id, subscription_id, plan_id, default_controls_seeded]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        subscription_id: { type: string, format: uuid }
+        plan_id: { type: string, format: uuid }
+        default_controls_seeded: { type: integer, minimum: 0 }
+    InvitationCreatedData:
+      type: object
+      required: [invitation_id, role, expires_at]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        expires_at: { type: string, format: date-time }
+    InvitationAcceptedData:
+      type: object
+      required: [invitation_id, membership_id, role]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    InvitationRevokedData:
+      type: object
+      required: [invitation_id, role, reason]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        reason: { type: string, enum: [REVOKED_BY_ADMIN, REPLACED] }
 
     ConsentGrantedEvent:
       allOf:
@@ -566,6 +825,38 @@ components:
           properties:
             type: { type: string, const: report.ready }
             data: { $ref: '#/components/schemas/ReportReadyData' }
+    TenantCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.created }
+            data: { $ref: '#/components/schemas/TenantCreatedData' }
+    InvitationCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.created }
+            data: { $ref: '#/components/schemas/InvitationCreatedData' }
+    InvitationAcceptedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.accepted }
+            data: { $ref: '#/components/schemas/InvitationAcceptedData' }
+    InvitationRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.revoked }
+            data: { $ref: '#/components/schemas/InvitationRevokedData' }
 
 paths:
   # ------------------------------------------------------------------ implemented
@@ -671,16 +962,105 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  # ------------------------------------------------------------------ planned (blueprint section 15)
+  # ---- M02 client onboarding (implemented) ----
+  /terms/current:
+    get:
+      operationId: getCurrentTerms
+      tags: [identity]
+      x-status: implemented
+      summary: The current effective agreement versions and whether the signed-in user has accepted them.
+      description: >
+        The current version of a type is its newest document whose `effective_at` is not in the future.
+        A type with no document is omitted; workspace creation is then refused (`agreements_unavailable`).
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CurrentTermsResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /terms/{id}:
+    get:
+      operationId: getAgreementDocument
+      tags: [identity]
+      x-status: implemented
+      summary: The text of one agreement version.
+      description: >
+        Any signed-in user can read a version whose `effective_at` has passed, so they can read what
+        they are asked to accept. A version that is not yet effective, an unknown id and a malformed
+        id are all 404.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/AgreementDocument' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /terms/accept:
+    post:
+      operationId: acceptTerms
+      tags: [identity]
+      x-status: implemented
+      summary: Record the signed-in user's acceptance of current agreement versions (idempotent).
+      description: >
+        Only currently effective versions of user-scoped agreements (terms of service, platform privacy
+        notice) can be accepted. An older version, an unknown id or a workspace-scoped agreement is
+        refused with 422 and nothing is recorded. Re-accepting a version is a no-op that returns the
+        original `accepted_at`.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/AcceptTermsRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/AcceptTermsResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /tenants:
     post:
       operationId: createTenant
       tags: [tenant-admin]
-      x-status: planned
-      x-owner: D1
-      summary: Provision a tenant for a verified user (idempotent; tenant id derived server-side).
+      x-status: implemented
+      summary: Provision a workspace for a verified user (atomic and idempotent; tenant id derived server-side).
+      description: >
+        Requires a verified email, acceptance of the current terms of service and platform privacy
+        notice, and `accept_dpa_document_id` equal to the current DPA. In one transaction: tenant (PROVISIONED), CLIENT_ADMIN membership for the caller,
+        tenant agreement for the DPA the caller explicitly accepted, TRIALING subscription on the trial plan
+        (`trial_ends_at` = now + the plan's trial days) and the default-controls hook (which creates
+        nothing until the GRC-approved catalogue exists). Audit and outbox rows (`tenant.created`) are
+        written in the same transaction.
+
+        Rate limit: 3 workspace-creation attempts per user per 24 hours (429 with `Retry-After`). A replay
+        of an existing workspace and a request refused before any write (validation, unverified email,
+        missing terms, wrong DPA) do not count. Parallel duplicates each count until one wins.
+
+        Idempotency: the same `provisioning_key` from the same user returns the existing workspace with
+        200 (the other body fields are ignored on a replay); from another user it is a 409. Parallel
+        duplicates create exactly one workspace.
+
+        The call does not select the workspace. Use `PUT /session/tenant`; CLIENT_ADMIN actions then
+        need an MFA-verified session.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
@@ -688,21 +1068,42 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/CreateTenantRequest' } } },
         }
       responses:
+        '200':
+          {
+            description: The workspace already existed for this key and user.,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CreateTenantResponse' } },
+              },
+          }
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CreateTenantResponse' } },
+              },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /users/invite:
     post:
       operationId: inviteUser
       tags: [tenant-admin]
-      x-status: planned
-      x-owner: D1
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Invite a user to the selected workspace by email (CLIENT_ADMIN only).
+      description: >
+        Stores only the SHA-256 hash of a single-use token that expires after 7 days and emails the raw
+        token to the invitee. A pending invitation for the same email is replaced (revoked, audited).
+        If the email cannot be sent the call returns 503 and the invitation stays pending but unusable
+        (nobody holds its token); invite again.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
@@ -713,9 +1114,96 @@ paths:
         '201':
           {
             description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+            content: { application/json: { schema: { $ref: '#/components/schemas/Invitation' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      tags: [identity]
+      x-status: implemented
+      summary: Accept an invitation with the emailed token.
+      description: >
+        The signed-in user must have a verified email equal to the invited email. An unknown token, a
+        token for another email and a token of another workspace are all 404 (no existence leak). After
+        the email matches, an expired, revoked or already used token is a 409. Does not select the workspace.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/AcceptInvitationRequest' } },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/AcceptInvitationResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/invitations:
+    get:
+      operationId: listInvitations
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: Invitations of the selected workspace.
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/InvitationPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/invitations/{invitationId}/revoke:
+    post:
+      operationId: revokeInvitation
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Revoke a pending invitation of the selected workspace (audited).
+      security: [{ session: [] }]
+      parameters:
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/RevokeInvitationResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ------------------------------------------------------------------ planned (blueprint section 15)
   /applications:
     post:
       operationId: createApplication
@@ -1265,5 +1753,56 @@ webhooks:
           required: true,
           content:
             { application/json: { schema: { $ref: '#/components/schemas/ReportReadyEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.created:
+    post:
+      operationId: eventTenantCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/TenantCreatedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.created:
+    post:
+      operationId: eventInvitationCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/InvitationCreatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.accepted:
+    post:
+      operationId: eventInvitationAccepted
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/InvitationAcceptedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.revoked:
+    post:
+      operationId: eventInvitationRevoked
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/InvitationRevokedEvent' } },
+            },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }

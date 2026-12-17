@@ -187,6 +187,7 @@ function json(
   body: unknown,
   requestId: string,
   setCookie: string[] = [],
+  extraHeaders: Record<string, string> = {},
 ): Response {
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
@@ -194,6 +195,7 @@ function json(
     'x-request-id': requestId,
   });
   for (const c of setCookie) headers.append('set-cookie', c);
+  for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
   return new Response(
     JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     { status, headers },
@@ -204,7 +206,13 @@ function errorResponse(error: HttpError, requestId: string): Response {
   const body: ErrorEnvelope = {
     error: { code: error.code, message: error.message, request_id: requestId },
   };
-  return json(error.status, body, requestId);
+  return json(
+    error.status,
+    body,
+    requestId,
+    [],
+    error.retryAfter === undefined ? {} : { 'retry-after': String(error.retryAfter) },
+  );
 }
 
 export interface Router {

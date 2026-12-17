@@ -181,6 +181,46 @@ export async function isVerifiedApplicationDomain(
   });
 }
 
+export interface ResolvedInvitation {
+  tenantId: string;
+  invitationId: string;
+  email: string;
+  role: MembershipRole;
+  status: string;
+  expiresAt: Date;
+}
+
+/**
+ * Finds an invitation by the SHA-256 hash of its token (SECURITY DEFINER resolver). The tenant is
+ * derived from the stored invitation, never from the request. Callers must still compare the
+ * invited email with the signed-in user before using the result.
+ */
+export async function resolveInvitationTokenHash(
+  tokenHash: string,
+): Promise<ResolvedInvitation | null> {
+  if (!/^[0-9a-f]{64}$/.test(tokenHash)) return null;
+  const rows = await getClient('app').$queryRaw<
+    {
+      tenant_id: string;
+      invitation_id: string;
+      email: string;
+      role: MembershipRole;
+      status: string;
+      expires_at: Date;
+    }[]
+  >`SELECT * FROM app_resolve_invitation(${tokenHash})`;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    tenantId: r.tenant_id,
+    invitationId: r.invitation_id,
+    email: r.email,
+    role: r.role,
+    status: r.status,
+    expiresAt: r.expires_at,
+  };
+}
+
 export interface ActivePlatformStaff {
   staffId: string;
   role: PlatformRole;

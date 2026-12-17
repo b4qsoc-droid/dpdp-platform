@@ -10,6 +10,7 @@ export type {
   SiteKeyRequestContext,
   TenantRequestContext,
 } from './context.js';
+export { seedDefaultControls, type SeedDefaultControls } from './default-controls.js';
 export { loadAuthEnv, type AuthEnv } from './env.js';
 export { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 export {
@@ -45,5 +46,6 @@ export {
   resolveTenantContext,
   type ResolverDeps,
 } from './resolve.js';
-export { createRoutes } from './routes.js';
+export { writeOutboxEvent, type OutboxEventInput } from './outbox.js';
+export { createRoutes, type RouteDeps } from './routes.js';
 export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';

@@ -12,10 +12,12 @@ export {
   isVerifiedApplicationDomain,
   loadActiveMembership,
   resolveApiKeyPrefix,
+  resolveInvitationTokenHash,
   resolveSiteKey,
   type ActivePlatformStaff,
   type MembershipScopeRow,
   type ResolvedApiKey,
+  type ResolvedInvitation,
   type ResolvedSiteKey,
   type SessionMembership,
 } from './resolvers.js';
