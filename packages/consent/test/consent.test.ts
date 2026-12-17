@@ -855,6 +855,108 @@ describe('denied paths', () => {
     expect((await withdraw(await tokenFor(who), { subject_ref: who })).status).toBe(201);
   });
 
+  it('withdraw by site key: only a valid token bound to this subject, application and origin', async () => {
+    const who = newSubject();
+    expect(
+      (await postEvents(eventBody(who, await tokenFor(who), decisions([pA, 'GRANTED'])), idem()))
+        .status,
+    ).toBe(201);
+    const bound = (over: Partial<Parameters<typeof signSdkToken>[1]> = {}, nowMs?: number) =>
+      signSdkToken(
+        hasher,
+        {
+          application_id: app.id,
+          tenant_id: tenantA,
+          origin: SITE,
+          notice_version_id: nv1,
+          sub: hasher.hash('subject_ref', `CLIENT_REF:${who}`),
+          ...over,
+        },
+        nowMs,
+      ).token;
+    const withdraw = (body: Record<string, unknown>) =>
+      site('/consent/withdraw', {
+        body: { purpose_id: pA.id, ...body },
+        headers: { 'idempotency-key': idem() },
+      });
+    // No token, expired token: 401. Another application, tenant or origin, or another subject: 403.
+    expect((await withdraw({})).status).toBe(401);
+    expect((await withdraw({ subject_ref: who })).status).toBe(401);
+    expect((await withdraw({ sdk_token: bound({}, Date.now() - 16 * 60 * 1000) })).status).toBe(
+      401,
+    );
+    for (const over of [
+      { application_id: appB.id },
+      { tenant_id: tenantB },
+      { origin: 'https://evil.example.test' },
+    ]) {
+      const r = await withdraw({ sdk_token: bound(over) });
+      expect(r.status, JSON.stringify(over)).toBe(403);
+      expect(code(r)).toBe('sdk_token_mismatch');
+    }
+    const other = await withdraw({
+      sdk_token: bound({ sub: hasher.hash('subject_ref', 'CLIENT_REF:someone-else') }),
+      subject_ref: who,
+    });
+    expect(other.status).toBe(403);
+    expect(code(other)).toBe('subject_mismatch');
+    // Nothing was withdrawn by any refusal.
+    expect(
+      (
+        await api<Schemas['ProcessingDecision']>(serverKey, '/processing/validate', {
+          body: { application_id: app.id, subject_ref: who, purpose_id: pA.id },
+        })
+      ).body,
+    ).toMatchObject({ decision: 'ALLOW' });
+    // A site key still holds no other consent write, nor any admin route.
+    for (const [method, path] of [
+      ['POST', '/purposes'],
+      ['POST', '/consent/imports'],
+      ['GET', '/consent/states'],
+      ['POST', '/processing/validate'],
+    ] as const) {
+      const r = await site(path, {
+        method,
+        body:
+          path === '/processing/validate'
+            ? { application_id: app.id, subject_ref: who, purpose_id: pA.id }
+            : method === 'POST'
+              ? {}
+              : undefined,
+      });
+      expect([401, 403], `${method} ${path}`).toContain(r.status);
+    }
+    expect((await withdraw({ sdk_token: bound() })).status).toBe(201);
+  });
+
+  it('suspended tenant: withdrawal stays open, new consent capture is refused', async () => {
+    const who = newSubject();
+    expect(
+      (await postEvents(eventBody(who, await tokenFor(who), decisions([pA, 'GRANTED'])), idem()))
+        .status,
+    ).toBe(201);
+    const token = await tokenFor(who);
+    await owner.tenant.update({ where: { id: tenantA }, data: { status: 'SUSPENDED' } });
+    try {
+      const capture = await postEvents(eventBody(who, token, decisions([pReq, 'GRANTED'])), idem());
+      expect(capture.status).toBe(403);
+      expect(code(capture)).toBe('tenant_suspended');
+      const w = await site('/consent/withdraw', {
+        body: { purpose_id: pA.id, sdk_token: token },
+        headers: { 'idempotency-key': idem() },
+      });
+      expect(w.status).toBe(201);
+      // An API key withdraws too (consent:write), still through the same route-local check.
+      const via = await api(serverKey, '/consent/withdraw', {
+        body: { purpose_id: pA.id, subject_ref: who },
+        headers: { 'idempotency-key': idem() },
+      });
+      expect(via.status).toBe(409); // already withdrawn above: allowed in, refused by the ledger rule
+    } finally {
+      await owner.tenant.update({ where: { id: tenantA }, data: { status: 'ACTIVE' } });
+    }
+  });
+
   it('server keys: scopes are enforced and an API key is never a site key', async () => {
     const body = eventBody(s, undefined, decisions([pReq, 'GRANTED']));
     const hdr = { headers: { 'idempotency-key': idem() } };

@@ -5,12 +5,12 @@ Branch `feature/consent-sdk` -> `develop`. Commits: M11 API (`ab2d029`), then SD
 
 ## M11 API (`@dpdp/consent`, contract-tested against `docs/openapi.yaml`)
 
-| Route | Permission | Notes |
-| --- | --- | --- |
-| `GET/POST /applications/{id}/cookie-categories` | `consent:read` / `consent:create` | cursor list by creation order; max 50 categories per application |
-| `PATCH /cookie-categories/{id}` | `consent:update` | name, description, purpose, display order. `key` and `essential` are immutable |
-| `GET/POST /cookie-categories/{id}/trackers` | `consent:read` / `consent:create` | max 200 per category; same type and pattern twice is 409 |
-| `PATCH /trackers/{id}` | `consent:update` | incl. `is_active`; `type` immutable; pattern re-validated against its type |
+| Route                                           | Permission                        | Notes                                                                          |
+| ----------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------ |
+| `GET/POST /applications/{id}/cookie-categories` | `consent:read` / `consent:create` | cursor list by creation order; max 50 categories per application               |
+| `PATCH /cookie-categories/{id}`                 | `consent:update`                  | name, description, purpose, display order. `key` and `essential` are immutable |
+| `GET/POST /cookie-categories/{id}/trackers`     | `consent:read` / `consent:create` | max 200 per category; same type and pattern twice is 409                       |
+| `PATCH /trackers/{id}`                          | `consent:update`                  | incl. `is_active`; `type` immutable; pattern re-validated against its type     |
 
 Roles: CLIENT_ADMIN and PRIVACY_OFFICER (the `consent` module). Consultants and auditors are refused by
 RBAC, a site key or API key is 401, another tenant's objects are 404. Every change is audited

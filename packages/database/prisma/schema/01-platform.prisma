@@ -192,7 +192,11 @@ model AgreementDocument {
   type             AgreementType
   version          String
   title            String
+  /// SHA-256 (hex) of the exact agreement text. When `body` is set, a CHECK constraint enforces it.
   contentHash      String            @map("content_hash")
+  /// The agreement text itself (served by GET /api/v1/terms/{id}). Written once at insert: the
+  /// immutability trigger blocks every UPDATE. Null for versions stored only as an object (objectKey).
+  body             String?
   objectKey        String?           @map("object_key")
   effectiveAt      DateTime          @map("effective_at")
   approvedById     String?           @map("approved_by_id") @db.Uuid

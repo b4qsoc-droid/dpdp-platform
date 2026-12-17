@@ -12,6 +12,7 @@ import {
   createRoutes,
   defineRoute,
   loadAuthEnv,
+  seedDefaultControls,
   type AuthServer,
 } from '@dpdp/auth';
 import { LookupHasher } from '@dpdp/crypto';
@@ -43,9 +44,10 @@ export function createConsentTestServer(verifier: DomainVerifier): AuthServer {
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
   const mailer = new SmtpMailer(env);
   const hasher = LookupHasher.fromEnv({ LOOKUP_HMAC_KEY: env.LOOKUP_HMAC_KEY });
-  const auth = createAuth({ env, mailer, limiter: new RedisRateLimiter(redis), hasher });
+  const limiter = new RedisRateLimiter(redis);
+  const auth = createAuth({ env, mailer, limiter, hasher });
   const routes = [
-    ...createRoutes(auth),
+    ...createRoutes(auth, { env, mailer, hasher, limiter, seedDefaultControls }),
     ...createConsentRoutes({ hasher, verifier, redis }),
     defineRoute({
       method: 'GET',
@@ -66,6 +68,7 @@ export function createConsentTestServer(verifier: DomainVerifier): AuthServer {
   return {
     auth,
     env,
+    routes,
     handle: (request) => router.handle(request),
     async close() {
       await redis.quit();

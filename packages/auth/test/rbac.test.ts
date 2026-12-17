@@ -10,6 +10,7 @@ import type {
   TenantRequestContext,
 } from '../src/context.js';
 import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
+import { testBilling } from './support/billing.js';
 
 const session = {} as SessionInfo;
 
@@ -19,6 +20,7 @@ function tenantCtx(
     mfa?: boolean;
     status?: TenantStatus;
     entitlements?: string[];
+    billing?: TenantRequestContext['billing'];
     scopes?: { type: 'DEPARTMENT' | 'MODULE' | 'AUDIT' | 'ASSESSMENT'; value: string }[];
   } = {},
 ): TenantRequestContext {
@@ -44,7 +46,8 @@ function tenantCtx(
     role,
     scopes: opts.scopes ?? [],
     tenantStatus: opts.status ?? 'ACTIVE',
-    entitlements: new Set(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    billing: opts.billing ?? testBilling(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    support: null,
     mfa: opts.mfa ?? true,
   };
 }
@@ -126,11 +129,12 @@ describe('can(): tenant users', () => {
     expect(can(ctx, 'read', { module: 'tenant_admin' })).toEqual({ allowed: true });
   });
 
-  it('tenant status: closed denies all, suspended allows read/export and essential rights only', () => {
+  it('tenant status: closed denies all, suspended allows read/export (and essential rights) but no writes', () => {
     expect(
       can(tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' }), 'read', { module: 'consent' }),
     ).toEqual({ allowed: false, reason: 'tenant_closed' });
     const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'export', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'create', { module: 'consent' })).toEqual({
       allowed: false,
@@ -318,11 +322,12 @@ describe('can(): site key', () => {
     applicationId: randomUUID(),
     origin: 'https://site.example.test',
     tenantStatus,
+    billing: testBilling(MODULES.map((m) => `module.${m}`)),
   });
 
-  it('may read notices, record consent (create) and withdraw it (update); nothing else', () => {
+  it('may read notices and record consent (create); nothing else (withdrawal is route-local)', () => {
     const ctx = site();
-    const allowed = new Set(['notices:read', 'consent:create', 'consent:update']);
+    const allowed = new Set(['notices:read', 'consent:create']);
     for (const module of MODULES) {
       for (const action of ACTIONS) {
         expect(can(ctx, action, { module }).allowed, `${module}:${action}`).toBe(
@@ -333,11 +338,12 @@ describe('can(): site key', () => {
   });
 
   it('still honours tenant status: closed denies, suspended allows essential rights only', () => {
-    expect(can(site('CLOSED'), 'update', { module: 'consent' }).allowed).toBe(false);
-    expect(can(site('SUSPENDED'), 'update', { module: 'consent' }).allowed).toBe(false);
+    expect(can(site('CLOSED'), 'create', { module: 'consent' }).allowed).toBe(false);
+    expect(can(site('SUSPENDED'), 'create', { module: 'consent' }).allowed).toBe(false);
     expect(
-      can(site('SUSPENDED'), 'update', { module: 'consent', essentialRights: true }).allowed,
+      can(site('SUSPENDED'), 'create', { module: 'consent', essentialRights: true }).allowed,
     ).toBe(true);
+    expect(can(site(), 'update', { module: 'consent', essentialRights: true }).allowed).toBe(false);
   });
 });
 

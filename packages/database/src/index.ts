@@ -31,10 +31,23 @@ export {
   type UserDb,
 } from './scoped.js';
 export {
+  computeBilling,
+  effectiveSubscriptionStatus,
+  enabledKeys,
+  loadTenantBilling,
+  type BillingSubscription,
+  type EntitlementValue,
+  type RawBilling,
+  type TenantBilling,
+} from './billing.js';
+export {
   AuditMetadataError,
   assertSafeAuditMetadata,
+  verifyPlatformAuditChain,
   writeAuditEvent,
+  writePlatformAuditForTenantDecision,
   writePlatformAuditEvent,
+  writeTenantAuditAsPlatform,
   type AuditEventInput,
   type AuditMetadata,
   type AuditMetadataValue,

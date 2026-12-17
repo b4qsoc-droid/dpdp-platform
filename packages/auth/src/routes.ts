@@ -3,17 +3,69 @@
  * typed against the generated contract (@dpdp/shared-types) and a contract test checks the
  * route table against the spec.
  */
-import { isUuid, withPlatform, withTenant, withUser, writeAuditEvent } from '@dpdp/database';
+import type { LookupHasher } from '@dpdp/crypto';
+import { isUuid, withTenant, withUser, writeAuditEvent } from '@dpdp/database';
 import { loadActiveMembership, mintTenantContext, mintUserContext } from '@dpdp/database/internal';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import type { Auth } from './auth.js';
+import type { SeedDefaultControls } from './default-controls.js';
+import type { AuthEnv } from './env.js';
 import { HttpError, forbidden, notFound } from './errors.js';
+import {
+  getPlatformTenant,
+  listPlatformTenants,
+  reactivateTenant,
+  removeEntitlementOverride,
+  removeOverrideBody,
+  setEntitlementOverride,
+  setOverrideBody,
+  setSubscriptionBody,
+  setTenantSubscription,
+  suspendTenant,
+  suspendTenantBody,
+  tenantStatusFilter,
+  verifyPlatformLedger,
+} from './platform-admin.js';
 import { defineRoute, parsePage, toPage, type RouteDefinition } from './http.js';
+import {
+  acceptInvitation,
+  acceptInvitationBody,
+  inviteUser,
+  inviteUserBody,
+  listInvitations,
+  revokeInvitation,
+} from './invitations.js';
+import type { Mailer } from './mailer.js';
+import { createTenantBody, provisionTenant } from './onboarding.js';
+import { requestHashes } from './resolve.js';
+import { getTenantSubscription } from './subscription.js';
+import {
+  approveSupportAccess,
+  approveSupportAccessBody,
+  denySupportAccess,
+  enterSupportTenant,
+  listSupportAccess,
+  requestSupportAccess,
+  requestSupportAccessBody,
+  revokeSupportAccess,
+} from './support-access.js';
+import type { RedisRateLimiter } from './rate-limit.js';
+import { acceptTerms, getAgreementDocument, getCurrentTerms } from './terms.js';
 
 const iso = (d: Date) => d.toISOString();
 
-export function createRoutes(auth: Auth): RouteDefinition[] {
+/** Server-side collaborators the routes need beyond the auth instance. */
+export interface RouteDeps {
+  env: Pick<AuthEnv, 'APP_BASE_URL'>;
+  mailer: Mailer;
+  hasher: LookupHasher;
+  limiter: Pick<RedisRateLimiter, 'consume'>;
+  /** Runs inside the workspace-provisioning transaction (see default-controls.ts). */
+  seedDefaultControls: SeedDefaultControls;
+}
+
+export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
   const me = defineRoute({
     method: 'GET',
     path: '/api/v1/me',
@@ -66,10 +118,23 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
     path: '/api/v1/session/tenant',
     auth: 'session',
     body: z.object({ tenant_id: z.uuid() }).strict(),
-    handler: async ({ ctx, body }) => {
+    handler: async ({ ctx, body, request }) => {
       const membership = await loadActiveMembership(ctx.session.userId, body.tenant_id);
       if (!membership) {
-        throw forbidden('no_active_membership', 'You are not an active member of that workspace');
+        // No membership: only platform staff with an approved, live support grant may continue
+        // (403 for anyone else, 404 for staff without a grant). Audited in both ledgers first.
+        const response = await enterSupportTenant(
+          deps,
+          ctx.session,
+          body.tenant_id,
+          request,
+          ctx.requestId,
+        );
+        const authCtx = await auth.$context;
+        await authCtx.internalAdapter.updateSession(ctx.session.sessionToken, {
+          activeTenantId: body.tenant_id,
+        });
+        return { body: response };
       }
       if (membership.tenantStatus === 'CLOSED')
         throw forbidden('tenant_closed', 'This workspace is closed');
@@ -195,43 +260,278 @@ export function createRoutes(auth: Auth): RouteDefinition[] {
     },
   });
 
+  // ---- M01 Super Admin (platform console). Every route writes a PlatformAuditEvent. ----------
+
   const adminTenants = defineRoute({
     method: 'GET',
     path: '/api/v1/admin/tenants',
     auth: 'platform',
     platformPermission: 'tenants.read',
     handler: async ({ ctx, query }) => {
-      const page = parsePage(query);
-      const { rows, stats } = await withPlatform(ctx.platform, async (db) => {
-        const rows = await db.tenant.findMany({
-          where: page.cursor ? { id: { gt: page.cursor } } : {},
-          select: { id: true, slug: true, name: true, status: true, createdAt: true },
-          orderBy: { id: 'asc' },
-          take: page.limit + 1,
-        });
-        // Counts only, via SECURITY DEFINER: the operator never reads tenant business rows.
-        const stats = await db.$queryRaw<
-          { tenant_id: string; active_members: bigint; applications: bigint }[]
-        >`SELECT tenant_id, active_members, applications FROM app_platform_tenant_stats()`;
-        return { rows, stats };
-      });
-      const byId = new Map(stats.map((s) => [s.tenant_id, s]));
-      const { data, next_cursor } = toPage(rows, page.limit, (r) => r.id);
-      const body: Schemas['PlatformTenantPage'] = {
-        data: data.map((t) => ({
-          id: t.id,
-          slug: t.slug,
-          name: t.name,
-          status: t.status,
-          created_at: iso(t.createdAt),
-          active_members: Number(byId.get(t.id)?.active_members ?? 0),
-          applications: Number(byId.get(t.id)?.applications ?? 0),
-        })),
-        next_cursor,
+      const rawStatus = query.get('status');
+      const status = rawStatus === null ? null : tenantStatusFilter.safeParse(rawStatus);
+      if (status && !status.success) {
+        throw new HttpError(400, 'invalid_query', 'status is not a tenant status');
+      }
+      return {
+        body: await listPlatformTenants(ctx, parsePage(query), status ? status.data : null),
       };
-      return { body };
     },
   });
 
-  return [me, selectTenant, listMembers, revokeMember, adminTenants];
+  const adminTenant = defineRoute({
+    method: 'GET',
+    path: '/api/v1/admin/tenants/:id',
+    auth: 'platform',
+    platformPermission: 'tenants.read',
+    handler: async ({ ctx, params }) => ({ body: await getPlatformTenant(ctx, params.id) }),
+  });
+
+  const adminSuspend = defineRoute({
+    method: 'POST',
+    path: '/api/v1/admin/tenants/:id/suspend',
+    auth: 'platform',
+    platformPermission: 'tenants.manage',
+    body: suspendTenantBody,
+    handler: async ({ ctx, params, body }) => ({
+      body: await suspendTenant(ctx, params.id, body),
+    }),
+  });
+
+  const adminReactivate = defineRoute({
+    method: 'POST',
+    path: '/api/v1/admin/tenants/:id/reactivate',
+    auth: 'platform',
+    platformPermission: 'tenants.manage',
+    handler: async ({ ctx, params }) => ({ body: await reactivateTenant(ctx, params.id) }),
+  });
+
+  const adminSubscription = defineRoute({
+    method: 'PUT',
+    path: '/api/v1/admin/tenants/:id/subscription',
+    auth: 'platform',
+    platformPermission: 'plans.manage',
+    body: setSubscriptionBody,
+    handler: async ({ ctx, params, body }) => ({
+      body: await setTenantSubscription(ctx, params.id, body),
+    }),
+  });
+
+  const adminSetOverride = defineRoute({
+    method: 'POST',
+    path: '/api/v1/admin/tenants/:id/entitlement-overrides',
+    auth: 'platform',
+    platformPermission: 'plans.manage',
+    body: setOverrideBody,
+    handler: async ({ ctx, params, body }) => {
+      const { created, override } = await setEntitlementOverride(ctx, params.id, body);
+      return { status: created ? 201 : 200, body: override };
+    },
+  });
+
+  const adminRemoveOverride = defineRoute({
+    method: 'DELETE',
+    path: '/api/v1/admin/tenants/:id/entitlement-overrides/:featureKey',
+    auth: 'platform',
+    platformPermission: 'plans.manage',
+    body: removeOverrideBody,
+    handler: async ({ ctx, params, body }) => ({
+      body: await removeEntitlementOverride(ctx, params.id, params.featureKey, body),
+    }),
+  });
+
+  const adminRequestSupport = defineRoute({
+    method: 'POST',
+    path: '/api/v1/admin/tenants/:id/support-access',
+    auth: 'platform',
+    platformPermission: 'support.request',
+    body: requestSupportAccessBody,
+    handler: async ({ ctx, params, body }) => ({
+      status: 201,
+      body: await requestSupportAccess(ctx, params.id, body),
+    }),
+  });
+
+  const adminVerifyAudit = defineRoute({
+    method: 'GET',
+    path: '/api/v1/admin/audit/verify',
+    auth: 'platform',
+    platformPermission: 'audit.verify',
+    handler: async ({ ctx }) => ({ body: await verifyPlatformLedger(ctx) }),
+  });
+
+  // ---- M03 subscription view and M01 support access (tenant side) -------------------------
+
+  const tenantSubscription = defineRoute({
+    method: 'GET',
+    path: '/api/v1/tenant/subscription',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'tenant_admin' },
+    handler: async ({ ctx }) => ({ body: await getTenantSubscription(ctx) }),
+  });
+
+  const supportAccessList = defineRoute({
+    method: 'GET',
+    path: '/api/v1/tenant/support-access',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'tenant_admin' },
+    handler: async ({ ctx, query }) => ({
+      body: await listSupportAccess(ctx, parsePage(query)),
+    }),
+  });
+
+  // 'manage' on tenant_admin belongs to CLIENT_ADMIN alone, and never to staff under a grant.
+  const supportAccessApprove = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/support-access/:grantId/approve',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    body: approveSupportAccessBody,
+    handler: async ({ ctx, params, body }) => ({
+      body: await approveSupportAccess(ctx, params.grantId, body),
+    }),
+  });
+
+  const supportAccessDeny = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/support-access/:grantId/deny',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    handler: async ({ ctx, params }) => ({ body: await denySupportAccess(ctx, params.grantId) }),
+  });
+
+  const supportAccessRevoke = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/support-access/:grantId/revoke',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    handler: async ({ ctx, params }) => ({ body: await revokeSupportAccess(ctx, params.grantId) }),
+  });
+
+  // ---- M02 client onboarding ------------------------------------------------------------
+
+  const currentTerms = defineRoute({
+    method: 'GET',
+    path: '/api/v1/terms/current',
+    auth: 'session',
+    handler: async ({ ctx }) => ({ body: await getCurrentTerms(ctx.session.userId) }),
+  });
+
+  // Registered after /terms/current: the router takes the first route that matches.
+  const agreementDocument = defineRoute({
+    method: 'GET',
+    path: '/api/v1/terms/:id',
+    auth: 'session',
+    handler: async ({ ctx, params }) => ({
+      body: await getAgreementDocument(ctx.session.userId, params.id ?? ''),
+    }),
+  });
+
+  const acceptTermsRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/terms/accept',
+    auth: 'session',
+    body: z.object({ agreement_document_ids: z.array(z.uuid()).min(1).max(4) }).strict(),
+    handler: async ({ ctx, body, request }) => {
+      const hashes = requestHashes(request, deps.hasher);
+      const result = await acceptTerms({
+        userId: ctx.session.userId,
+        agreementDocumentIds: body.agreement_document_ids,
+        ...hashes,
+      });
+      return { body: result };
+    },
+  });
+
+  const createTenant = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenants',
+    auth: 'session',
+    body: createTenantBody,
+    handler: async ({ ctx, body, request }) => {
+      const { created, response } = await provisionTenant(deps, {
+        userId: ctx.session.userId,
+        emailVerified: ctx.session.emailVerified,
+        requestId: ctx.requestId,
+        body,
+        ...requestHashes(request, deps.hasher),
+      });
+      return { status: created ? 201 : 200, body: response };
+    },
+  });
+
+  // CLIENT_ADMIN only: ROLE_GRANTS gives 'manage' on tenant_admin to no other role.
+  const inviteUserRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/users/invite',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    body: inviteUserBody,
+    handler: async ({ ctx, body }) => ({
+      status: 201,
+      body: await inviteUser(deps, ctx.db, ctx.requestId, body),
+    }),
+  });
+
+  const acceptInvitationRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/invitations/accept',
+    auth: 'session',
+    body: acceptInvitationBody,
+    handler: async ({ ctx, body, request }) => {
+      const { ipHash, userAgentHash } = requestHashes(request, deps.hasher);
+      return {
+        body: await acceptInvitation(ctx.session, ctx.requestId, ipHash, userAgentHash, body.token),
+      };
+    },
+  });
+
+  const listInvitationsRoute = defineRoute({
+    method: 'GET',
+    path: '/api/v1/tenant/invitations',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'tenant_admin' },
+    handler: async ({ ctx, query }) => ({
+      body: await listInvitations(ctx.db, parsePage(query)),
+    }),
+  });
+
+  const revokeInvitationRoute = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/invitations/:invitationId/revoke',
+    auth: 'tenant',
+    permission: { action: 'manage', module: 'tenant_admin' },
+    handler: async ({ ctx, params }) => ({
+      body: await revokeInvitation(ctx.db, params.invitationId ?? ''),
+    }),
+  });
+
+  return [
+    me,
+    selectTenant,
+    listMembers,
+    revokeMember,
+    adminTenants,
+    adminTenant,
+    adminSuspend,
+    adminReactivate,
+    adminSubscription,
+    adminSetOverride,
+    adminRemoveOverride,
+    adminRequestSupport,
+    adminVerifyAudit,
+    tenantSubscription,
+    supportAccessList,
+    supportAccessApprove,
+    supportAccessDeny,
+    supportAccessRevoke,
+    currentTerms,
+    agreementDocument,
+    acceptTermsRoute,
+    createTenant,
+    inviteUserRoute,
+    acceptInvitationRoute,
+    listInvitationsRoute,
+    revokeInvitationRoute,
+  ];
 }

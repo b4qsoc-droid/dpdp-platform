@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { createRoutes } from '../src/routes.js';
 import type { AuthServer } from '../src/server.js';
 import { createTestServer } from './support/helpers.js';
 
@@ -40,7 +39,8 @@ function implementedOperations() {
     for (const method of METHODS) {
       const op = item[method];
       // Routes owned by D2 are served by @dpdp/consent and checked by its own contract test.
-      if (op?.['x-status'] === 'implemented' && op['x-owner'] !== 'D2') out.set(`${method.toUpperCase()} ${path}`, op);
+      if (op?.['x-status'] === 'implemented' && op['x-owner'] !== 'D2')
+        out.set(`${method.toUpperCase()} ${path}`, op);
     }
   }
   return out;
@@ -59,7 +59,7 @@ afterAll(async () => {
 describe('OpenAPI contract', () => {
   it('lists exactly the routes the router serves, with matching auth and permissions', () => {
     const documented = implementedOperations();
-    const served = createRoutes(server.auth);
+    const served = server.routes;
     const servedKeys = served.map(
       (r) => `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z]+)/g, '{$1}')}`,
     );

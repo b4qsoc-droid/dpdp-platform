@@ -5,14 +5,14 @@ Branch `feature/consent-sdk` -> `develop`. Three commits: the rbac change, the h
 
 ## Routes (all in `@dpdp/consent`, contract-tested against `docs/openapi.yaml`)
 
-| Route | Auth / permission | Notes |
-| --- | --- | --- |
-| `GET /sdk/config` | site key + verified Origin, `notices:read` | Published WEB notice (locale or earliest published), APPROVED purposes, `sdk_token` (15 min, HMAC), `Cache-Control: private, max-age=60`, `Vary` |
-| `POST /consent/events` | site key + `sdk_token`, or API key `consent:write` | One receipt, one event + outbox row per decision, hashed idempotency, Redis nonce, rate limit |
-| `POST /consent/withdraw` | site key + subject-bound `sdk_token`, or API key + `subject_ref` | WITHDRAWN event + receipt + `consent.withdrawn`; 409 without a GRANTED state |
-| `POST /processing/validate` | API key `consent:read` | ALLOW / DENY / REVIEW, always writes `processing_decisions`, returns `decision_id` |
-| `POST /consent/imports`, `POST .../{id}/validate`, `POST .../{id}/approve`, `GET .../{id}` | session; officer uploads, a different CLIENT_ADMIN approves | CSV, max 10,000 rows, report = row numbers + codes only |
-| `GET /consent/subjects/{subject_id}/events`, `GET /consent/receipts/{id}`, `GET /consent/states` | session, `consent:read` | cursor lists for the ledger UI |
+| Route                                                                                            | Auth / permission                                                | Notes                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /sdk/config`                                                                                | site key + verified Origin, `notices:read`                       | Published WEB notice (locale or earliest published), APPROVED purposes, `sdk_token` (15 min, HMAC), `Cache-Control: private, max-age=60`, `Vary` |
+| `POST /consent/events`                                                                           | site key + `sdk_token`, or API key `consent:write`               | One receipt, one event + outbox row per decision, hashed idempotency, Redis nonce, rate limit                                                    |
+| `POST /consent/withdraw`                                                                         | site key + subject-bound `sdk_token`, or API key + `subject_ref` | WITHDRAWN event + receipt + `consent.withdrawn`; 409 without a GRANTED state                                                                     |
+| `POST /processing/validate`                                                                      | API key `consent:read`                                           | ALLOW / DENY / REVIEW, always writes `processing_decisions`, returns `decision_id`                                                               |
+| `POST /consent/imports`, `POST .../{id}/validate`, `POST .../{id}/approve`, `GET .../{id}`       | session; officer uploads, a different CLIENT_ADMIN approves      | CSV, max 10,000 rows, report = row numbers + codes only                                                                                          |
+| `GET /consent/subjects/{subject_id}/events`, `GET /consent/receipts/{id}`, `GET /consent/states` | session, `consent:read`                                          | cursor lists for the ledger UI                                                                                                                   |
 
 ## Verification (all run on this branch)
 

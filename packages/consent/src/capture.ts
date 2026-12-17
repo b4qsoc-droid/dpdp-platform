@@ -10,6 +10,7 @@ import { withTenant, type TenantDb } from '@dpdp/database';
 import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import { consentIdempotencyHash } from './idempotency.js';
+import { canWithdrawConsent } from './withdraw-auth.js';
 import {
   applicationOf,
   claimNonce,
@@ -529,30 +530,20 @@ export function captureRoutes(rt: ConsentRuntime) {
     path: '/api/v1/consent/withdraw',
     permission: { action: 'update', module: 'consent' },
     essentialRights: true,
+    authorizeInHandler: true,
     body: withdrawBody,
     hasher,
     handler: async ({ ctx, body, request }) => {
       const idemKey = requireIdempotencyKey(request);
       const applicationId = applicationOf(ctx);
-      let refHash: string;
-      let token: SdkTokenClaims | null = null;
-      if (ctx.kind === 'site_key') {
-        token = checkSiteToken(hasher, ctx, body.sdk_token);
-        // The token is the proof of who is withdrawing; a body naming anyone else is refused.
-        if (!token.sub) {
-          throw forbidden(
-            'subject_not_bound',
-            'Request the sdk config with X-Subject-Ref to withdraw',
-          );
-        }
-        if (
-          body.subject_ref !== undefined &&
-          subjectRefHash(hasher, body.subject_ref) !== token.sub
-        ) {
-          throw forbidden('subject_mismatch', 'subject_ref does not match the sdk_token');
-        }
-        refHash = token.sub;
-      } else {
+      const auth = canWithdrawConsent(hasher, ctx, {
+        sdkToken: body.sdk_token,
+        subjectRef: body.subject_ref,
+      });
+      if (!auth.ok) throw auth.error;
+      const token = auth.token;
+      let refHash = auth.refHash;
+      if (refHash === null) {
         if (body.subject_ref === undefined) {
           throw new HttpError(
             400,

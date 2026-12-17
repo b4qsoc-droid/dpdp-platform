@@ -133,6 +133,8 @@ interface KeyRouteInput<S extends z.ZodType> {
   permission: Permission;
   /** Consent withdrawal stays available while a tenant is suspended or offboarding. */
   essentialRights?: boolean;
+  /** The handler authorises itself (withdraw: canWithdrawConsent); the router-level can() is skipped. */
+  authorizeInHandler?: boolean;
   body: S;
   hasher: LookupHasher;
   handler: (args: {
@@ -165,11 +167,13 @@ export function defineKeyRoute<S extends z.ZodType>(input: KeyRouteInput<S>): Ro
       const ctx: KeyContext = hasSite
         ? await resolveSiteKeyContext(deps, request, base.requestId)
         : await resolveApiKeyContext(deps, request, base.requestId);
-      const decision = can(ctx, input.permission.action, {
-        module: input.permission.module,
-        ...(input.essentialRights ? { essentialRights: true } : {}),
-      });
-      if (!decision.allowed) throw forbidden(decision.reason);
+      if (!input.authorizeInHandler) {
+        const decision = can(ctx, input.permission.action, {
+          module: input.permission.module,
+          ...(input.essentialRights ? { essentialRights: true } : {}),
+        });
+        if (!decision.allowed) throw forbidden(decision.reason);
+      }
       return input.handler({ ctx, body: body as z.infer<S>, request });
     },
   });
