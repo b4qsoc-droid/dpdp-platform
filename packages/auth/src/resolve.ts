@@ -6,10 +6,13 @@
  * Never from the request body, path or query.
  */
 import { parseApiKey, verifyApiKeySecret, type LookupHasher } from '@dpdp/crypto';
+import { withPlatform, withTenant, writeAuditEvent, writePlatformAuditEvent } from '@dpdp/database';
 import {
   findActivePlatformStaff,
   isVerifiedApplicationDomain,
   loadActiveMembership,
+  loadBillingForTenant,
+  loadSupportAccess,
   mintPlatformContext,
   mintTenantContext,
   resolveApiKeyPrefix,
@@ -24,7 +27,7 @@ import type {
   TenantRequestContext,
 } from './context.js';
 import type { AuthEnv } from './env.js';
-import { HttpError, forbidden, unauthenticated } from './errors.js';
+import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 import { sessionActivity } from './session-policy.js';
 
 export interface ResolverDeps {
@@ -115,11 +118,9 @@ export async function resolveTenantContext(
     );
   }
   const membership = await loadActiveMembership(session.userId, session.activeTenantId);
-  if (!membership)
-    throw forbidden(
-      'no_active_membership',
-      'You are not an active member of the selected workspace',
-    );
+  if (!membership) {
+    return buildSupportContext({ hasher }, session, session.activeTenantId, request, requestId);
+  }
   const db = mintTenantContext({
     tenantId: membership.tenantId,
     userId: session.userId,
@@ -140,9 +141,97 @@ export async function resolveTenantContext(
     role: membership.role,
     scopes: Object.freeze(membership.scopes),
     tenantStatus: membership.tenantStatus,
-    entitlements: new Set(membership.entitlements),
+    billing: membership.billing,
+    support: null,
     mfa: session.mfa,
   });
+}
+
+/**
+ * No membership in the selected workspace. Only active platform staff with an APPROVED, unexpired,
+ * unrevoked support grant for exactly that workspace get a context (read-only unless the tenant's
+ * admin allowed writes). Everyone else is refused, and staff without a grant get a plain 404: the
+ * workspace is not theirs to see.
+ */
+export async function buildSupportContext(
+  { hasher }: Pick<ResolverDeps, 'hasher'>,
+  session: SessionInfo,
+  tenantId: string,
+  request: Request,
+  requestId: string,
+): Promise<TenantRequestContext> {
+  const staff = await findActivePlatformStaff(session.userId);
+  if (!staff) {
+    throw forbidden(
+      'no_active_membership',
+      'You are not an active member of the selected workspace',
+    );
+  }
+  const access = await loadSupportAccess(session.userId, tenantId);
+  if (!access) throw notFound();
+  const hashes = requestHashes(request, hasher);
+  const db = mintTenantContext({
+    tenantId: access.tenantId,
+    userId: session.userId,
+    actorType: 'PLATFORM_STAFF',
+    actorId: session.userId,
+    source: 'session',
+    requestId,
+    ...hashes,
+  });
+  const platform = mintPlatformContext({
+    userId: session.userId,
+    staffId: staff.staffId,
+    role: staff.role,
+    requestId,
+    ipHash: hashes.ipHash,
+  });
+  return Object.freeze({
+    kind: 'tenant',
+    requestId,
+    session,
+    db,
+    tenantId: access.tenantId,
+    userId: session.userId,
+    membershipId: null,
+    role: null,
+    scopes: Object.freeze([]),
+    tenantStatus: access.tenantStatus,
+    billing: access.billing,
+    support: Object.freeze({ grantId: access.grantId, allowWrite: access.allowWrite, platform }),
+    mfa: session.mfa,
+  });
+}
+
+/**
+ * Every request staff make inside a tenant is written to the platform ledger BEFORE the handler
+ * runs, so access without an audit row cannot happen (a failed write fails the request).
+ */
+export async function recordSupportUse(
+  ctx: TenantRequestContext,
+  method: string,
+  routePattern: string,
+): Promise<void> {
+  if (!ctx.support) return;
+  const support = ctx.support;
+  const metadata = { method, route: routePattern, allowWrite: support.allowWrite };
+  await withPlatform(support.platform, (db) =>
+    writePlatformAuditEvent(db, support.platform, {
+      action: 'support_access.used',
+      targetType: 'support_access_grant',
+      targetId: support.grantId,
+      tenantRef: ctx.tenantId,
+      metadata,
+    }),
+  );
+  await withTenant(ctx.db, (db) =>
+    writeAuditEvent(db, ctx.db, {
+      action: 'support_access.used',
+      targetType: 'support_access_grant',
+      targetId: support.grantId,
+      metadata,
+    }),
+  );
 }
 
 export async function resolvePlatformContext(
@@ -207,6 +296,7 @@ export async function resolveApiKeyContext(
     applicationId: key.applicationId,
     scopes: new Set(key.scopes),
     tenantStatus: key.tenantStatus,
+    billing: await loadBillingForTenant(key.tenantId),
   });
 }
 
@@ -247,5 +337,6 @@ export async function resolveSiteKeyContext(
     applicationId: app.applicationId,
     origin: origin!,
     tenantStatus: app.tenantStatus,
+    billing: await loadBillingForTenant(app.tenantId),
   });
 }

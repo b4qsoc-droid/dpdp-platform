@@ -241,11 +241,51 @@ behind entitlements `integration.<provider>` and use least-privilege scopes, col
 
 ### 5.8 Subscriptions and entitlements
 
-`plans` + `plan_entitlements` (feature keys such as `module.consent`, limits such as
-`limit.applications`) + per-tenant `entitlement_overrides` + `usage_counters`. Entitlements are
-checked server-side in the service layer. Phase 1 uses manual trial/plan activation by the Super
-Admin. Payments are P2. A suspended tenant keeps Data Principal withdrawal and rights access but
-cannot start new paid operations.
+`plans` + `plan_entitlements` + per-tenant `entitlement_overrides` + `usage_counters`. Feature keys are
+`module.<ModuleKey>` for every module in `packages/auth/src/modules.ts`, plus `limit.users` and
+`limit.applications`. Entitlements are checked server-side, in `can()` (so `defineRoute` enforces it
+for every tenant route) and by `requireEntitlement(ctx, key)` for service code.
+
+- **Effective value:** an active, non-expired override, else the current subscription's plan
+  entitlement, else denied. A missing or null `limit.*` counts as 0, never as unlimited.
+  `module.tenant_admin` is always granted. Denied: 403 `entitlement_required`.
+- **Status is computed when read** (`computeBilling`): TRIALING past `trial_ends_at` and
+  ACTIVE past `current_period_end` count as EXPIRED. Nothing flips a stored row.
+- **Expired tenants** keep read access and tenant admin. Every create, update, delete and approve is
+  refused with 402 `subscription_expired`. Data Principal routes (site keys, privacy centre,
+  withdrawal) are never blocked by it.
+- **`limit.users`** is enforced on invite and accept (ACTIVE memberships plus unexpired PENDING
+  invitations), serialised by an advisory lock so parallel requests cannot overshoot.
+- **`GET /api/v1/tenant/subscription`** returns plan, status, trial end, effective entitlements and usage.
+- **Phase 1 has no payments.** Super Admin activates a plan or extends a trial by hand
+  (`PUT /admin/tenants/{id}/subscription`) and may set per-tenant overrides with a reason and optional expiry.
+- **PLACEHOLDER - pending product owner:** the seeded plans (TRIAL, STARTER, PROFESSIONAL) grant every
+  `module.*` key with `limit.users` 5/10/50 and `limit.applications` 1/3/10. These numbers and the
+  all-modules-everywhere rule are placeholders until the product owner decides the packaging. The seed
+  only inserts missing rows, so changing them later never overwrites a plan someone has edited.
+  `usage_counters` is not written yet: usage is counted live.
+
+### 5.9 Super Admin and support access
+
+Platform routes use `auth: 'platform'`, require MFA and write a `platform_audit_events` row for every
+action (ids, enums and counts only; reasons and notes stay on their own rows, the audit holds lengths).
+`SUPER_ADMIN` has every platform action; `OPERATOR` has `tenants.manage` (suspend, reactivate) but not
+`plans.manage`; `SUPPORT` can read tenants and request support access.
+
+- **Suspend** (reason required) stores the previous status; **reactivate** restores it (CONFIGURING if none
+  was recorded, never ACTIVE by guess). A SUSPENDED tenant's members keep **read** (GET) access on every route their role
+  permits, plus `export` and the essential-rights routes (privacy centre, withdrawal, marked
+  `essentialRights` on the route permission; those routes arrive with the privacy module). Every write
+  (create, update, delete, approve, manage, including tenant administration) returns 403 `tenant_suspended`.
+  OFFBOARDING behaves the same way.
+- **Support access:** staff request (reason, 1–480 minutes; a request nobody decides within 24 h lapses,
+  reported EXPIRED at read time, and approving it is 409 `request_lapsed`) → a tenant CLIENT_ADMIN approves (optionally
+  `allow_write`), denies, or later revokes → staff enter with `PUT /session/tenant`. Without an APPROVED,
+  unexpired grant staff get 404 on tenant routes. The grant is re-checked on every request. Access is
+  read-only (plus create/update if `allow_write`); never delete, approve, export or manage. Each step is
+  written to both the platform ledger and the tenant ledger, and every request made under a grant writes
+  `support_access.used` to both.
+- **Platform ledger** can be verified end to end with `GET /api/v1/admin/audit/verify`.
 
 ---
 
@@ -320,23 +360,23 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 ## 8. Security architecture (blueprint §16 gates)
 
-| Gate                                              | Implementation                                                                                        | Status                                        |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                      | Done for Step 6 routes and job helper (tests) |
-| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.          | DB + Step 6 routes done                       |
-| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants`                                             | DB layer done                                 |
-| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                            | Not started (evidence/file step)              |
-| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production. | Helpers + tests done. KMS adapter pending.    |
-| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff | Done (T03 Vitest)                             |
-| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)            | Auth limits + origin check done. CSP Step 7.  |
-| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                      | Step 8 (D2)                                   |
-| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                       | Not started (evidence/file step)              |
-| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                | Done and verified (B8–B12, B17)               |
-| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                | Done and verified                             |
-| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                              | Hashes + audit guard done. pino in Step 7.    |
-| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI. | CI workflow with gitleaks added.              |
-| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                    | Runbook in Step 12                            |
-| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                          | P2                                            |
+| Gate                                              | Implementation                                                                                              | Status                                        |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                            | Done for Step 6 routes and job helper (tests) |
+| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.                | DB + Step 6 routes done                       |
+| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants` (request/approve/revoke, audited in both ledgers) | Done (M01)                                    |
+| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                                  | Not started (evidence/file step)              |
+| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production.       | Helpers + tests done. KMS adapter pending.    |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff       | Done (T03 Vitest)                             |
+| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)                  | Auth limits + origin check done. CSP Step 7.  |
+| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                            | Step 8 (D2)                                   |
+| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                             | Not started (evidence/file step)              |
+| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                      | Done and verified (B8–B12, B17)               |
+| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                      | Done and verified                             |
+| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                                    | Hashes + audit guard done. pino in Step 7.    |
+| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI.       | CI workflow with gitleaks added.              |
+| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                          | Runbook in Step 12                            |
+| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                                | P2                                            |
 
 ---
 

@@ -1,13 +1,13 @@
 # Database schema: shared design for all modules
 
-| Field      | Value                                                                                                                                                                             |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                 |
-| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                            |
-| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` |
-| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                         |
-| Verified   | `pnpm db:verify-security` → 28/28 checks pass (17 Dec 2026, local Docker)                                                                                                         |
-| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                    |
+| Field      | Value                                                                                                                                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                            |
+| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                       |
+| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` |
+| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                    |
+| Verified   | `pnpm db:verify-security` → 34/34 checks pass (17 Dec 2026, local Docker)                                                                                                                                                                                    |
+| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                               |
 
 The ER diagram is in `docs/ER_DIAGRAM.md` (Step 9).
 
@@ -110,12 +110,35 @@ Additional policies:
 
 ## 4. Roles and privileges
 
-| Role            | Login (local)            | Privileges                                                                                               |
-| --------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `dpdp_owner`    | `DATABASE_MIGRATION_URL` | Owns schema. Migrations only. Superuser in local Docker only. In production it is a non-superuser owner. |
-| `dpdp_app`      | `DATABASE_URL`           | Tenant tables via RLS. Append-only ledgers: SELECT, INSERT. Reference data: SELECT. Resolvers: EXECUTE.  |
-| `dpdp_auth`     | `DATABASE_AUTH_URL`      | `users`, `sessions`, `accounts`, `verifications`, `two_factors` only                                     |
-| `dpdp_platform` | `DATABASE_PLATFORM_URL`  | Tenant lifecycle and platform tables. No consent, request, evidence, audit or other business data.       |
+| Role            | Login (local)            | Privileges                                                                                                                                                   |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dpdp_owner`    | `DATABASE_MIGRATION_URL` | Owns schema. Migrations only. Superuser in local Docker only. In production it is a non-superuser owner.                                                     |
+| `dpdp_app`      | `DATABASE_URL`           | Tenant tables via RLS. Append-only ledgers: SELECT, INSERT. Reference data: SELECT. Resolvers: EXECUTE. Billing and support tables are narrowed (see below). |
+| `dpdp_auth`     | `DATABASE_AUTH_URL`      | `users`, `sessions`, `accounts`, `verifications`, `two_factors` only                                                                                         |
+| `dpdp_platform` | `DATABASE_PLATFORM_URL`  | Tenant lifecycle and platform tables. No consent, request, evidence, audit or other business data.                                                           |
+
+Narrowed grants (migration `…_entitlements_super_admin`):
+
+| Table                   | `dpdp_app` (tenant)                                         | `dpdp_platform` (staff)                                                             |
+| ----------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `entitlement_overrides` | SELECT only (a tenant cannot grant itself a feature)        | SELECT, INSERT, UPDATE, DELETE                                                      |
+| `subscriptions`         | SELECT, INSERT (self-serve trial at onboarding), no UPDATE  | full (manual activation, trial extension)                                           |
+| `support_access_grants` | SELECT, UPDATE (approve, deny, revoke). No INSERT or DELETE | SELECT, INSERT of a REQUESTED, read-only grant by active staff. No UPDATE or DELETE |
+
+Policy `platform_request` (INSERT) requires `status = REQUESTED`, `allow_write = false`, no decision,
+window or revoke fields, `staff_user_id = app_current_user()` and `app_is_active_platform_staff()`
+(added by `…_support_request_requires_active_staff`, because the first policy accepted any user id).
+
+Support grants are a one-way state machine, enforced by trigger `trg_support_access_grants_guard`
+for the runtime roles (the owner can still repair data): request fields are immutable;
+REQUESTED → APPROVED or DENIED only; the approved window starts at the decision and may not exceed
+`requested_duration_minutes` (1–480, CHECK `ck_support_grant_duration`); APPROVED → REVOKED or
+EXPIRED only, with window and `allow_write` unchanged and `revoked_at` set; DENIED, REVOKED and
+EXPIRED are frozen. `tenants.suspended_from_status` remembers the status to restore on reactivate.
+
+`app_platform_tenant_audit(...)` (`SECURITY DEFINER`, `EXECUTE` for `dpdp_platform` only) is the one
+way staff write to a tenant ledger: it accepts only `support_access.requested`, requires active
+staff, and checks that the grant belongs to that staff member and tenant.
 
 Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`,
 `processing_decisions`, `privacy_request_events`, `grievance_events`, `control_status_events`,
@@ -125,11 +148,11 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 
 ## 5. Ledgers and tamper evidence
 
-| Ledger                  | Chain scope           | Trigger                                                 | Verifier                                    |
-| ----------------------- | --------------------- | ------------------------------------------------------- | ------------------------------------------- |
-| `audit_events`          | per tenant            | `trg_audit_events_chain` (advisory lock per tenant)     | `app_verify_audit_chain(tenant)`            |
-| `consent_events`        | per (tenant, subject) | `trg_consent_events_chain` + `trg_consent_events_state` | `app_verify_consent_chain(tenant, subject)` |
-| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | not yet (planned with the operator console) |
+| Ledger                  | Chain scope           | Trigger                                                 | Verifier                                                                            |
+| ----------------------- | --------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `audit_events`          | per tenant            | `trg_audit_events_chain` (advisory lock per tenant)     | `app_verify_audit_chain(tenant)`                                                    |
+| `consent_events`        | per (tenant, subject) | `trg_consent_events_chain` + `trg_consent_events_state` | `app_verify_consent_chain(tenant, subject)`                                         |
+| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | `app_verify_platform_audit_chain()` (`GET /api/v1/admin/audit/verify`, SUPER_ADMIN) |
 
 - `hash = SHA-256(prev_hash | seq | canonical fields | timestamps)`. The genesis `prev_hash` is 64
   zeros. The same SQL function computes the hash for the trigger and for the verifier.
@@ -182,7 +205,7 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 Other CHECKs: lower-case hostnames, ≥1 API key scope, cookie category is essential or
 purpose-linked, risk score = likelihood × impact (1–5), evidence link has exactly one target,
 object key prefixed `t/{tenant_id}/`, revoked membership has `revoked_at`, approved support
-grant has a bounded window, webhook has ≥1 event type.
+grant has a bounded window and a duration of 1–480 minutes, webhook has ≥1 event type.
 
 ---
 

@@ -1,10 +1,11 @@
 /**
- * The placeholder seed (plans + draft agreements) is idempotent, writes no entitlements and no
- * legal text, and runs with the dpdp_platform role only.
+ * The placeholder seed (plans + entitlements + draft agreements) is idempotent, never overwrites
+ * what the product owner edited, writes no legal text, and runs with the dpdp_platform role only.
  */
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest';
 import {
+  MODULE_KEYS,
   PLACEHOLDER_AGREEMENTS,
   PLACEHOLDER_NOTICE,
   seedReferenceData,
@@ -25,8 +26,16 @@ afterAll(async () => {
 describe('seedReferenceData', () => {
   it('creates the placeholder plans and agreements, then changes nothing on a re-run', async () => {
     const platform = getClient('platform');
-    expect(await seedReferenceData(platform)).toEqual({ plansCreated: 3, agreementsCreated: 3 });
-    expect(await seedReferenceData(platform)).toEqual({ plansCreated: 0, agreementsCreated: 0 });
+    expect(await seedReferenceData(platform)).toEqual({
+      plansCreated: 3,
+      entitlementsCreated: 3 * (MODULE_KEYS.length + 2),
+      agreementsCreated: 3,
+    });
+    expect(await seedReferenceData(platform)).toEqual({
+      plansCreated: 0,
+      entitlementsCreated: 0,
+      agreementsCreated: 0,
+    });
 
     const plans = await owner.plan.findMany({
       where: { code: { in: ['TRIAL', 'STARTER', 'PROFESSIONAL'] } },
@@ -39,11 +48,56 @@ describe('seedReferenceData', () => {
     for (const p of plans.filter((x) => x.code !== 'TRIAL')) {
       expect(p).toMatchObject({ isTrial: false, trialDays: null });
     }
-    // Entitlements are the product owner's decision: none are invented.
     for (const p of plans) {
-      expect(p.entitlements).toEqual([]);
-      expect(p.description).toContain('PLACEHOLDER');
+      expect(p.description).toBe('PLACEHOLDER - pending product owner');
     }
+  });
+
+  it('grants every module.* key on every plan, and limits 5/10/50 users, 1/3/10 applications', async () => {
+    const plans = await owner.plan.findMany({
+      where: { code: { in: ['TRIAL', 'STARTER', 'PROFESSIONAL'] } },
+      include: { entitlements: true },
+    });
+    const limits: Record<string, [number, number]> = {
+      TRIAL: [5, 1],
+      STARTER: [10, 3],
+      PROFESSIONAL: [50, 10],
+    };
+    for (const p of plans) {
+      const byKey = new Map(p.entitlements.map((e) => [e.featureKey, e]));
+      expect(byKey.size).toBe(MODULE_KEYS.length + 2);
+      for (const key of MODULE_KEYS) {
+        expect(byKey.get(`module.${key}`), p.code + key).toMatchObject({
+          enabled: true,
+          limitValue: null,
+        });
+      }
+      const [users, applications] = limits[p.code]!;
+      expect(byKey.get('limit.users')).toMatchObject({ enabled: true, limitValue: users });
+      expect(byKey.get('limit.applications')).toMatchObject({
+        enabled: true,
+        limitValue: applications,
+      });
+    }
+  });
+
+  it('adds only missing entitlements: an edited limit survives a re-run, a deleted row comes back', async () => {
+    const starter = await owner.plan.findUniqueOrThrow({ where: { code: 'STARTER' } });
+    await owner.planEntitlement.update({
+      where: { planId_featureKey: { planId: starter.id, featureKey: 'limit.users' } },
+      data: { limitValue: 99 },
+    });
+    await owner.planEntitlement.delete({
+      where: { planId_featureKey: { planId: starter.id, featureKey: 'module.risk' } },
+    });
+    const summary = await seedReferenceData(getClient('platform'));
+    expect(summary.entitlementsCreated).toBe(1);
+    const users = await owner.planEntitlement.findUniqueOrThrow({
+      where: { planId_featureKey: { planId: starter.id, featureKey: 'limit.users' } },
+    });
+    expect(users.limitValue).toBe(99);
+    // Restore the placeholder value so later tests see the documented numbers.
+    await owner.planEntitlement.update({ where: { id: users.id }, data: { limitValue: 10 } });
   });
 
   it('does not overwrite a plan the product owner has already edited', async () => {

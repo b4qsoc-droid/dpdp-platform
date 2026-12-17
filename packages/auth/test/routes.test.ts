@@ -252,7 +252,7 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     expect((await revoke(adminA, memberA.membershipId)).body.error?.code).toBe('already_revoked');
   });
 
-  it('suspended tenant: reads still work, changes are refused', async () => {
+  it('suspended tenant: reads still work, every write is refused with tenant_suspended', async () => {
     const extra = await newUser('suspended-target');
     const m = await seedMembership(owner, tenantA, extra.userId, 'AUDITOR');
     await owner.tenant.update({ where: { id: tenantA }, data: { status: 'SUSPENDED' } });
@@ -303,8 +303,9 @@ describe('GET /api/v1/admin/tenants (platform operator)', () => {
     expect(one.body.data).toHaveLength(1);
     expect(one.body.next_cursor).toBe(one.body.data[0]!.id);
 
-    // No membership -> no tenant context -> no tenant data.
-    expect((await selectTenant(staff.browser, tenantA)).status).toBe(403);
+    // No membership and no support grant -> no tenant context -> no tenant data (404, not 403:
+    // the workspace is not theirs to see).
+    expect((await selectTenant(staff.browser, tenantA)).status).toBe(404);
     expect((await staff.browser.json('/api/v1/tenant/members')).status).toBe(409);
   });
 });

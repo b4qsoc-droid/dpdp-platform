@@ -16,19 +16,21 @@ enum TenantStatus {
 /// Root of tenant isolation. "ACTIVE" means configuration is verified. It is
 /// NOT a legal compliance status.
 model Tenant {
-  id              String       @id @default(uuid(7)) @db.Uuid
-  slug            String       @unique
-  name            String
-  status          TenantStatus @default(PENDING_VERIFICATION)
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  slug                String        @unique
+  name                String
+  status              TenantStatus  @default(PENDING_VERIFICATION)
   /// Client-supplied idempotency key for POST /tenants (stops duplicate provisioning, T01).
-  provisioningKey String       @unique @map("provisioning_key")
-  createdById     String       @map("created_by_id") @db.Uuid
-  suspendedAt     DateTime?    @map("suspended_at")
-  suspendedReason String?      @map("suspended_reason")
-  offboardingAt   DateTime?    @map("offboarding_at")
-  closedAt        DateTime?    @map("closed_at")
-  createdAt       DateTime     @default(now()) @map("created_at")
-  updatedAt       DateTime     @updatedAt @map("updated_at")
+  provisioningKey     String        @unique @map("provisioning_key")
+  createdById         String        @map("created_by_id") @db.Uuid
+  suspendedAt         DateTime?     @map("suspended_at")
+  suspendedReason     String?       @map("suspended_reason")
+  /// Status to restore on reactivation (set with the suspension, cleared when reactivated).
+  suspendedFromStatus TenantStatus? @map("suspended_from_status")
+  offboardingAt       DateTime?     @map("offboarding_at")
+  closedAt            DateTime?     @map("closed_at")
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
 
   // --- 02-tenancy (D1)
   profile                      TenantProfile?
@@ -389,20 +391,23 @@ enum SupportAccessStatus {
 /// Time-bound support access to tenant data. A client admin must approve it,
 /// and it is visible to the tenant (M01).
 model SupportAccessGrant {
-  id          String              @id @default(uuid(7)) @db.Uuid
-  tenantId    String              @map("tenant_id") @db.Uuid
-  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  staffUserId String              @map("staff_user_id") @db.Uuid
-  reason      String
+  id                       String              @id @default(uuid(7)) @db.Uuid
+  tenantId                 String              @map("tenant_id") @db.Uuid
+  tenant                   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  staffUserId              String              @map("staff_user_id") @db.Uuid
+  reason                   String
+  /// How long the access should last once approved (1-480 minutes, CHECK in migration 0007).
+  /// The approved window is [decidedAt, decidedAt + this]; a client admin cannot lengthen it.
+  requestedDurationMinutes Int                 @map("requested_duration_minutes")
   /// Read-only unless the client admin explicitly grants write.
-  allowWrite  Boolean             @default(false) @map("allow_write")
-  status      SupportAccessStatus @default(REQUESTED)
-  requestedAt DateTime            @default(now()) @map("requested_at")
-  decidedById String?             @map("decided_by_id") @db.Uuid
-  decidedAt   DateTime?           @map("decided_at")
-  startsAt    DateTime?           @map("starts_at")
-  expiresAt   DateTime?           @map("expires_at")
-  revokedAt   DateTime?           @map("revoked_at")
+  allowWrite               Boolean             @default(false) @map("allow_write")
+  status                   SupportAccessStatus @default(REQUESTED)
+  requestedAt              DateTime            @default(now()) @map("requested_at")
+  decidedById              String?             @map("decided_by_id") @db.Uuid
+  decidedAt                DateTime?           @map("decided_at")
+  startsAt                 DateTime?           @map("starts_at")
+  expiresAt                DateTime?           @map("expires_at")
+  revokedAt                DateTime?           @map("revoked_at")
 
   @@unique([tenantId, id])
   @@index([staffUserId, status])

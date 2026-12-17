@@ -5,6 +5,7 @@ import { mintPlatformContext, mintTenantContext } from '@dpdp/database/internal'
 import { describe, expect, it } from 'vitest';
 import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from '../src/context.js';
 import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
+import { testBilling } from './support/billing.js';
 
 const session = {} as SessionInfo;
 
@@ -14,6 +15,7 @@ function tenantCtx(
     mfa?: boolean;
     status?: TenantStatus;
     entitlements?: string[];
+    billing?: TenantRequestContext['billing'];
     scopes?: { type: 'DEPARTMENT' | 'MODULE' | 'AUDIT' | 'ASSESSMENT'; value: string }[];
   } = {},
 ): TenantRequestContext {
@@ -39,7 +41,8 @@ function tenantCtx(
     role,
     scopes: opts.scopes ?? [],
     tenantStatus: opts.status ?? 'ACTIVE',
-    entitlements: new Set(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    billing: opts.billing ?? testBilling(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    support: null,
     mfa: opts.mfa ?? true,
   };
 }
@@ -121,11 +124,12 @@ describe('can(): tenant users', () => {
     expect(can(ctx, 'read', { module: 'tenant_admin' })).toEqual({ allowed: true });
   });
 
-  it('tenant status: closed denies all, suspended allows read/export and essential rights only', () => {
+  it('tenant status: closed denies all, suspended allows read/export (and essential rights) but no writes', () => {
     expect(
       can(tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' }), 'read', { module: 'consent' }),
     ).toEqual({ allowed: false, reason: 'tenant_closed' });
     const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'export', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'create', { module: 'consent' })).toEqual({
       allowed: false,

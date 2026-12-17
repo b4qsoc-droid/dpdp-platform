@@ -11,6 +11,8 @@ export {
   findActivePlatformStaff,
   isVerifiedApplicationDomain,
   loadActiveMembership,
+  loadBillingForTenant,
+  loadSupportAccess,
   resolveApiKeyPrefix,
   resolveInvitationTokenHash,
   resolveSiteKey,
@@ -20,4 +22,5 @@ export {
   type ResolvedInvitation,
   type ResolvedSiteKey,
   type SessionMembership,
+  type SupportAccess,
 } from './resolvers.js';
