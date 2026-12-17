@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LookupHasher } from '@dpdp/crypto';
+import { Redis } from 'ioredis';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { createConsentRoutes } from '../src/index.js';
@@ -17,6 +18,11 @@ interface Operation {
   security?: Record<string, string[]>[];
 }
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+const AUTH_BY_SCHEME: Record<string, string> = {
+  session: 'tenant',
+  apiKey: 'api_key',
+  siteKey: 'site_key',
+};
 const spec = parse(
   readFileSync(fileURLToPath(new URL('../../../docs/openapi.yaml', import.meta.url)), 'utf8'),
 ) as { paths: Record<string, Partial<Record<(typeof METHODS)[number], Operation>>> };
@@ -32,19 +38,21 @@ describe('OpenAPI contract (D2 routes)', () => {
         }
       }
     }
-    const served = createConsentRoutes({ hasher: new LookupHasher(randomBytes(32)) });
+    const redis = new Redis('redis://127.0.0.1:6379', { lazyConnect: true });
+    const served = createConsentRoutes({ hasher: new LookupHasher(randomBytes(32)), redis });
     const keys = served.map(
-      (r) => `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z]+)/g, '{$1}')}`,
+      (r) => `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z_]+)/g, '{$1}')}`,
     );
     expect([...keys].sort()).toEqual([...documented.keys()].sort());
     for (const [i, route] of served.entries()) {
       const op = documented.get(keys[i]!)!;
-      expect(route.auth, keys[i]).toBe('tenant');
-      expect(
-        op.security?.flatMap((s) => Object.keys(s)),
-        keys[i],
-      ).toEqual(['session']);
+      const schemes = op.security?.flatMap((s) => Object.keys(s)) ?? [];
+      // A route callable with a site key OR a server key is registered as 'public' and authenticates itself.
+      const expectedAuth = schemes.length === 2 ? 'public' : AUTH_BY_SCHEME[schemes[0]!];
+      expect(route.auth, keys[i]).toBe(expectedAuth);
+      if (route.auth === 'public') expect(schemes.sort(), keys[i]).toEqual(['apiKey', 'siteKey']);
       expect(op['x-permission'], keys[i]).toEqual('permission' in route ? route.permission : null);
     }
+    redis.disconnect();
   });
 });

@@ -46,7 +46,7 @@ export function createConsentTestServer(verifier: DomainVerifier): AuthServer {
   const auth = createAuth({ env, mailer, limiter: new RedisRateLimiter(redis), hasher });
   const routes = [
     ...createRoutes(auth),
-    ...createConsentRoutes({ hasher, verifier }),
+    ...createConsentRoutes({ hasher, verifier, redis }),
     defineRoute({
       method: 'GET',
       path: '/api/v1/test/api-key-ping',

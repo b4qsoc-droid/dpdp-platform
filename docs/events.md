@@ -2,7 +2,7 @@
 
 | Field   | Value                                                                                          |
 | ------- | ---------------------------------------------------------------------------------------------- |
-| Status  | v1 contract. Producers are built by the owning module. Emitting today: `notice.published` (D2). |
+| Status  | v1 contract. Producers are built by the owning module. Emitting today: `notice.published`, `consent.granted`, `consent.declined`, `consent.withdrawn` (D2). |
 | Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section         |
 | Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)        |
 | Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync |
@@ -104,6 +104,7 @@ catalogue and travel as `due_at`.
 - `consent.withdrawn` is written in the same transaction as the ledger row. `POST
 /processing/validate` returns `DENY` from that commit onward; processor actions are queued from
   the outbox event.
+- **Emitted** by `POST /consent/events` (one row per decision), `POST /consent/withdraw` and the approved legacy import (one row per imported event, `notice_version_id` null), in the same transaction as the ledger row. `actor` is the credential's: `WEB_SDK` (id = application), `API_KEY` (id = key) or `USER` (the approving admin, for imports). Webhook delivery is not built yet; rows wait in `outbox_events`.
 - Nonces for `POST /consent/events` are single-use, held in Redis with a TTL equal to the SDK token
   lifetime. A reused nonce returns 409.
 

@@ -622,7 +622,10 @@ components:
           description: Signed token bound to the site key, origin and notice version. Expires in minutes. Carry it in POST /consent/events.
         sdk_token_expires_at: { type: string, format: date-time }
         notice_url:
-          { type: string, description: Standalone notice page with withdrawal and rights links. }
+          {
+            type: [string, 'null'],
+            description: Standalone notice page with withdrawal and rights links. Null until the privacy centre (M14) serves one.,
+          }
         cookie_categories:
           type: array
           description: Only explicitly configured categories and trackers. Nothing else is ever blocked.
@@ -732,10 +735,14 @@ components:
         purpose_id: { type: string, format: uuid }
     ProcessingDecision:
       type: object
-      required: [decision, decision_id]
+      required: [decision, decision_id, reason]
       properties:
         decision: { type: string, enum: [ALLOW, DENY, REVIEW] }
         decision_id: { type: string, format: uuid }
+        reason:
+          type: string
+          enum: [CONSENT_GRANTED, CONSENT_WITHDRAWN, CONSENT_DECLINED, NO_CONSENT, PURPOSE_RETIRED, LEGITIMATE_USE_APPROVED, NO_APPROVED_PURPOSE_VERSION]
+          description: Why. Every call is recorded; `decision_id` identifies that record.
     ConsentWithdrawRequest:
       type: object
       additionalProperties: false
@@ -748,6 +755,107 @@ components:
         subject_ref:
           type: string
           description: Required with a server key. With a site key it must be omitted or equal the token's subject, otherwise 403. Hashed before storage.
+    ConsentImportStatus:
+      type: string
+      enum: [UPLOADED, VALIDATING, VALIDATED, APPROVED, IMPORTED, FAILED, REJECTED]
+    ConsentImportCreate:
+      type: object
+      additionalProperties: false
+      required: [provenance, csv]
+      description: |
+        CSV text with the header `subject_ref,ref_type,purpose_key,purpose_version,decision,occurred_at`
+        (decision is GRANTED, DECLINED or WITHDRAWN; at most 10,000 rows). File upload by id is not
+        available yet: there is no file storage service. `ref_type` is `CLIENT_REF` for subjects
+        that are also recorded through the API.
+      properties:
+        application_id: { type: [string, 'null'], format: uuid }
+        provenance: { type: string, minLength: 10, maxLength: 2000, description: How and when the legacy consent was originally collected. }
+        csv: { type: string, maxLength: 2000000 }
+    ConsentImportReport:
+      type: object
+      required: [row_count, error_count, errors]
+      description: Row numbers (1 = first data row) and error codes only. Never subject values.
+      properties:
+        row_count: { type: integer }
+        error_count: { type: integer }
+        errors_truncated: { type: boolean }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row, code]
+            properties:
+              row: { type: integer, minimum: 0, description: '0 = the file or header.' }
+              code:
+                type: string
+                enum: [BAD_HEADER, TOO_MANY_ROWS, BAD_COLUMN_COUNT, BAD_SUBJECT_REF, BAD_REF_TYPE, UNKNOWN_PURPOSE, UNKNOWN_PURPOSE_VERSION, PURPOSE_VERSION_NOT_APPROVED, BAD_DECISION, BAD_OCCURRED_AT, OCCURRED_AT_IN_FUTURE, DUPLICATE_ROW]
+    ConsentImport:
+      type: object
+      required: [id, status, provenance, row_count, accepted_count, rejected_count, uploaded_by_id, approved_by_id, created_at, approved_at, completed_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/ConsentImportStatus' }
+        provenance: { type: string }
+        row_count: { type: integer }
+        accepted_count: { type: integer, description: Events written to the ledger. }
+        rejected_count: { type: integer, description: "Rows with a validation error (batch REJECTED), or rows skipped at import because the subject already has a newer decision for the purpose." }
+        uploaded_by_id: { type: string, format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        approved_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        validation_report: { oneOf: [{ $ref: '#/components/schemas/ConsentImportReport' }, { type: 'null' }] }
+    ConsentLedgerEvent:
+      type: object
+      required: [id, seq, subject_id, purpose_id, purpose_version_id, notice_version_id, application_id, receipt_id, import_batch_id, decision, source, actor_type, occurred_at, recorded_at, hash]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: string, description: Position in the subject's hash chain (decimal string). }
+        subject_id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        purpose_version_id: { type: string, format: uuid }
+        notice_version_id: { type: [string, 'null'], format: uuid }
+        application_id: { type: [string, 'null'], format: uuid }
+        receipt_id: { type: [string, 'null'], format: uuid }
+        import_batch_id: { type: [string, 'null'], format: uuid }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+        source: { type: string, enum: [WEB_SDK, SERVER_API, PRIVACY_CENTRE, ADMIN_ENTRY, LEGACY_IMPORT] }
+        actor_type: { type: string, enum: [USER, PLATFORM_STAFF, API_KEY, WEB_SDK, DATA_PRINCIPAL, SYSTEM] }
+        occurred_at: { type: string, format: date-time }
+        recorded_at: { type: string, format: date-time }
+        hash: { type: string }
+    ConsentLedgerEventPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ConsentLedgerEvent' } }
+        next_cursor: { type: [string, 'null'] }
+    ConsentReceiptDetail:
+      allOf:
+        - $ref: '#/components/schemas/ConsentReceipt'
+        - type: object
+          required: [receipt_number, application_id, source, receipt_hash]
+          properties:
+            receipt_number: { type: string }
+            application_id: { type: [string, 'null'], format: uuid }
+            source: { type: string, enum: [WEB_SDK, SERVER_API, PRIVACY_CENTRE, ADMIN_ENTRY, LEGACY_IMPORT] }
+            receipt_hash: { type: string, description: 'SHA-256 over the canonical receipt payload.' }
+    ConsentStateItem:
+      type: object
+      required: [subject_id, purpose_id, decision, last_event_id, decided_at]
+      properties:
+        subject_id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+        last_event_id: { type: string, format: uuid }
+        decided_at: { type: string, format: date-time }
+    ConsentStatePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ConsentStateItem' } }
+        next_cursor: { type: [string, 'null'] }
     PrivacyRequestCreate:
       type: object
       additionalProperties: false
@@ -1576,14 +1684,31 @@ paths:
     get:
       operationId: getSdkConfig
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: read, module: notices }
       summary: Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application.
+      description: |
+        Returns the most recently published WEB notice of the application (not a legacy notice),
+        in `locale` if one is published in that locale, otherwise in the notice's earliest published
+        locale. Only APPROVED purpose versions are listed. The response also carries a signed,
+        short-lived `sdk_token` (at most 15 minutes) bound to the application, tenant, origin and
+        notice version. If `X-Subject-Ref` is sent, the token is bound to that subject too (only an
+        HMAC of it is inside the token); POST /consent/withdraw needs a subject-bound token.
+        Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin`.
       security: [{ siteKey: [] }]
+      parameters:
+        - { name: locale, in: query, required: false, schema: { type: string, maxLength: 35 } }
+        - name: X-Subject-Ref
+          in: header
+          required: false
+          description: Client's pseudonymous subject identifier (never an email or phone number). Binds the token to this subject.
+          schema: { type: string, minLength: 1, maxLength: 256 }
       responses:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
@@ -1594,8 +1719,9 @@ paths:
     post:
       operationId: recordConsentEvent
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: create, module: consent }
       summary: Record the decisions of one banner submission (one receipt, one ledger event per purpose).
       description: |
         Site keys may call only `GET /sdk/config`, `POST /consent/events` and `POST /consent/withdraw`.
@@ -1633,8 +1759,9 @@ paths:
     post:
       operationId: validateProcessing
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: read, module: consent }
       summary: Server-side check before processing. Server key only; a site key is rejected with 403.
       security: [{ apiKey: [] }]
       requestBody:
@@ -1661,8 +1788,9 @@ paths:
     post:
       operationId: withdrawConsent
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: update, module: consent }
       summary: Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
       description: |
         A site key may withdraw only for the subject inside a valid, unexpired `sdk_token`. A
@@ -1684,6 +1812,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
@@ -1691,6 +1820,137 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
+        '200':
+          {
+            description: Replay of an earlier identical request. The original receipt is returned.,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
+  /consent/imports:
+    post:
+      operationId: createConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Upload a legacy consent CSV (staged, encrypted at rest). Nothing reaches the ledger until a different user approves."
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentImportCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/imports/{id}:
+    get:
+      operationId: getConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "Import status and validation report (row numbers and codes only)."
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/imports/{id}/validate:
+    post:
+      operationId: validateConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: "Validate every row. Any error rejects the batch (REJECTED); a clean batch becomes VALIDATED."
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/imports/{id}/approve:
+    post:
+      operationId: approveConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: "CLIENT_ADMIN approves a VALIDATED batch (not the uploader) and the events are written to the ledger."
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/subjects/{subject_id}/events:
+    get:
+      operationId: listSubjectConsentEvents
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "Ledger events of one subject, oldest first."
+      security: [{ session: [] }]
+      parameters:
+        - { name: subject_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentLedgerEventPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/receipts/{id}:
+    get:
+      operationId: getConsentReceipt
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "One consent receipt."
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentReceiptDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/states:
+    get:
+      operationId: listConsentStates
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "Current decision per subject and purpose."
+      security: [{ session: [] }]
+      parameters:
+        - { name: purpose_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ConsentStatePage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /privacy-requests:
     post:
       operationId: createPrivacyRequest

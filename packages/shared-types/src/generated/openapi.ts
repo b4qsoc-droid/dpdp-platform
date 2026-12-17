@@ -421,7 +421,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application. */
+        /**
+         * Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application.
+         * @description Returns the most recently published WEB notice of the application (not a legacy notice),
+         *     in `locale` if one is published in that locale, otherwise in the notice's earliest published
+         *     locale. Only APPROVED purpose versions are listed. The response also carries a signed,
+         *     short-lived `sdk_token` (at most 15 minutes) bound to the application, tenant, origin and
+         *     notice version. If `X-Subject-Ref` is sent, the token is bound to that subject too (only an
+         *     HMAC of it is inside the token); POST /consent/withdraw needs a subject-bound token.
+         *     Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin`.
+         */
         get: operations["getSdkConfig"];
         put?: never;
         post?: never;
@@ -489,6 +498,125 @@ export interface paths {
          *     `Idempotency-Key` returns the original receipt and writes no second event.
          */
         post: operations["withdrawConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a legacy consent CSV (staged, encrypted at rest). Nothing reaches the ledger until a different user approves. */
+        post: operations["createConsentImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import status and validation report (row numbers and codes only). */
+        get: operations["getConsentImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/imports/{id}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate every row. Any error rejects the batch (REJECTED); a clean batch becomes VALIDATED. */
+        post: operations["validateConsentImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/imports/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CLIENT_ADMIN approves a VALIDATED batch (not the uploader) and the events are written to the ledger. */
+        post: operations["approveConsentImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/subjects/{subject_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ledger events of one subject, oldest first. */
+        get: operations["listSubjectConsentEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/receipts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One consent receipt. */
+        get: operations["getConsentReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/consent/states": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current decision per subject and purpose. */
+        get: operations["listConsentStates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1426,8 +1554,8 @@ export interface components {
             sdk_token?: string;
             /** Format: date-time */
             sdk_token_expires_at?: string;
-            /** @description Standalone notice page with withdrawal and rights links. */
-            notice_url?: string;
+            /** @description Standalone notice page with withdrawal and rights links. Null until the privacy centre (M14) serves one. */
+            notice_url?: string | null;
             /** @description Only explicitly configured categories and trackers. Nothing else is ever blocked. */
             cookie_categories?: {
                 key: string;
@@ -1515,6 +1643,11 @@ export interface components {
             decision: "ALLOW" | "DENY" | "REVIEW";
             /** Format: uuid */
             decision_id: string;
+            /**
+             * @description Why. Every call is recorded; `decision_id` identifies that record.
+             * @enum {string}
+             */
+            reason: "CONSENT_GRANTED" | "CONSENT_WITHDRAWN" | "CONSENT_DECLINED" | "NO_CONSENT" | "PURPOSE_RETIRED" | "LEGITIMATE_USE_APPROVED" | "NO_APPROVED_PURPOSE_VERSION";
         };
         ConsentWithdrawRequest: {
             /** Format: uuid */
@@ -1523,6 +1656,117 @@ export interface components {
             sdk_token?: string;
             /** @description Required with a server key. With a site key it must be omitted or equal the token's subject, otherwise 403. Hashed before storage. */
             subject_ref?: string;
+        };
+        /** @enum {string} */
+        ConsentImportStatus: "UPLOADED" | "VALIDATING" | "VALIDATED" | "APPROVED" | "IMPORTED" | "FAILED" | "REJECTED";
+        /**
+         * @description CSV text with the header `subject_ref,ref_type,purpose_key,purpose_version,decision,occurred_at`
+         *     (decision is GRANTED, DECLINED or WITHDRAWN; at most 10,000 rows). File upload by id is not
+         *     available yet: there is no file storage service. `ref_type` is `CLIENT_REF` for subjects
+         *     that are also recorded through the API.
+         */
+        ConsentImportCreate: {
+            /** Format: uuid */
+            application_id?: string | null;
+            /** @description How and when the legacy consent was originally collected. */
+            provenance: string;
+            csv: string;
+        };
+        /** @description Row numbers (1 = first data row) and error codes only. Never subject values. */
+        ConsentImportReport: {
+            row_count: number;
+            error_count: number;
+            errors_truncated?: boolean;
+            errors: {
+                /** @description 0 = the file or header. */
+                row: number;
+                /** @enum {string} */
+                code: "BAD_HEADER" | "TOO_MANY_ROWS" | "BAD_COLUMN_COUNT" | "BAD_SUBJECT_REF" | "BAD_REF_TYPE" | "UNKNOWN_PURPOSE" | "UNKNOWN_PURPOSE_VERSION" | "PURPOSE_VERSION_NOT_APPROVED" | "BAD_DECISION" | "BAD_OCCURRED_AT" | "OCCURRED_AT_IN_FUTURE" | "DUPLICATE_ROW";
+            }[];
+        };
+        ConsentImport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            application_id?: string | null;
+            status: components["schemas"]["ConsentImportStatus"];
+            provenance: string;
+            row_count: number;
+            /** @description Events written to the ledger. */
+            accepted_count: number;
+            /** @description Rows with a validation error (batch REJECTED), or rows skipped at import because the subject already has a newer decision for the purpose. */
+            rejected_count: number;
+            /** Format: uuid */
+            uploaded_by_id: string;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            validation_report?: components["schemas"]["ConsentImportReport"] | null;
+        };
+        ConsentLedgerEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @description Position in the subject's hash chain (decimal string). */
+            seq: string;
+            /** Format: uuid */
+            subject_id: string;
+            /** Format: uuid */
+            purpose_id: string;
+            /** Format: uuid */
+            purpose_version_id: string;
+            /** Format: uuid */
+            notice_version_id: string | null;
+            /** Format: uuid */
+            application_id: string | null;
+            /** Format: uuid */
+            receipt_id: string | null;
+            /** Format: uuid */
+            import_batch_id: string | null;
+            /** @enum {string} */
+            decision: "GRANTED" | "DECLINED" | "WITHDRAWN";
+            /** @enum {string} */
+            source: "WEB_SDK" | "SERVER_API" | "PRIVACY_CENTRE" | "ADMIN_ENTRY" | "LEGACY_IMPORT";
+            /** @enum {string} */
+            actor_type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: date-time */
+            recorded_at: string;
+            hash: string;
+        };
+        ConsentLedgerEventPage: {
+            data: components["schemas"]["ConsentLedgerEvent"][];
+            next_cursor: string | null;
+        };
+        ConsentReceiptDetail: components["schemas"]["ConsentReceipt"] & {
+            receipt_number: string;
+            /** Format: uuid */
+            application_id: string | null;
+            /** @enum {string} */
+            source: "WEB_SDK" | "SERVER_API" | "PRIVACY_CENTRE" | "ADMIN_ENTRY" | "LEGACY_IMPORT";
+            /** @description SHA-256 over the canonical receipt payload. */
+            receipt_hash: string;
+        };
+        ConsentStateItem: {
+            /** Format: uuid */
+            subject_id: string;
+            /** Format: uuid */
+            purpose_id: string;
+            /** @enum {string} */
+            decision: "GRANTED" | "DECLINED" | "WITHDRAWN";
+            /** Format: uuid */
+            last_event_id: string;
+            /** Format: date-time */
+            decided_at: string;
+        };
+        ConsentStatePage: {
+            data: components["schemas"]["ConsentStateItem"][];
+            next_cursor: string | null;
         };
         PrivacyRequestCreate: {
             /** @enum {string} */
@@ -2560,8 +2804,13 @@ export interface operations {
     };
     getSdkConfig: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                locale?: string;
+            };
+            header?: {
+                /** @description Client's pseudonymous subject identifier (never an email or phone number). Binds the token to this subject. */
+                "X-Subject-Ref"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2579,6 +2828,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -2667,6 +2917,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay of an earlier identical request. The original receipt is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentReceipt"];
+                };
+            };
             /** @description Recorded */
             201: {
                 headers: {
@@ -2679,8 +2938,207 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createConsentImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentImportCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getConsentImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    validateConsentImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    approveConsentImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listSubjectConsentEvents: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentLedgerEventPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getConsentReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentReceiptDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listConsentStates: {
+        parameters: {
+            query?: {
+                purpose_id?: string;
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentStatePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     createPrivacyRequest: {
