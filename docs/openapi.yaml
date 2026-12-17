@@ -330,32 +330,58 @@ components:
               purpose_version_id: { type: string, format: uuid }
               title: { type: string }
               required: { type: boolean, description: Optional choices are never preselected. }
-    ConsentEventRequest:
+    ConsentDecisionInput:
       type: object
       additionalProperties: false
-      required: [subject_ref, purpose_version_id, notice_version_id, decision, nonce]
+      required: [purpose_version_id, decision]
       properties:
-        subject_ref:
-          {
-            type: string,
-            description: Client's pseudonymous subject identifier. Hashed before storage.,
-          }
-        purpose_version_id: { type: string, format: uuid }
-        notice_version_id: { type: string, format: uuid }
+        purpose_version_id:
+          type: string
+          format: uuid
+          description: Must be a purpose version listed in `notice_version_id`. Anything else is a 400.
         decision:
           type: string
           enum: [GRANTED, DECLINED]
           description: Mirrors the ledger enum. Withdrawal uses POST /consent/withdraw. Optional purposes are never pre-selected.
+    ConsentEventRequest:
+      type: object
+      additionalProperties: false
+      required: [subject_ref, notice_version_id, occurred_at, nonce, decisions]
+      properties:
+        subject_ref:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Client's pseudonymous subject identifier. Hashed before storage. With a site key it must equal the subject in `sdk_token`.
+        notice_version_id: { type: string, format: uuid }
+        occurred_at:
+          type: string
+          format: date-time
+          description: Time of the Data Principal's action as reported by the channel. Server receipt time (`recorded_at`) is authoritative for ordering.
         sdk_token:
           type: string
           description: Short-lived signed token from GET /sdk/config. Required with a site key, ignored with a server key.
         nonce:
           type: string
           pattern: '^[A-Za-z0-9_-]{16,64}$'
-          description: Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce returns 409.
+          description: Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce with a different body returns 409.
+        decisions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: One entry per purpose shown in the banner. No two entries may share a `purpose_version_id`.
+          items: { $ref: '#/components/schemas/ConsentDecisionInput' }
+    ConsentDecisionEcho:
+      type: object
+      required: [purpose_key, purpose_version, decision]
+      properties:
+        purpose_key: { type: string }
+        purpose_version: { type: integer, minimum: 1 }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
     ConsentReceipt:
       type: object
-      required: [receipt_id, subject_id, recorded_at]
+      required: [receipt_id, subject_id, notice_version_id, recorded_at, decisions]
       properties:
         receipt_id: { type: string, format: uuid }
         subject_id:
@@ -364,7 +390,16 @@ components:
             format: uuid,
             description: Pseudonymous subject id used in events as subject_ref.,
           }
+        notice_version_id:
+          {
+            type: [string, 'null'],
+            format: uuid,
+            description: The exact notice version shown. Publishing a later version never changes it.,
+          }
         recorded_at: { type: string, format: date-time }
+        decisions:
+          type: array
+          items: { $ref: '#/components/schemas/ConsentDecisionEcho' }
     ProcessingValidateRequest:
       type: object
       additionalProperties: false
@@ -385,9 +420,12 @@ components:
       required: [purpose_id]
       properties:
         purpose_id: { type: string, format: uuid }
+        sdk_token:
+          type: string
+          description: Required with a site key. The verified subject is the one inside the token.
         subject_ref:
           type: string
-          description: Required with a server key. Ignored with a portal session (the verified subject is used). Hashed before storage.
+          description: Required with a server key. With a site key it must be omitted or equal the token's subject, otherwise 403. Hashed before storage.
     PrivacyRequestCreate:
       type: object
       additionalProperties: false
@@ -508,7 +546,7 @@ components:
       type: string
       enum:
         - consent.granted
-        - consent.denied
+        - consent.declined
         - consent.withdrawn
         - notice.published
         - privacy_request.created
@@ -604,13 +642,13 @@ components:
           properties:
             type: { type: string, const: consent.granted }
             data: { $ref: '#/components/schemas/ConsentEventData' }
-    ConsentDeniedEvent:
+    ConsentDeclinedEvent:
       allOf:
         - $ref: '#/components/schemas/EventEnvelopeBase'
         - type: object
           required: [type, data]
           properties:
-            type: { type: string, const: consent.denied }
+            type: { type: string, const: consent.declined }
             data: { $ref: '#/components/schemas/ConsentEventData' }
     ConsentWithdrawnEvent:
       allOf:
@@ -860,6 +898,11 @@ paths:
             },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Created,
@@ -881,6 +924,11 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Created,
@@ -897,21 +945,31 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: Published,
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
-        '409': { $ref: '#/components/responses/Conflict' }
   /sdk/config:
     get:
       operationId: getSdkConfig
       tags: [consent]
       x-status: planned
       x-owner: D2
+      summary: Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application.
       security: [{ siteKey: [] }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -923,7 +981,13 @@ paths:
       tags: [consent]
       x-status: planned
       x-owner: D2
-      summary: Record a consent decision (scoped SDK token or server key).
+      summary: Record the decisions of one banner submission (one receipt, one ledger event per purpose).
+      description: |
+        Site keys may call only `GET /sdk/config`, `POST /consent/events` and `POST /consent/withdraw`.
+        Each decision becomes one ledger event. Its stored idempotency key is an HMAC over the
+        application, the `Idempotency-Key` header and the purpose version, never the raw header.
+        Retrying the whole request returns the original receipt with 200 and creates no event.
+        The same key with a different body returns 409. A reused `nonce` with a different body returns 409.
       security: [{ siteKey: [] }, { apiKey: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
@@ -933,9 +997,20 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/ConsentEventRequest' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Recorded,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
+        '200':
+          {
+            description: Replay of an earlier identical request. The original receipt is returned.,
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
@@ -945,6 +1020,7 @@ paths:
       tags: [consent]
       x-status: planned
       x-owner: D2
+      summary: Server-side check before processing. Server key only; a site key is rejected with 403.
       security: [{ apiKey: [] }]
       requestBody:
         {
@@ -956,6 +1032,10 @@ paths:
             },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: Decision,
@@ -969,7 +1049,12 @@ paths:
       x-status: planned
       x-owner: D2
       summary: Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
-      security: [{ portalSession: [] }, { apiKey: [] }]
+      description: |
+        A site key may withdraw only for the subject inside a valid, unexpired `sdk_token`. A
+        `subject_ref` that names anyone else returns 403. A server key names the subject itself.
+        Validation returns DENY from the commit of the withdrawal. A retry with the same
+        `Idempotency-Key` returns the original receipt and writes no second event.
+      security: [{ siteKey: [] }, { apiKey: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
@@ -980,6 +1065,11 @@ paths:
             },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Recorded,
@@ -992,6 +1082,7 @@ paths:
       tags: [privacy]
       x-status: planned
       x-owner: D2
+      security: [{ portalSession: [] }, { session: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
@@ -1000,6 +1091,11 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestCreate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Created,
@@ -1021,13 +1117,18 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: Updated,
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
-        '409': { $ref: '#/components/responses/Conflict' }
   /notices:
     post:
       operationId: createNotice
@@ -1043,6 +1144,11 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/NoticeCreate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: OK,
@@ -1060,6 +1166,11 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1086,6 +1197,11 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: OK,
@@ -1103,6 +1219,11 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: OK,
@@ -1120,6 +1241,11 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1143,6 +1269,11 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/GrievanceCreate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: OK,
@@ -1166,6 +1297,11 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/GrievanceUpdate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1395,6 +1531,10 @@ paths:
       parameters:
         [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1415,6 +1555,11 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/WebhookUpdate' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1432,6 +1577,11 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1456,6 +1606,10 @@ paths:
           { $ref: '#/components/parameters/Limit' },
         ]
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -1479,15 +1633,15 @@ webhooks:
             { application/json: { schema: { $ref: '#/components/schemas/ConsentGrantedEvent' } } },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
-  consent.denied:
+  consent.declined:
     post:
-      operationId: eventConsentDenied
+      operationId: eventConsentDeclined
       x-status: planned
       requestBody:
         {
           required: true,
           content:
-            { application/json: { schema: { $ref: '#/components/schemas/ConsentDeniedEvent' } } },
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentDeclinedEvent' } } },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
   consent.withdrawn:

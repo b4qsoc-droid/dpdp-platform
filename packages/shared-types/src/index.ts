@@ -19,7 +19,7 @@ export type EventType = Schemas['EventType'];
 /** Every outbox event type. A test checks this list against docs/openapi.yaml and docs/events.md. */
 export const EVENT_TYPES = [
   'consent.granted',
-  'consent.denied',
+  'consent.declined',
   'consent.withdrawn',
   'notice.published',
   'privacy_request.created',
@@ -39,7 +39,7 @@ export const _eventTypesAreExhaustive: MissingEventTypes extends never ? true : 
 /** Envelope + typed `data` for each event type. */
 export interface EventByType {
   'consent.granted': Schemas['ConsentGrantedEvent'];
-  'consent.denied': Schemas['ConsentDeniedEvent'];
+  'consent.declined': Schemas['ConsentDeclinedEvent'];
   'consent.withdrawn': Schemas['ConsentWithdrawnEvent'];
   'notice.published': Schemas['NoticePublishedEvent'];
   'privacy_request.created': Schemas['PrivacyRequestCreatedEvent'];
@@ -57,7 +57,7 @@ export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
 /** Schema version per event type. Bump on any breaking change to `data` (docs/events.md). */
 export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze({
   'consent.granted': 1,
-  'consent.denied': 1,
+  'consent.declined': 1,
   'consent.withdrawn': 1,
   'notice.published': 1,
   'privacy_request.created': 1,

@@ -178,6 +178,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application. */
         get: operations["getSdkConfig"];
         put?: never;
         post?: never;
@@ -196,7 +197,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a consent decision (scoped SDK token or server key). */
+        /**
+         * Record the decisions of one banner submission (one receipt, one ledger event per purpose).
+         * @description Site keys may call only `GET /sdk/config`, `POST /consent/events` and `POST /consent/withdraw`.
+         *     Each decision becomes one ledger event. Its stored idempotency key is an HMAC over the
+         *     application, the `Idempotency-Key` header and the purpose version, never the raw header.
+         *     Retrying the whole request returns the original receipt with 200 and creates no event.
+         *     The same key with a different body returns 409. A reused `nonce` with a different body returns 409.
+         */
         post: operations["recordConsentEvent"];
         delete?: never;
         options?: never;
@@ -213,6 +221,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Server-side check before processing. Server key only; a site key is rejected with 403. */
         post: operations["validateProcessing"];
         delete?: never;
         options?: never;
@@ -229,7 +238,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event. */
+        /**
+         * Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
+         * @description A site key may withdraw only for the subject inside a valid, unexpired `sdk_token`. A
+         *     `subject_ref` that names anyone else returns 403. A server key names the subject itself.
+         *     Validation returns DENY from the commit of the withdrawal. A retry with the same
+         *     `Idempotency-Key` returns the original receipt and writes no second event.
+         */
         post: operations["withdrawConsent"];
         delete?: never;
         options?: never;
@@ -627,7 +642,7 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
-    "consent.denied": {
+    "consent.declined": {
         parameters: {
             query?: never;
             header?: never;
@@ -636,7 +651,7 @@ export interface webhooks {
         };
         get?: never;
         put?: never;
-        post: operations["eventConsentDenied"];
+        post: operations["eventConsentDeclined"];
         delete?: never;
         options?: never;
         head?: never;
@@ -982,22 +997,40 @@ export interface components {
                 required: boolean;
             }[];
         };
-        ConsentEventRequest: {
-            /** @description Client's pseudonymous subject identifier. Hashed before storage. */
-            subject_ref: string;
-            /** Format: uuid */
+        ConsentDecisionInput: {
+            /**
+             * Format: uuid
+             * @description Must be a purpose version listed in `notice_version_id`. Anything else is a 400.
+             */
             purpose_version_id: string;
-            /** Format: uuid */
-            notice_version_id: string;
             /**
              * @description Mirrors the ledger enum. Withdrawal uses POST /consent/withdraw. Optional purposes are never pre-selected.
              * @enum {string}
              */
             decision: "GRANTED" | "DECLINED";
+        };
+        ConsentEventRequest: {
+            /** @description Client's pseudonymous subject identifier. Hashed before storage. With a site key it must equal the subject in `sdk_token`. */
+            subject_ref: string;
+            /** Format: uuid */
+            notice_version_id: string;
+            /**
+             * Format: date-time
+             * @description Time of the Data Principal's action as reported by the channel. Server receipt time (`recorded_at`) is authoritative for ordering.
+             */
+            occurred_at: string;
             /** @description Short-lived signed token from GET /sdk/config. Required with a site key, ignored with a server key. */
             sdk_token?: string;
-            /** @description Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce returns 409. */
+            /** @description Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce with a different body returns 409. */
             nonce: string;
+            /** @description One entry per purpose shown in the banner. No two entries may share a `purpose_version_id`. */
+            decisions: components["schemas"]["ConsentDecisionInput"][];
+        };
+        ConsentDecisionEcho: {
+            purpose_key: string;
+            purpose_version: number;
+            /** @enum {string} */
+            decision: "GRANTED" | "DECLINED" | "WITHDRAWN";
         };
         ConsentReceipt: {
             /** Format: uuid */
@@ -1007,8 +1040,14 @@ export interface components {
              * @description Pseudonymous subject id used in events as subject_ref.
              */
             subject_id: string;
+            /**
+             * Format: uuid
+             * @description The exact notice version shown. Publishing a later version never changes it.
+             */
+            notice_version_id: string | null;
             /** Format: date-time */
             recorded_at: string;
+            decisions: components["schemas"]["ConsentDecisionEcho"][];
         };
         ProcessingValidateRequest: {
             /** Format: uuid */
@@ -1026,7 +1065,9 @@ export interface components {
         ConsentWithdrawRequest: {
             /** Format: uuid */
             purpose_id: string;
-            /** @description Required with a server key. Ignored with a portal session (the verified subject is used). Hashed before storage. */
+            /** @description Required with a site key. The verified subject is the one inside the token. */
+            sdk_token?: string;
+            /** @description Required with a server key. With a site key it must be omitted or equal the token's subject, otherwise 403. Hashed before storage. */
             subject_ref?: string;
         };
         PrivacyRequestCreate: {
@@ -1128,7 +1169,7 @@ export interface components {
             note?: string;
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready";
+        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -1213,9 +1254,9 @@ export interface components {
             type: "consent.granted";
             data: components["schemas"]["ConsentEventData"];
         };
-        ConsentDeniedEvent: components["schemas"]["EventEnvelopeBase"] & {
+        ConsentDeclinedEvent: components["schemas"]["EventEnvelopeBase"] & {
             /** @constant */
-            type: "consent.denied";
+            type: "consent.declined";
             data: components["schemas"]["ConsentEventData"];
         };
         ConsentWithdrawnEvent: components["schemas"]["EventEnvelopeBase"] & {
@@ -1547,6 +1588,11 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createPurpose: {
@@ -1574,6 +1620,11 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     publishNotice: {
@@ -1596,7 +1647,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     getSdkConfig: {
@@ -1617,6 +1673,10 @@ export interface operations {
                     "application/json": components["schemas"]["SdkConfig"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     recordConsentEvent: {
@@ -1635,6 +1695,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Replay of an earlier identical request. The original receipt is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentReceipt"];
+                };
+            };
             /** @description Recorded */
             201: {
                 headers: {
@@ -1644,6 +1713,11 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentReceipt"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     validateProcessing: {
@@ -1668,6 +1742,10 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingDecision"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     withdrawConsent: {
@@ -1695,6 +1773,11 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentReceipt"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createPrivacyRequest: {
@@ -1722,6 +1805,11 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     updatePrivacyRequest: {
@@ -1748,7 +1836,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createNotice: {
@@ -1776,7 +1869,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     approveNotice: {
@@ -1799,7 +1897,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createApiKey: {
@@ -1829,7 +1932,12 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyCreated"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     rotateApiKey: {
@@ -1852,7 +1960,12 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyCreated"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     revokeApiKey: {
@@ -1875,7 +1988,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createGrievance: {
@@ -1903,7 +2021,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     updateGrievance: {
@@ -1930,7 +2053,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createDataAsset: {
@@ -2197,6 +2325,10 @@ export interface operations {
                     "application/json": components["schemas"]["PageInfo"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createWebhook: {
@@ -2250,7 +2382,12 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     rotateWebhookSecret: {
@@ -2273,7 +2410,12 @@ export interface operations {
                     "application/json": components["schemas"]["WebhookSecretRotated"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     listWebhookDeliveries: {
@@ -2300,7 +2442,11 @@ export interface operations {
                     "application/json": components["schemas"]["WebhookDeliveryList"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     eventConsentGranted: {
@@ -2325,7 +2471,7 @@ export interface operations {
             };
         };
     };
-    eventConsentDenied: {
+    eventConsentDeclined: {
         parameters: {
             query?: never;
             header?: never;
@@ -2334,7 +2480,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConsentDeniedEvent"];
+                "application/json": components["schemas"]["ConsentDeclinedEvent"];
             };
         };
         responses: {
