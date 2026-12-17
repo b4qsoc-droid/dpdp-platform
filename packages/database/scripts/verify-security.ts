@@ -240,6 +240,20 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
     grantPolicies.rows.map((r) => `${r.policyname}/${r.cmd}`).join(', '),
   );
 
+  // M33: the relay reaches outbox_events only through its SECURITY DEFINER functions.
+  const outboxWrong: string[] = [];
+  for (const p of ['UPDATE', 'DELETE']) {
+    if (await priv('dpdp_app', 'outbox_events', p)) outboxWrong.push(`dpdp_app:${p}`);
+  }
+  for (const p of ['SELECT', 'INSERT']) {
+    if (!(await priv('dpdp_app', 'outbox_events', p))) outboxWrong.push(`dpdp_app:${p} missing`);
+  }
+  check(
+    'S12 the application role can append and read outbox events but never update or delete them',
+    outboxWrong.length === 0,
+    outboxWrong.join(', '),
+  );
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies
@@ -646,6 +660,79 @@ async function supportGrantChecks(owner: pg.Client, platform: pg.Client): Promis
   }
 }
 
+/**
+ * PR 2 follow-up: with a tenant context the application role may only start a TRIALING
+ * subscription on a trial plan (RESTRICTIVE policy tenant_trial_only_insert). Uses a committed
+ * synthetic tenant and two INACTIVE plans (so onboarding never picks them), removed in finally;
+ * every attempt runs in a rolled-back transaction.
+ */
+async function trialOnlySubscriptionCheck(owner: pg.Client, app: pg.Client): Promise<void> {
+  const user = randomUUID();
+  const tenant = randomUUID();
+  const trialPlan = randomUUID();
+  const paidPlan = randomUUID();
+  const now = new Date();
+  await owner.query(
+    `INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'Verify Test', $2, true, $3, $3)`,
+    [user, `verify-${user}@example.invalid`, now],
+  );
+  try {
+    await owner.query(
+      `INSERT INTO tenants (id, slug, name, status, provisioning_key, created_by_id, created_at, updated_at)
+       VALUES ($1, $2, 'Verify Trial Only', 'ACTIVE', $3, $4, now(), now())`,
+      [tenant, `verify-trial-${tenant}`, `prov-${tenant}`, user],
+    );
+    for (const [id, trial] of [
+      [trialPlan, true],
+      [paidPlan, false],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO plans (id, code, name, is_trial, trial_days, is_active, created_at, updated_at)
+         VALUES ($1, $2, 'Verify', $3, $4, false, now(), now())`,
+        [id, `VERIFY-${id}`, trial, trial ? 14 : null],
+      );
+    }
+    const attempt = async (status: string, planId: string): Promise<string | null> => {
+      await app.query('BEGIN');
+      try {
+        await app.query(
+          `SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`,
+          [tenant, user],
+        );
+        await app.query(
+          `INSERT INTO subscriptions (id, tenant_id, plan_id, status, starts_at, created_at, updated_at)
+           VALUES (uuidv7(), $1, $2, $3::"SubscriptionStatus", now(), now(), now())`,
+          [tenant, planId, status],
+        );
+        return null;
+      } catch (err) {
+        return (err as { code?: string }).code ?? 'UNKNOWN';
+      } finally {
+        await app.query('ROLLBACK');
+      }
+    };
+    const activePaid = await attempt('ACTIVE', paidPlan);
+    const activeTrialPlan = await attempt('ACTIVE', trialPlan);
+    const trialingPaid = await attempt('TRIALING', paidPlan);
+    const trialingTrial = await attempt('TRIALING', trialPlan);
+    check(
+      'B22 a tenant context cannot insert an ACTIVE subscription or a trial on a paid plan (42501)',
+      activePaid === '42501' && activeTrialPlan === '42501' && trialingPaid === '42501',
+      `activePaid=${activePaid} activeTrialPlan=${activeTrialPlan} trialingPaid=${trialingPaid}`,
+    );
+    check(
+      'B23 a tenant context may still start a TRIALING subscription on a trial plan',
+      trialingTrial === null,
+      `code=${trialingTrial}`,
+    );
+  } finally {
+    await owner.query(`DELETE FROM subscriptions WHERE tenant_id = $1`, [tenant]);
+    await owner.query(`DELETE FROM plans WHERE id IN ($1, $2)`, [trialPlan, paidPlan]);
+    await owner.query(`DELETE FROM tenants WHERE id = $1`, [tenant]);
+    await owner.query(`DELETE FROM users WHERE id = $1`, [user]);
+  }
+}
+
 /** Platform ledger: same proof as B17 for the cross-tenant staff ledger. Rolled back. */
 async function platformTamperCheck(owner: pg.Client): Promise<void> {
   await owner.query('BEGIN');
@@ -692,6 +779,7 @@ async function main(): Promise<void> {
     await structuralChecks(owner);
     await behaviouralChecks(app, auth, platform);
     await supportGrantChecks(owner, platform);
+    await trialOnlySubscriptionCheck(owner, app);
     if (
       (
         await owner.query<{ s: boolean }>(

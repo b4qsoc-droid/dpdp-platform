@@ -282,11 +282,20 @@ describe('GET /api/v1/admin/tenants (platform operator)', () => {
   it('lists tenants with counts only, paginated; the operator cannot enter a tenant workspace', async () => {
     const staff = await newUser('operator', true);
     await seedPlatformStaff(owner, staff.userId, 'OPERATOR');
-    const res = await staff.browser.json<Schemas['PlatformTenantPage']>(
-      '/api/v1/admin/tenants?limit=100',
-    );
-    expect(res.status).toBe(200);
-    const a = res.body.data.find((t) => t.id === tenantA)!;
+    // The test database is shared by every suite in the run, so follow the cursor until tenant A
+    // turns up instead of assuming it sits within the first 100 tenants.
+    let cursor: string | null = null;
+    let a: Schemas['PlatformTenant'] | undefined;
+    for (let page = 0; page < 200 && !a; page += 1) {
+      const res: { status: number; body: Schemas['PlatformTenantPage'] } = await staff.browser.json<
+        Schemas['PlatformTenantPage']
+      >(`/api/v1/admin/tenants?limit=100${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(res.status).toBe(200);
+      a = res.body.data.find((t) => t.id === tenantA);
+      cursor = res.body.next_cursor;
+      if (!cursor) break;
+    }
+    if (!a) throw new Error('tenant A not listed');
     expect(Object.keys(a).sort()).toEqual([
       'active_members',
       'applications',

@@ -215,8 +215,17 @@ response.
 | `files`         | upload completion         | type detection, ClamAV scan, quarantine → evidence bucket                                 |
 | `ledger`        | daily scheduler           | ledger checkpoints, chain verification                                                    |
 
-Each job carries `tenantId` and runs its DB work inside `withTenant`. Payloads hold identifiers
+Each job carries `tenantId` and runs its DB work inside `withTenantJob`. Payloads hold identifiers
 only. Every run is recorded in `job_runs`.
+
+**Implemented in `apps/worker` (M33):** queues `outbox-events` (one job per event, jobId = event id),
+`notification-delivery` (one job per EMAIL notification) and `reminders` (a daily repeatable scheduler).
+The relay claims due `outbox_events` with `FOR UPDATE SKIP LOCKED` through a narrow SQL function,
+adds the BullMQ job and marks the event dispatched in one transaction, so two relays never publish the
+same event and a re-add of the same id is ignored. A failed publish is retried with exponential backoff
+and dead-lettered (`dead_lettered_at`) after `RELAY_MAX_ATTEMPTS`; consumers and deliveries use BullMQ
+attempts with backoff, and exhausted jobs stay in the failed set. The other queues above (`webhooks`,
+`reports`, `files`, `ledger`) are not built yet. Details: `docs/events.md` §6–7.
 
 ### 5.5 Object storage
 
@@ -231,6 +240,15 @@ after an authorisation check. Production adds bucket versioning and encryption w
 One `Notification` row per message with status history, attempts and a dedupe key. Content is
 "safe": no sensitive personal data and no attachments, only a link back to the authenticated
 app or privacy centre. Mailpit captures all local mail.
+
+Implemented (M33): the worker maps outbox events to notification rows (`tenant.created`,
+`invitation.created`, `support_access.requested` / `approved`) and to reminders (trial ending within
+72 h, support request in its last 6 h before it lapses), at most one per item, day, user and channel
+(`dedupe_key`). Email addresses are resolved at send time from the membership and never stored in
+jobs, delivery rows, logs or errors; subjects are fixed text without workspace names; links point to our
+own host (`APP_BASE_URL`) and a stored link must be a relative path. Members read their own in-app
+notifications and delivery history with `GET /api/v1/tenant/notifications` and mark one read with
+`POST /api/v1/tenant/notifications/{id}/read` (permission flag `ownData`: any active member, own rows only).
 
 ### 5.7 Integration framework
 

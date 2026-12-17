@@ -8,6 +8,8 @@ allowBuilds:
   '@prisma/engines': true
   esbuild: true
   prisma: true
+  # BullMQ's optional native accelerator for msgpackr. Not needed (pure JS fallback); no install script runs.
+  msgpackr-extract: false
 
 # openapi-typescript 7.13.0 declares a TypeScript ^5 peer. It generates correctly with
 # TypeScript 6.0.3 (the generated file typechecks, and CI regenerates it and checks it is unchanged).

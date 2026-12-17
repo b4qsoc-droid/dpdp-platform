@@ -29,7 +29,7 @@ pnpm setup:env            # creates .env with random local secrets (never commit
 pnpm infra:up             # starts Postgres 18, Redis 8, RustFS (S3) and Mailpit
 pnpm db:deploy            # applies migrations
 pnpm db:generate          # generates the Prisma client
-pnpm db:verify-security   # expect: "28/28 checks passed."
+pnpm db:verify-security   # expect: "37/37 checks passed."
 ```
 
 Local services (bound to 127.0.0.1 only):
@@ -45,6 +45,23 @@ Local services (bound to 127.0.0.1 only):
 
 Host ports are below 20000 because Windows/Hyper-V reserves blocks of the 49152–65535 range,
 and those blocks change after a reboot.
+
+## Running the worker (outbox relay, notifications, reminders)
+
+The worker is a separate Node process (`apps/worker`). It needs Redis and Postgres, plus Mailpit for
+email, so run `pnpm infra:up` and `pnpm db:deploy` first. It reads the repository `.env`
+(`DATABASE_URL`, `REDIS_URL`, `APP_BASE_URL`, `SMTP_*`).
+
+```powershell
+pnpm worker:start     # relay + consumers + daily reminder scheduler; Ctrl+C shuts down gracefully
+```
+
+It polls `outbox_events` (`FOR UPDATE SKIP LOCKED`), publishes each event once to BullMQ and creates
+`notifications` (in-app and email). Open Mailpit at `http://localhost:18025` to see the email.
+Optional tuning, all with defaults: `WORKER_CONCURRENCY`, `RELAY_BATCH_SIZE`, `RELAY_POLL_MS`,
+`RELAY_MAX_ATTEMPTS` (then the event is dead-lettered), `RELAY_BASE_DELAY_MS`, `CONSUMER_ATTEMPTS`,
+`DELIVERY_ATTEMPTS`, `REMINDER_CRON` (default `0 6 * * *`, UTC), `WORKER_QUEUE_PREFIX`. Logs are JSON, one
+line each, and never contain email addresses. Design: `docs/events.md` §6–7.
 
 ## Everyday commands
 
@@ -66,7 +83,7 @@ Postgres, Redis and Mailpit service containers) and a gitleaks scan of the full 
 in CI are random per run; no repository secrets are needed.
 
 `pnpm test` needs `pnpm infra:up` running. The database and auth suites create throwaway
-databases (`dpdp_test_database`, `dpdp_test_auth`), use Redis db 1 and send synthetic emails to
+databases (`dpdp_test_database`, `dpdp_test_auth`, `dpdp_test_worker`), use Redis db 1 (the worker suite uses db 2) and send synthetic emails to
 Mailpit. They never touch the `dpdp` development database.
 
 > PowerShell 5.1 prints pnpm's progress output as red `NativeCommandError` text. That is not a

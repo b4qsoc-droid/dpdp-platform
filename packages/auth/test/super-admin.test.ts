@@ -1578,3 +1578,174 @@ describe('GET /api/v1/admin/audit/verify', () => {
     }
   });
 });
+
+// ---- Outbox events (M33 consumers) -------------------------------------------------------
+describe('outbox events for M01 and M03', () => {
+  interface Envelope {
+    version: number;
+    actor: { type: string; id: string | null };
+    subject_ref: unknown;
+    data: Record<string, unknown>;
+  }
+  const events = async (tenantId: string, type: string) =>
+    (
+      await owner.outboxEvent.findMany({
+        where: { tenantId, eventType: type },
+        orderBy: { occurredAt: 'asc' },
+      })
+    ).map((row) => ({ ...row, envelope: row.payload as unknown as Envelope }));
+  const text = (value: unknown) => JSON.stringify(value);
+
+  it('suspend and reactivate: ids and enums only, actor is the staff member, never the reason', async () => {
+    const tenant = await newTenant('ob-suspend');
+    const reason = 'billing dispute under review';
+    const path = `/api/v1/admin/tenants/${tenant.tenantId}`;
+    expect((await call(operator, 'POST', `${path}/suspend`, { reason })).status).toBe(200);
+    expect((await call(operator, 'POST', `${path}/reactivate`, { reason })).status).toBe(200);
+
+    const [suspended] = await events(tenant.tenantId, 'tenant.suspended');
+    expect(suspended!.aggregateType).toBe('tenant');
+    expect(suspended!.aggregateId).toBe(tenant.tenantId);
+    expect(suspended!.envelope).toMatchObject({
+      version: 1,
+      actor: { type: 'PLATFORM_STAFF', id: operator.userId },
+      data: { tenant_id: tenant.tenantId, previous_status: 'ACTIVE' },
+    });
+    const [reactivated] = await events(tenant.tenantId, 'tenant.reactivated');
+    expect(reactivated!.envelope.data).toEqual({
+      tenant_id: tenant.tenantId,
+      restored_status: 'ACTIVE',
+    });
+    for (const e of [suspended!, reactivated!]) {
+      expect(text(e.payload)).not.toContain('billing');
+      expect(text(e.payload)).not.toContain(operator.email);
+    }
+  });
+
+  it('a refused transition emits nothing', async () => {
+    const tenant = await newTenant('ob-refused');
+    const res = await call(
+      operator,
+      'POST',
+      `/api/v1/admin/tenants/${tenant.tenantId}/reactivate`,
+      { reason: 'not suspended' },
+    );
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await events(tenant.tenantId, 'tenant.reactivated')).toHaveLength(0);
+  });
+
+  it('subscription.changed covers activation, trial extension and overrides, without notes or reasons', async () => {
+    const trial = await makePlan({ trial: true, keys: ['module.consent'] });
+    const paid = await makePlan({ keys: ['module.consent'] });
+    const tenant = await newTenant('ob-sub', { planId: trial.id, subscription: 'TRIALING' });
+    const sub = `/api/v1/admin/tenants/${tenant.tenantId}/subscription`;
+
+    expect(
+      (
+        await call(superAdmin, 'PUT', sub, {
+          mode: 'extend_trial',
+          trial_ends_at: new Date(Date.now() + 20 * DAY).toISOString(),
+          note: 'goodwill extension',
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(superAdmin, 'PUT', sub, {
+          mode: 'activate',
+          plan_code: paid.code,
+          current_period_end: new Date(Date.now() + 365 * DAY).toISOString(),
+          note: 'invoice 42 paid',
+        })
+      ).status,
+    ).toBe(200);
+    const ov = `/api/v1/admin/tenants/${tenant.tenantId}/entitlement-overrides`;
+    expect(
+      (
+        await call(superAdmin, 'POST', ov, {
+          feature_key: 'module.ropa',
+          enabled: true,
+          reason: 'pilot customer, approved by sales',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (await call(superAdmin, 'DELETE', `${ov}/module.ropa`, { reason: 'pilot over' })).status,
+    ).toBe(200);
+
+    const changed = await events(tenant.tenantId, 'subscription.changed');
+    expect(changed.map((e) => e.envelope.data.change)).toEqual([
+      'TRIAL_EXTENDED',
+      'PLAN_ACTIVATED',
+      'OVERRIDE_SET',
+      'OVERRIDE_REMOVED',
+    ]);
+    expect(changed[1]!.envelope.data).toMatchObject({ plan_id: paid.id });
+    expect(changed[2]!.envelope.data).toMatchObject({ feature_key: 'module.ropa' });
+    for (const e of changed) {
+      expect(e.envelope.actor).toEqual({ type: 'PLATFORM_STAFF', id: superAdmin.userId });
+      expect(e.envelope.version).toBe(1);
+      expect(text(e.payload)).not.toMatch(/goodwill|invoice|pilot/);
+    }
+  });
+
+  it('support access: requested (by staff), then approved, denied and revoked (by the tenant admin)', async () => {
+    const a = await newTenant('ob-support');
+    const staff = await newStaff('SUPPORT');
+    const reason = 'investigating a reported problem';
+    const ask = () =>
+      call<Schemas['SupportAccessGrant']>(
+        staff,
+        'POST',
+        `/api/v1/admin/tenants/${a.tenantId}/support-access`,
+        { reason, duration_minutes: 30 },
+      );
+    const decide = (id: string, action: string, body: unknown = {}) =>
+      call<Schemas['SupportAccessGrant']>(
+        a,
+        'POST',
+        `/api/v1/tenant/support-access/${id}/${action}`,
+        body,
+      );
+
+    const first = (await ask()).body.id;
+    expect((await decide(first, 'approve', { allow_write: true })).status).toBe(200);
+    expect((await decide(first, 'revoke')).status).toBe(200);
+    const second = (await ask()).body.id;
+    expect((await decide(second, 'deny')).status).toBe(200);
+
+    const requested = await events(a.tenantId, 'support_access.requested');
+    expect(requested.map((e) => e.aggregateId)).toEqual([first, second]);
+    expect(requested[0]!.envelope).toMatchObject({
+      actor: { type: 'PLATFORM_STAFF', id: staff.userId },
+      data: { grant_id: first, requested_duration_minutes: 30 },
+    });
+    const [approved] = await events(a.tenantId, 'support_access.approved');
+    expect(approved!.envelope.actor).toEqual({ type: 'USER', id: a.userId });
+    expect(approved!.envelope.data).toMatchObject({ grant_id: first, allow_write: true });
+    expect(typeof approved!.envelope.data.expires_at).toBe('string');
+    expect((await events(a.tenantId, 'support_access.revoked'))[0]!.aggregateId).toBe(first);
+    expect((await events(a.tenantId, 'support_access.denied'))[0]!.aggregateId).toBe(second);
+
+    const all = (
+      await owner.outboxEvent.findMany({
+        where: { tenantId: a.tenantId, eventType: { startsWith: 'support_access.' } },
+      })
+    ).map((e) => text(e.payload));
+    for (const s of all) {
+      expect(s).not.toContain(reason);
+      expect(s).not.toContain(staff.email);
+      expect(s).not.toContain(a.email);
+    }
+  });
+
+  it('a refused support request or a lapsed approval emits nothing', async () => {
+    const a = await newTenant('ob-support-none');
+    const res = await call(support, 'POST', `/api/v1/admin/tenants/${a.tenantId}/support-access`, {
+      reason: 'x',
+      duration_minutes: 30,
+    });
+    expect(res.status).toBe(400);
+    expect(await events(a.tenantId, 'support_access.requested')).toHaveLength(0);
+  });
+});
