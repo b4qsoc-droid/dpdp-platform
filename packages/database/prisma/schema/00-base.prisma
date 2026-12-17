@@ -1,0 +1,63 @@
+// =============================================================================
+// DPDP Platform: shared database schema (Prisma multi-file schema)
+//
+// Owner: Developer 1. All schema changes go through a PR reviewed by D1.
+// Read docs/DATABASE_SCHEMA.md before changing anything.
+//
+// Conventions (enforced in review and by `pnpm db:verify-security`):
+//  * UUIDv7 primary keys.
+//  * Every tenant-owned table has `tenant_id` and `@@unique([tenantId, id])`.
+//  * References between tenant-owned tables are composite
+//    (tenant_id, x_id) -> (tenant_id, id), so a row can never point at
+//    another tenant's row.
+//  * Every table with tenant_id gets row-level security (migration 0002).
+//  * Actor columns (*_by_id) hold users.id with no foreign key. The
+//    authoritative actor trail is audit_events.
+//  * Personal data columns ending in _enc are AES-256-GCM ciphertext.
+//    Columns ending in _hash are HMAC-SHA-256 lookup hashes. Never store raw
+//    identifiers in a _hash column.
+//  * Table and column names are snake_case.
+// =============================================================================
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---- Shared enums -----------------------------------------------------------
+
+enum ActorType {
+  USER
+  PLATFORM_STAFF
+  API_KEY
+  WEB_SDK
+  DATA_PRINCIPAL
+  SYSTEM
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}

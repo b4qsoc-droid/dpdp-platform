@@ -1,0 +1,331 @@
+// =============================================================================
+// File objects, evidence, reviews, audits/findings, audit ledger, reports.
+// Owners: D3 (evidence, review, audits, findings: M29, M30, M38, M39);
+//         D1 (audit ledger, checkpoints, report snapshots: M34).
+// =============================================================================
+
+enum FilePurpose {
+  EVIDENCE
+  DOCUMENT
+  CONSENT_IMPORT
+  DATA_IMPORT
+  REPORT
+  PRIVACY_RESPONSE
+  BRANDING
+}
+
+enum FileScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  ERROR
+}
+
+/// Metadata for an object in private S3 storage. Uploads land in the quarantine bucket
+/// and move to the main bucket only after validation and a CLEAN scan. Access is via
+/// short-lived signed URLs issued after a tenant authorisation check.
+model FileObject {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purpose      FilePurpose
+  bucket       String
+  /// Always prefixed with "t/{tenantId}/". Never derived from user input.
+  objectKey    String         @unique @map("object_key")
+  sha256       String
+  sizeBytes    BigInt         @map("size_bytes")
+  /// Detected from content (magic bytes), not taken from the client header.
+  mimeType     String         @map("mime_type")
+  /// Sanitised display name. The client's original path is discarded.
+  displayName  String         @map("display_name")
+  scanStatus   FileScanStatus @default(PENDING) @map("scan_status")
+  scannedAt    DateTime?      @map("scanned_at")
+  uploadedById String?        @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at")
+  deletedAt    DateTime?      @map("deleted_at")
+
+  evidence             Evidence[]
+  documentVersions     DocumentVersion[]
+  reportSnapshots      ReportSnapshot[]
+  consentImportBatches ConsentImportBatch[]
+  communications       Communication[]
+
+  @@unique([tenantId, id])
+  @@map("file_objects")
+}
+
+enum EvidenceType {
+  FILE
+  URL
+  SYSTEM_RECORD
+  ATTESTATION
+  SCREENSHOT
+}
+
+enum EvidenceStatus {
+  SUBMITTED
+  IN_REVIEW
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  SUPERSEDED
+}
+
+/// Evidence item (M29). sha256 and fileObjectId are immutable after insert (trigger).
+/// Evidence counts towards VERIFIED only while ACCEPTED and not expired.
+model Evidence {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title            String
+  description      String?
+  evidenceType     EvidenceType   @map("evidence_type")
+  fileObjectId     String?        @map("file_object_id") @db.Uuid
+  fileObject       FileObject?    @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
+  url              String?
+  /// Where the evidence came from, e.g. "Manual upload", "Consent ledger export", "Entra ID (P2)".
+  source           String
+  collectedAt      DateTime       @map("collected_at")
+  scopeDescription String?        @map("scope_description")
+  sha256           String
+  status           EvidenceStatus @default(SUBMITTED)
+  submittedById    String         @map("submitted_by_id") @db.Uuid
+  submittedAt      DateTime       @default(now()) @map("submitted_at")
+  expiresAt        DateTime?      @map("expires_at")
+  supersededById   String?        @map("superseded_by_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  links                 EvidenceLink[]
+  reviews               EvidenceReview[]
+  guardianVerifications GuardianVerification[]
+  privacyRequestActions PrivacyRequestAction[]
+  deletionConfirmations DeletionTask[]
+  vendorContracts       VendorContract[]
+  dpiaReports           Dpia[]
+  incidentNotifications IncidentNotification[]
+  incidentActions       IncidentAction[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, expiresAt])
+  @@map("evidence")
+}
+
+/// Maps evidence to exactly one target (CHECK constraint, migration 0002).
+model EvidenceLink {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  evidenceId  String   @map("evidence_id") @db.Uuid
+  evidence    Evidence @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+  controlId   String?  @map("control_id") @db.Uuid
+  control     Control? @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Restrict)
+  taskId      String?  @map("task_id") @db.Uuid
+  task        Task?    @relation(fields: [tenantId, taskId], references: [tenantId, id], onDelete: Restrict)
+  findingId   String?  @map("finding_id") @db.Uuid
+  finding     Finding? @relation(fields: [tenantId, findingId], references: [tenantId, id], onDelete: Restrict)
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, controlId])
+  @@map("evidence_links")
+}
+
+enum ReviewDecision {
+  APPROVED
+  REJECTED
+}
+
+/// Reviewer decision (M38). The reviewer must differ from the submitter (trigger, migration 0002).
+model EvidenceReview {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  evidenceId     String         @map("evidence_id") @db.Uuid
+  evidence       Evidence       @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+  reviewerUserId String         @map("reviewer_user_id") @db.Uuid
+  reviewer       Membership     @relation("EvidenceReviewer", fields: [tenantId, reviewerUserId], references: [tenantId, userId], onDelete: Restrict)
+  decision       ReviewDecision
+  rationale      String
+  validUntil     DateTime?      @map("valid_until")
+  reviewedAt     DateTime       @default(now()) @map("reviewed_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, evidenceId, reviewedAt])
+  @@map("evidence_reviews")
+}
+
+enum AuditType {
+  INTERNAL
+  EXTERNAL
+  SDF_INDEPENDENT
+}
+
+enum AuditStatus {
+  PLANNED
+  FIELDWORK
+  REPORTING
+  CLOSED
+}
+
+/// Audit engagement (M30). Auditors get scoped, read-only access via MembershipScope(AUDIT).
+model Audit {
+  id               String      @id @default(uuid(7)) @db.Uuid
+  tenantId         String      @map("tenant_id") @db.Uuid
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title            String
+  auditType        AuditType   @map("audit_type")
+  status           AuditStatus @default(PLANNED)
+  scopeDescription String?     @map("scope_description")
+  startsAt         DateTime?   @map("starts_at")
+  endsAt           DateTime?   @map("ends_at")
+  leadAuditorName  String?     @map("lead_auditor_name")
+  createdById      String      @map("created_by_id") @db.Uuid
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  findings Finding[]
+
+  @@unique([tenantId, id])
+  @@map("audits")
+}
+
+enum FindingStatus {
+  OPEN
+  REMEDIATION
+  RETEST
+  CLOSED
+  RISK_ACCEPTED
+}
+
+model Finding {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  auditId         String?       @map("audit_id") @db.Uuid
+  audit           Audit?        @relation(fields: [tenantId, auditId], references: [tenantId, id], onDelete: Restrict)
+  assessmentId    String?       @map("assessment_id") @db.Uuid
+  assessment      Assessment?   @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict)
+  controlId       String?       @map("control_id") @db.Uuid
+  control         Control?      @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Restrict)
+  title           String
+  description     String
+  severity        Severity
+  status          FindingStatus @default(OPEN)
+  remediationPlan String?       @map("remediation_plan")
+  ownerUserId     String?       @map("owner_user_id") @db.Uuid
+  owner           Membership?   @relation("FindingOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  dueAt           DateTime?     @map("due_at")
+  retestedAt      DateTime?     @map("retested_at")
+  retestResult    String?       @map("retest_result")
+  closedById      String?       @map("closed_by_id") @db.Uuid
+  closedAt        DateTime?     @map("closed_at")
+  createdById     String        @map("created_by_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  evidenceLinks EvidenceLink[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("findings")
+}
+
+/// Tenant-scoped append-only audit trail (M34). seq, prevHash and hash are assigned by a
+/// trigger that serialises per tenant. Never put raw personal data in metadata.
+model AuditEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  seq           BigInt    @default(0)
+  actorType     ActorType @map("actor_type")
+  actorId       String?   @map("actor_id") @db.Uuid
+  /// Dotted verb, e.g. "notice.published", "consent.withdrawn", "evidence.reviewed".
+  action        String
+  targetType    String?   @map("target_type")
+  targetId      String?   @map("target_id") @db.Uuid
+  requestId     String?   @map("request_id")
+  ipHash        String?   @map("ip_hash")
+  userAgentHash String?   @map("user_agent_hash")
+  metadata      Json      @default("{}")
+  occurredAt    DateTime  @default(now()) @map("occurred_at")
+  prevHash      String    @default("") @map("prev_hash")
+  hash          String    @default("")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, seq])
+  @@index([tenantId, occurredAt])
+  @@index([tenantId, targetType, targetId])
+  @@map("audit_events")
+}
+
+enum LedgerType {
+  AUDIT
+  CONSENT
+}
+
+/// Periodic anchor over a ledger, for tamper evidence. Export rootHash to an external store.
+model LedgerCheckpoint {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ledger       LedgerType
+  coveredUntil DateTime   @map("covered_until")
+  entryCount   BigInt     @map("entry_count")
+  rootHash     String     @map("root_hash")
+  /// Erasures applied since the previous checkpoint (counts only, no identifiers).
+  notes        String?
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, ledger, coveredUntil])
+  @@map("ledger_checkpoints")
+}
+
+enum ReportType {
+  READINESS
+  GAP_ASSESSMENT
+  ROPA
+  CONSENT_REGISTER
+  RIGHTS_REGISTER
+  GRIEVANCE_REGISTER
+  DELETION_REGISTER
+  BREACH_REGISTER
+  PROCESSOR_REGISTER
+  EVIDENCE_TRACKER
+  CONTROL_MATRIX
+  AUDIT_LOG
+}
+
+enum ReportFormat {
+  CSV
+  PDF
+  JSON
+}
+
+/// Generated report snapshot (M34). Records the source versions and limitations it reflects.
+model ReportSnapshot {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  reportType    ReportType   @map("report_type")
+  format        ReportFormat
+  status        JobStatus    @default(QUEUED)
+  parameters    Json         @default("{}")
+  assessmentId  String?      @map("assessment_id") @db.Uuid
+  assessment    Assessment?  @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict)
+  fileObjectId  String?      @map("file_object_id") @db.Uuid
+  fileObject    FileObject?  @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
+  jobRunId      String?      @map("job_run_id") @db.Uuid
+  jobRun        JobRun?      @relation(fields: [tenantId, jobRunId], references: [tenantId, id], onDelete: Restrict)
+  sha256        String?
+  limitations   String?
+  requestedById String       @map("requested_by_id") @db.Uuid
+  generatedAt   DateTime?    @map("generated_at")
+  expiresAt     DateTime?    @map("expires_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@map("report_snapshots")
+}

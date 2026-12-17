@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Generated Prisma client (regenerate with: pnpm db:generate)
+packages/database/src/generated/
+
+# Environment and secrets (NEVER commit real values)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Test artefacts
+playwright-report/
+test-results/
+blob-report/
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Local data exports: never commit personal data or client evidence
+/local-data/
+*.dump
+*.sql.gz

@@ -1,0 +1,208 @@
+// =============================================================================
+// Platform-level (not tenant-owned) tables.
+// Identity tables follow the Better Auth 1.7 core + two-factor plugin schema.
+// Step 6 checks them against `@better-auth/cli generate`.
+// DB role access: dpdp_auth = identity tables; dpdp_platform = platform tables;
+// dpdp_app = read-only, filtered access (see migration 0002).
+// =============================================================================
+
+// ---- Identity (Better Auth) -------------------------------------------------
+
+model User {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  name             String
+  email            String   @unique
+  emailVerified    Boolean  @default(false) @map("email_verified")
+  image            String?
+  twoFactorEnabled Boolean  @default(false) @map("two_factor_enabled")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  sessions         Session[]
+  accounts         Account[]
+  twoFactors       TwoFactor[]
+  memberships      Membership[]
+  platformStaff    PlatformStaff?
+  termsAcceptances TermsAcceptance[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model TwoFactor {
+  id          String @id @default(uuid(7)) @db.Uuid
+  userId      String @map("user_id") @db.Uuid
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secret      String
+  backupCodes String @map("backup_codes")
+
+  @@index([userId])
+  @@map("two_factors")
+}
+
+// ---- Platform operator ------------------------------------------------------
+
+enum PlatformRole {
+  SUPER_ADMIN
+  OPERATOR
+  SUPPORT
+}
+
+/// Platform operator staff. Holds no tenant data access by default.
+/// Tenant access needs an approved, time-bound SupportAccessGrant.
+model PlatformStaff {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  userId      String       @unique @map("user_id") @db.Uuid
+  user        User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role        PlatformRole
+  isActive    Boolean      @default(true) @map("is_active")
+  createdById String?      @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@map("platform_staff")
+}
+
+/// Append-only log of operator actions (tenant lifecycle, plan changes, support access).
+/// Hash-chained platform-wide by a database trigger (migration 0002).
+model PlatformAuditEvent {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  seq        BigInt    @default(0)
+  actorType  ActorType @map("actor_type")
+  actorId    String?   @map("actor_id") @db.Uuid
+  action     String
+  targetType String?   @map("target_type")
+  targetId   String?   @map("target_id")
+  tenantRef  String?   @map("tenant_ref") @db.Uuid
+  requestId  String?   @map("request_id")
+  ipHash     String?   @map("ip_hash")
+  metadata   Json      @default("{}")
+  occurredAt DateTime  @default(now()) @map("occurred_at")
+  prevHash   String    @default("") @map("prev_hash")
+  hash       String    @default("")
+
+  @@unique([seq])
+  @@index([tenantRef, occurredAt])
+  @@map("platform_audit_events")
+}
+
+// ---- Plans & entitlements (catalogue; tenant subscriptions live in 02-tenancy) ----
+
+model Plan {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  code          String            @unique
+  name          String
+  description   String?
+  isTrial       Boolean           @default(false) @map("is_trial")
+  trialDays     Int?              @map("trial_days")
+  isActive      Boolean           @default(true) @map("is_active")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  entitlements  PlanEntitlement[]
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+/// Feature flag or numeric limit granted by a plan. Checked server-side only.
+/// featureKey examples: module.consent, module.ropa, limit.applications, limit.users.
+model PlanEntitlement {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  planId     String  @map("plan_id") @db.Uuid
+  plan       Plan    @relation(fields: [planId], references: [id], onDelete: Cascade)
+  featureKey String  @map("feature_key")
+  enabled    Boolean @default(true)
+  limitValue Int?    @map("limit_value")
+
+  @@unique([planId, featureKey])
+  @@map("plan_entitlements")
+}
+
+// ---- Platform agreements (our own terms, DPA, privacy notice) ----------------
+
+enum AgreementType {
+  TERMS_OF_SERVICE
+  DATA_PROCESSING_AGREEMENT
+  PLATFORM_PRIVACY_NOTICE
+  ACCEPTABLE_USE_POLICY
+}
+
+/// Versioned agreement text. Immutable once effective (trigger, migration 0002).
+model AgreementDocument {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  type             AgreementType
+  version          String
+  title            String
+  contentHash      String            @map("content_hash")
+  objectKey        String?           @map("object_key")
+  effectiveAt      DateTime          @map("effective_at")
+  approvedById     String?           @map("approved_by_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at")
+  termsAcceptances TermsAcceptance[]
+  tenantAgreements TenantAgreement[]
+
+  @@unique([type, version])
+  @@map("agreement_documents")
+}
+
+/// A user accepting platform terms at signup (before any tenant exists).
+model TermsAcceptance {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  userId              String            @map("user_id") @db.Uuid
+  user                User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  agreementDocumentId String            @map("agreement_document_id") @db.Uuid
+  agreementDocument   AgreementDocument @relation(fields: [agreementDocumentId], references: [id], onDelete: Restrict)
+  acceptedAt          DateTime          @default(now()) @map("accepted_at")
+  ipHash              String?           @map("ip_hash")
+  userAgentHash       String?           @map("user_agent_hash")
+
+  @@unique([userId, agreementDocumentId])
+  @@map("terms_acceptances")
+}

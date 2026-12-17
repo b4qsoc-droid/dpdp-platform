@@ -1,0 +1,410 @@
+// =============================================================================
+// Tenancy, access, onboarding, subscriptions and support access. Owner: D1.
+// Modules: M01 Super Admin, M02 Onboarding, M03 Subscriptions, M05 RBAC, M35 Languages.
+// =============================================================================
+
+enum TenantStatus {
+  PENDING_VERIFICATION
+  PROVISIONED
+  CONFIGURING
+  ACTIVE
+  SUSPENDED
+  OFFBOARDING
+  CLOSED
+}
+
+/// Root of tenant isolation. "ACTIVE" means configuration is verified. It is
+/// NOT a legal compliance status.
+model Tenant {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  slug            String       @unique
+  name            String
+  status          TenantStatus @default(PENDING_VERIFICATION)
+  /// Client-supplied idempotency key for POST /tenants (stops duplicate provisioning, T01).
+  provisioningKey String       @unique @map("provisioning_key")
+  createdById     String       @map("created_by_id") @db.Uuid
+  suspendedAt     DateTime?    @map("suspended_at")
+  suspendedReason String?      @map("suspended_reason")
+  offboardingAt   DateTime?    @map("offboarding_at")
+  closedAt        DateTime?    @map("closed_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  // --- 02-tenancy (D1)
+  profile                      TenantProfile?
+  languages                    TenantLanguage[]
+  departments                  Department[]
+  memberships                  Membership[]
+  membershipScopes             MembershipScope[]
+  invitations                  Invitation[]
+  agreements                   TenantAgreement[]
+  subscriptions                Subscription[]
+  entitlementOverrides         EntitlementOverride[]
+  usageCounters                UsageCounter[]
+  supportAccessGrants          SupportAccessGrant[]
+  // --- 10-consent (D2)
+  applications                 Application[]
+  applicationDomains           ApplicationDomain[]
+  apiKeys                      ApiKey[]
+  dataElements                 DataElement[]
+  purposes                     Purpose[]
+  purposeVersions              PurposeVersion[]
+  purposeVersionDataElements   PurposeVersionDataElement[]
+  notices                      Notice[]
+  noticeVersions               NoticeVersion[]
+  noticeVersionPurposes        NoticeVersionPurpose[]
+  subjects                     Subject[]
+  consentReceipts              ConsentReceipt[]
+  consentEvents                ConsentEvent[]
+  consentStates                ConsentState[]
+  consentImportBatches         ConsentImportBatch[]
+  processingDecisions          ProcessingDecision[]
+  cookieCategories             CookieCategory[]
+  trackers                     Tracker[]
+  scanRuns                     ScanRun[]
+  scanFindings                 ScanFinding[]
+  guardianVerifications        GuardianVerification[]
+  // --- 11-privacy (D2)
+  privacyCentre                PrivacyCentre?
+  privacyRequests              PrivacyRequest[]
+  privacyRequestEvents         PrivacyRequestEvent[]
+  privacyRequestActions        PrivacyRequestAction[]
+  identityVerifications        IdentityVerification[]
+  communications               Communication[]
+  nominations                  Nomination[]
+  grievances                   Grievance[]
+  grievanceEvents              GrievanceEvent[]
+  // --- 20-governance (D3)
+  classifications              Classification[]
+  dataAssets                   DataAsset[]
+  dataAssetElements            DataAssetElement[]
+  processingActivities         ProcessingActivity[]
+  processingActivityElements   ProcessingActivityElement[]
+  processingActivityAssets     ProcessingActivityAsset[]
+  processingActivityRecipients ProcessingActivityRecipient[]
+  recipients                   Recipient[]
+  dataFlows                    DataFlow[]
+  retentionRules               RetentionRule[]
+  legalHolds                   LegalHold[]
+  deletionTasks                DeletionTask[]
+  // --- 21-risk (D3)
+  vendors                      Vendor[]
+  vendorContracts              VendorContract[]
+  vendorAssessments            VendorAssessment[]
+  risks                        Risk[]
+  dpias                        Dpia[]
+  incidents                    Incident[]
+  incidentDataElements         IncidentDataElement[]
+  incidentNotifications        IncidentNotification[]
+  incidentActions              IncidentAction[]
+  // --- 30-compliance (D1)
+  assessments                  Assessment[]
+  applicabilityAnswers         ApplicabilityAnswer[]
+  controls                     Control[]
+  controlStatusEvents          ControlStatusEvent[]
+  readinessResults             ReadinessResult[]
+  tasks                        Task[]
+  documents                    Document[]
+  documentVersions             DocumentVersion[]
+  documentControls             DocumentControl[]
+  // --- 31-evidence-audit (D3 evidence/audit work; D1 audit ledger/reports)
+  fileObjects                  FileObject[]
+  evidence                     Evidence[]
+  evidenceLinks                EvidenceLink[]
+  evidenceReviews              EvidenceReview[]
+  audits                       Audit[]
+  findings                     Finding[]
+  auditEvents                  AuditEvent[]
+  ledgerCheckpoints            LedgerCheckpoint[]
+  reportSnapshots              ReportSnapshot[]
+  // --- 40-platform-services (D1; webhooks D2)
+  integrations                 Integration[]
+  encryptedCredentials         EncryptedCredential[]
+  outboxEvents                 OutboxEvent[]
+  webhookEndpoints             WebhookEndpoint[]
+  webhookDeliveries            WebhookDelivery[]
+  jobRuns                      JobRun[]
+  notifications                Notification[]
+  idempotencyRecords           IdempotencyRecord[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+/// Organisation profile and published privacy contact (S8(9); Rule 9).
+model TenantProfile {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  tenantId            String   @unique @map("tenant_id") @db.Uuid
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  legalName           String   @map("legal_name")
+  registrationNumber  String?  @map("registration_number")
+  industry            String?
+  countryCode         String   @default("IN") @map("country_code")
+  registeredAddress   String?  @map("registered_address")
+  defaultLocale       String   @default("en-IN") @map("default_locale")
+  timezone            String   @default("Asia/Kolkata")
+  /// Business contact for Data Principal questions (Rule 9). Published on the privacy centre.
+  privacyContactName  String?  @map("privacy_contact_name")
+  privacyContactEmail String?  @map("privacy_contact_email")
+  privacyContactPhone String?  @map("privacy_contact_phone")
+  /// Grievance response period in days, published to Data Principals. App enforces max 90 (Rule 14).
+  grievanceSlaDays    Int      @default(30) @map("grievance_sla_days")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@map("tenant_profiles")
+}
+
+/// Languages approved for this tenant's notices and portal (M35).
+/// Only approved languages are offered to Data Principals.
+model TenantLanguage {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  locale       String
+  isApproved   Boolean   @default(false) @map("is_approved")
+  approvedById String?   @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime? @map("approved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, locale])
+  @@map("tenant_languages")
+}
+
+model Department {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  tenantId    String      @map("tenant_id") @db.Uuid
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
+  ownerUserId String?     @map("owner_user_id") @db.Uuid
+  owner       Membership? @relation("DepartmentOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  dataAssets           DataAsset[]
+  processingActivities ProcessingActivity[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("departments")
+}
+
+enum MembershipRole {
+  CLIENT_ADMIN
+  PRIVACY_OFFICER
+  CONSULTANT
+  DEPARTMENT_OWNER
+  AUDITOR
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+/// A user's role in one tenant. Authorisation is always derived server-side from this row.
+model Membership {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  userId      String           @map("user_id") @db.Uuid
+  user        User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role        MembershipRole
+  status      MembershipStatus @default(ACTIVE)
+  invitedById String?          @map("invited_by_id") @db.Uuid
+  revokedById String?          @map("revoked_by_id") @db.Uuid
+  revokedAt   DateTime?        @map("revoked_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  scopes MembershipScope[]
+
+  ownedDepartments          Department[]         @relation("DepartmentOwner")
+  ownedPurposes             Purpose[]            @relation("PurposeOwner")
+  assignedPrivacyRequests   PrivacyRequest[]     @relation("PrivacyRequestAssignee")
+  assignedGrievances        Grievance[]          @relation("GrievanceAssignee")
+  ownedDataAssets           DataAsset[]          @relation("DataAssetOwner")
+  ownedProcessingActivities ProcessingActivity[] @relation("ProcessingActivityOwner")
+  ownedVendors              Vendor[]             @relation("VendorOwner")
+  ownedRisks                Risk[]               @relation("RiskOwner")
+  ledIncidents              Incident[]           @relation("IncidentLead")
+  ownedControls             Control[]            @relation("ControlOwner")
+  assignedTasks             Task[]               @relation("TaskAssignee")
+  ownedDocuments            Document[]           @relation("DocumentOwner")
+  ownedFindings             Finding[]            @relation("FindingOwner")
+  evidenceReviews           EvidenceReview[]     @relation("EvidenceReviewer")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+enum MembershipScopeType {
+  DEPARTMENT
+  MODULE
+  AUDIT
+  ASSESSMENT
+}
+
+/// Narrows a membership (department owner, auditor, consultant) to specific objects.
+/// No scope rows = the role's default scope.
+model MembershipScope {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  membershipId String              @map("membership_id") @db.Uuid
+  membership   Membership          @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Cascade)
+  scopeType    MembershipScopeType @map("scope_type")
+  /// Department/Audit/Assessment id, or module key such as "privacy_requests".
+  scopeValue   String              @map("scope_value")
+  expiresAt    DateTime?           @map("expires_at")
+  createdById  String?             @map("created_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, membershipId, scopeType, scopeValue])
+  @@map("membership_scopes")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+model Invitation {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  email          String
+  role           MembershipRole
+  /// SHA-256 of the single-use invitation token. The raw token is only sent by email.
+  tokenHash      String           @unique @map("token_hash")
+  status         InvitationStatus @default(PENDING)
+  /// Optional scopes applied on acceptance, e.g. [{"scopeType":"DEPARTMENT","scopeValue":"<uuid>"}].
+  scopes         Json             @default("[]")
+  expiresAt      DateTime         @map("expires_at")
+  invitedById    String           @map("invited_by_id") @db.Uuid
+  acceptedAt     DateTime?        @map("accepted_at")
+  acceptedUserId String?          @map("accepted_user_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, email])
+  @@map("invitations")
+}
+
+/// The tenant accepting a versioned DPA / service agreement (M02).
+model TenantAgreement {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  tenant              Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  agreementDocumentId String            @map("agreement_document_id") @db.Uuid
+  agreementDocument   AgreementDocument @relation(fields: [agreementDocumentId], references: [id], onDelete: Restrict)
+  acceptedById        String            @map("accepted_by_id") @db.Uuid
+  acceptedAt          DateTime          @default(now()) @map("accepted_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, agreementDocumentId])
+  @@map("tenant_agreements")
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
+}
+
+/// Manual plan activation in Phase 1. Payments are P2 (externalRef reserved for a billing provider).
+model Subscription {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  tenantId         String             @map("tenant_id") @db.Uuid
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  planId           String             @map("plan_id") @db.Uuid
+  plan             Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status           SubscriptionStatus
+  startsAt         DateTime           @map("starts_at")
+  trialEndsAt      DateTime?          @map("trial_ends_at")
+  currentPeriodEnd DateTime?          @map("current_period_end")
+  cancelledAt      DateTime?          @map("cancelled_at")
+  activatedById    String?            @map("activated_by_id") @db.Uuid
+  externalRef      String?            @map("external_ref")
+  notes            String?
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("subscriptions")
+}
+
+/// Per-tenant override of a plan entitlement (set by Super Admin).
+model EntitlementOverride {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  featureKey  String    @map("feature_key")
+  enabled     Boolean
+  limitValue  Int?      @map("limit_value")
+  reason      String
+  expiresAt   DateTime? @map("expires_at")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, featureKey])
+  @@map("entitlement_overrides")
+}
+
+model UsageCounter {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  metric    String
+  /// Period bucket, e.g. "2027-01" for monthly or "total".
+  period    String
+  value     BigInt   @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, metric, period])
+  @@map("usage_counters")
+}
+
+enum SupportAccessStatus {
+  REQUESTED
+  APPROVED
+  DENIED
+  REVOKED
+  EXPIRED
+}
+
+/// Time-bound support access to tenant data. A client admin must approve it,
+/// and it is visible to the tenant (M01).
+model SupportAccessGrant {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  staffUserId String              @map("staff_user_id") @db.Uuid
+  reason      String
+  /// Read-only unless the client admin explicitly grants write.
+  allowWrite  Boolean             @default(false) @map("allow_write")
+  status      SupportAccessStatus @default(REQUESTED)
+  requestedAt DateTime            @default(now()) @map("requested_at")
+  decidedById String?             @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?           @map("decided_at")
+  startsAt    DateTime?           @map("starts_at")
+  expiresAt   DateTime?           @map("expires_at")
+  revokedAt   DateTime?           @map("revoked_at")
+
+  @@unique([tenantId, id])
+  @@index([staffUserId, status])
+  @@map("support_access_grants")
+}

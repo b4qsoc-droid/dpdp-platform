@@ -1,0 +1,378 @@
+// =============================================================================
+// Data inventory, classification, RoPA, data mapping, retention, legal holds, erasure.
+// Owner: D3. Modules: M17 Inventory, M18 Discovery (P2), M19 Classification,
+//        M20 RoPA, M21 Data mapping, M22 Retention, M23 Erasure.
+// Legal references: S8(7); Rule 8. A scheduler creates review tasks and never deletes
+// data on its own.
+// =============================================================================
+
+/// Configurable classification category, e.g. "Financial", "Health", "Children".
+/// Findings are validated by a person. The platform does not classify data automatically.
+model Classification {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
+  description String?
+  riskLevel   Severity @map("risk_level")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  dataElements DataElement[]
+  dataAssets   DataAsset[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("classifications")
+}
+
+enum DataAssetType {
+  APPLICATION
+  DATABASE
+  FILE_STORE
+  SAAS_SERVICE
+  DEVICE
+  PAPER_RECORDS
+  OTHER
+}
+
+enum RecordStatus {
+  ACTIVE
+  RETIRED
+}
+
+/// Inventory entry: where personal data is held (M17).
+model DataAsset {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  tenantId           String          @map("tenant_id") @db.Uuid
+  tenant             Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name               String
+  assetType          DataAssetType   @map("asset_type")
+  description        String?
+  /// Where the data originates, e.g. "Website signup form".
+  source             String?
+  departmentId       String?         @map("department_id") @db.Uuid
+  department         Department?     @relation(fields: [tenantId, departmentId], references: [tenantId, id], onDelete: Restrict)
+  ownerUserId        String?         @map("owner_user_id") @db.Uuid
+  owner              Membership?     @relation("DataAssetOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  classificationId   String?         @map("classification_id") @db.Uuid
+  classification     Classification? @relation(fields: [tenantId, classificationId], references: [tenantId, id], onDelete: Restrict)
+  hostingVendorId    String?         @map("hosting_vendor_id") @db.Uuid
+  hostingVendor      Vendor?         @relation(fields: [tenantId, hostingVendorId], references: [tenantId, id], onDelete: Restrict)
+  storageLocation    String?         @map("storage_location")
+  hostingCountryCode String?         @map("hosting_country_code")
+  /// Safeguards in place (free text in Phase 1; mapped to Rule 6 controls via evidence).
+  safeguards         String?
+  status             RecordStatus    @default(ACTIVE)
+  createdById        String          @map("created_by_id") @db.Uuid
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  elements      DataAssetElement[]
+  activityLinks ProcessingActivityAsset[]
+  flowsOut      DataFlow[]                @relation("FlowSource")
+  flowsIn       DataFlow[]                @relation("FlowDestination")
+  legalHolds    LegalHold[]
+  deletionTasks DeletionTask[]
+  risks         Risk[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("data_assets")
+}
+
+model DataAssetElement {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  dataAssetId   String      @map("data_asset_id") @db.Uuid
+  dataAsset     DataAsset   @relation(fields: [tenantId, dataAssetId], references: [tenantId, id], onDelete: Cascade)
+  dataElementId String      @map("data_element_id") @db.Uuid
+  dataElement   DataElement @relation(fields: [tenantId, dataElementId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dataAssetId, dataElementId])
+  @@map("data_asset_elements")
+}
+
+enum ReviewableStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+/// Record of Processing Activity (M20): maps an activity to its lawful ground, purpose, data,
+/// systems, recipients, transfers and retention.
+model ProcessingActivity {
+  id                      String               @id @default(uuid(7)) @db.Uuid
+  tenantId                String               @map("tenant_id") @db.Uuid
+  tenant                  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name                    String
+  description             String?
+  purposeId               String?              @map("purpose_id") @db.Uuid
+  purpose                 Purpose?             @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  lawfulGround            LawfulGround         @map("lawful_ground")
+  legitimateUseClause     LegitimateUseClause? @map("legitimate_use_clause")
+  groundRationale         String?              @map("ground_rationale")
+  /// Free-form categories, e.g. ["customers", "employees"].
+  dataPrincipalCategories String[]             @map("data_principal_categories")
+  involvesChildrenData    Boolean              @default(false) @map("involves_children_data")
+  involvesCrossBorder     Boolean              @default(false) @map("involves_cross_border")
+  crossBorderCountryCodes String[]             @map("cross_border_country_codes")
+  departmentId            String?              @map("department_id") @db.Uuid
+  department              Department?          @relation(fields: [tenantId, departmentId], references: [tenantId, id], onDelete: Restrict)
+  ownerUserId             String?              @map("owner_user_id") @db.Uuid
+  owner                   Membership?          @relation("ProcessingActivityOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  retentionRuleId         String?              @map("retention_rule_id") @db.Uuid
+  retentionRule           RetentionRule?       @relation(fields: [tenantId, retentionRuleId], references: [tenantId, id], onDelete: Restrict)
+  status                  ReviewableStatus     @default(DRAFT)
+  approvedById            String?              @map("approved_by_id") @db.Uuid
+  approvedAt              DateTime?            @map("approved_at")
+  nextReviewAt            DateTime?            @map("next_review_at")
+  createdById             String               @map("created_by_id") @db.Uuid
+  createdAt               DateTime             @default(now()) @map("created_at")
+  updatedAt               DateTime             @updatedAt @map("updated_at")
+
+  elements   ProcessingActivityElement[]
+  assets     ProcessingActivityAsset[]
+  recipients ProcessingActivityRecipient[]
+  dataFlows  DataFlow[]
+  legalHolds LegalHold[]
+  risks      Risk[]
+  dpias      Dpia[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("processing_activities")
+}
+
+model ProcessingActivityElement {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  tenantId             String             @map("tenant_id") @db.Uuid
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  processingActivityId String             @map("processing_activity_id") @db.Uuid
+  processingActivity   ProcessingActivity @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Cascade)
+  dataElementId        String             @map("data_element_id") @db.Uuid
+  dataElement          DataElement        @relation(fields: [tenantId, dataElementId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, processingActivityId, dataElementId])
+  @@map("processing_activity_elements")
+}
+
+model ProcessingActivityAsset {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  tenantId             String             @map("tenant_id") @db.Uuid
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  processingActivityId String             @map("processing_activity_id") @db.Uuid
+  processingActivity   ProcessingActivity @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Cascade)
+  dataAssetId          String             @map("data_asset_id") @db.Uuid
+  dataAsset            DataAsset          @relation(fields: [tenantId, dataAssetId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, processingActivityId, dataAssetId])
+  @@map("processing_activity_assets")
+}
+
+model ProcessingActivityRecipient {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  tenantId             String             @map("tenant_id") @db.Uuid
+  tenant               Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  processingActivityId String             @map("processing_activity_id") @db.Uuid
+  processingActivity   ProcessingActivity @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Cascade)
+  recipientId          String             @map("recipient_id") @db.Uuid
+  recipient            Recipient          @relation(fields: [tenantId, recipientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, processingActivityId, recipientId])
+  @@map("processing_activity_recipients")
+}
+
+enum RecipientType {
+  DATA_PROCESSOR
+  DATA_FIDUCIARY
+  GOVERNMENT_AUTHORITY
+  INTERNAL_TEAM
+  OTHER
+}
+
+model Recipient {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name          String
+  recipientType RecipientType @map("recipient_type")
+  vendorId      String?       @map("vendor_id") @db.Uuid
+  vendor        Vendor?       @relation(fields: [tenantId, vendorId], references: [tenantId, id], onDelete: Restrict)
+  countryCode   String?       @map("country_code")
+  description   String?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  activityLinks ProcessingActivityRecipient[]
+  dataFlows     DataFlow[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("recipients")
+}
+
+/// Source -> destination relationship (asset or external recipient) for data mapping (M21).
+model DataFlow {
+  id                     String              @id @default(uuid(7)) @db.Uuid
+  tenantId               String              @map("tenant_id") @db.Uuid
+  tenant                 Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sourceAssetId          String              @map("source_asset_id") @db.Uuid
+  sourceAsset            DataAsset           @relation("FlowSource", fields: [tenantId, sourceAssetId], references: [tenantId, id], onDelete: Restrict)
+  destinationAssetId     String?             @map("destination_asset_id") @db.Uuid
+  destinationAsset       DataAsset?          @relation("FlowDestination", fields: [tenantId, destinationAssetId], references: [tenantId, id], onDelete: Restrict)
+  recipientId            String?             @map("recipient_id") @db.Uuid
+  recipient              Recipient?          @relation(fields: [tenantId, recipientId], references: [tenantId, id], onDelete: Restrict)
+  processingActivityId   String?             @map("processing_activity_id") @db.Uuid
+  processingActivity     ProcessingActivity? @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Restrict)
+  dataDescription        String              @map("data_description")
+  transferMethod         String?             @map("transfer_method")
+  frequency              String?
+  isCrossBorder          Boolean             @default(false) @map("is_cross_border")
+  destinationCountryCode String?             @map("destination_country_code")
+  createdAt              DateTime            @default(now()) @map("created_at")
+  updatedAt              DateTime            @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@map("data_flows")
+}
+
+enum RetentionTrigger {
+  FROM_COLLECTION
+  PURPOSE_COMPLETION
+  LAST_INTERACTION
+  CONTRACT_END
+  CONSENT_WITHDRAWAL
+  STATUTORY_PERIOD
+  MANUAL_REVIEW
+}
+
+/// Retention rule (M22). Do not apply a single blanket deletion period: Rule 8(3) and
+/// sectoral laws set specific minimum retention. The legal owner approves each rule.
+model RetentionRule {
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  tenantId              String           @map("tenant_id") @db.Uuid
+  tenant                Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name                  String
+  description           String?
+  trigger               RetentionTrigger
+  retentionPeriodDays   Int?             @map("retention_period_days")
+  /// Statute, contract or policy that justifies the period.
+  legalBasis            String           @map("legal_basis")
+  minimumRetentionNote  String?          @map("minimum_retention_note")
+  /// True only for classes of processing where Rule 8(2) advance erasure intimation applies.
+  requiresAdvanceNotice Boolean          @default(false) @map("requires_advance_notice")
+  advanceNoticeHours    Int?             @map("advance_notice_hours")
+  reviewIntervalDays    Int?             @map("review_interval_days")
+  isActive              Boolean          @default(true) @map("is_active")
+  approvedById          String?          @map("approved_by_id") @db.Uuid
+  approvedAt            DateTime?        @map("approved_at")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  processingActivities ProcessingActivity[]
+  deletionTasks        DeletionTask[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("retention_rules")
+}
+
+enum LegalHoldStatus {
+  ACTIVE
+  RELEASED
+}
+
+/// An active hold blocks deletion tasks within its scope (T08).
+model LegalHold {
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  tenantId             String              @map("tenant_id") @db.Uuid
+  tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name                 String
+  reason               String
+  status               LegalHoldStatus     @default(ACTIVE)
+  subjectId            String?             @map("subject_id") @db.Uuid
+  subject              Subject?            @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  dataAssetId          String?             @map("data_asset_id") @db.Uuid
+  dataAsset            DataAsset?          @relation(fields: [tenantId, dataAssetId], references: [tenantId, id], onDelete: Restrict)
+  processingActivityId String?             @map("processing_activity_id") @db.Uuid
+  processingActivity   ProcessingActivity? @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Restrict)
+  scopeDescription     String?             @map("scope_description")
+  startsAt             DateTime            @default(now()) @map("starts_at")
+  releasedAt           DateTime?           @map("released_at")
+  createdById          String              @map("created_by_id") @db.Uuid
+  releasedById         String?             @map("released_by_id") @db.Uuid
+
+  blockedDeletionTasks DeletionTask[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("legal_holds")
+}
+
+enum DeletionSource {
+  RETENTION_REVIEW
+  PRIVACY_REQUEST
+  CONSENT_WITHDRAWAL
+  MANUAL
+}
+
+enum DeletionTaskStatus {
+  PENDING_REVIEW
+  BLOCKED_BY_HOLD
+  AWAITING_ADVANCE_NOTICE
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// Erasure work item (M23). Executed manually in Phase 1. Records scope, approval, operator,
+/// time and confirmation evidence. A processor task is a child task with vendorId set.
+model DeletionTask {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  tenantId               String             @map("tenant_id") @db.Uuid
+  tenant                 Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  source                 DeletionSource
+  status                 DeletionTaskStatus @default(PENDING_REVIEW)
+  retentionRuleId        String?            @map("retention_rule_id") @db.Uuid
+  retentionRule          RetentionRule?     @relation(fields: [tenantId, retentionRuleId], references: [tenantId, id], onDelete: Restrict)
+  privacyRequestId       String?            @map("privacy_request_id") @db.Uuid
+  privacyRequest         PrivacyRequest?    @relation(fields: [tenantId, privacyRequestId], references: [tenantId, id], onDelete: Restrict)
+  subjectId              String?            @map("subject_id") @db.Uuid
+  subject                Subject?           @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  dataAssetId            String?            @map("data_asset_id") @db.Uuid
+  dataAsset              DataAsset?         @relation(fields: [tenantId, dataAssetId], references: [tenantId, id], onDelete: Restrict)
+  vendorId               String?            @map("vendor_id") @db.Uuid
+  vendor                 Vendor?            @relation(fields: [tenantId, vendorId], references: [tenantId, id], onDelete: Restrict)
+  parentTaskId           String?            @map("parent_task_id") @db.Uuid
+  parentTask             DeletionTask?      @relation("DeletionSubtasks", fields: [tenantId, parentTaskId], references: [tenantId, id], onDelete: Restrict)
+  scopeDescription       String             @map("scope_description")
+  dueAt                  DateTime?          @map("due_at")
+  advanceNoticeSentAt    DateTime?          @map("advance_notice_sent_at")
+  holdCheckedAt          DateTime?          @map("hold_checked_at")
+  blockedByHoldId        String?            @map("blocked_by_hold_id") @db.Uuid
+  blockedByHold          LegalHold?         @relation(fields: [tenantId, blockedByHoldId], references: [tenantId, id], onDelete: Restrict)
+  approvedById           String?            @map("approved_by_id") @db.Uuid
+  approvedAt             DateTime?          @map("approved_at")
+  executedById           String?            @map("executed_by_id") @db.Uuid
+  executedAt             DateTime?          @map("executed_at")
+  confirmationEvidenceId String?            @map("confirmation_evidence_id") @db.Uuid
+  confirmationEvidence   Evidence?          @relation(fields: [tenantId, confirmationEvidenceId], references: [tenantId, id], onDelete: Restrict)
+  notes                  String?
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  subtasks DeletionTask[] @relation("DeletionSubtasks")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, dueAt])
+  @@map("deletion_tasks")
+}

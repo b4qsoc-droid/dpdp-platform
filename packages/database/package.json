@@ -1,0 +1,34 @@
+{
+  "name": "@dpdp/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared PostgreSQL schema, migrations, tenant isolation and Prisma client. Owner: Developer 1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "db:validate": "prisma validate",
+    "db:format": "prisma format",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:studio": "prisma studio",
+    "db:verify-security": "tsx scripts/verify-security.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "dotenv": "18.0.10",
+    "prisma": "7.10.1",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3"
+  }
+}

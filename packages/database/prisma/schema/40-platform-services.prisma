@@ -1,0 +1,263 @@
+// =============================================================================
+// Integrations, encrypted credentials, transactional outbox, webhooks, job runs,
+// notifications and API idempotency. Owner: D1 (webhooks: D2, M32).
+// Modules: M33 Notifications, M32 Developer centre (webhooks), integration framework.
+// =============================================================================
+
+enum IntegrationProvider {
+  SMTP
+  MICROSOFT_365
+  GITHUB
+  JIRA
+  CUSTOM
+}
+
+enum IntegrationStatus {
+  DRAFT
+  ACTIVE
+  ERROR
+  DISABLED
+}
+
+/// Connector configuration. config holds non-secret settings only. Secrets are in
+/// EncryptedCredential. P2 connectors (M365/GitHub/Jira) are feature-flagged.
+model Integration {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  tenantId      String              @map("tenant_id") @db.Uuid
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  provider      IntegrationProvider
+  name          String
+  status        IntegrationStatus   @default(DRAFT)
+  config        Json                @default("{}")
+  /// Granted OAuth scopes, recorded for least-privilege review.
+  grantedScopes String[]            @map("granted_scopes")
+  lastSyncAt    DateTime?           @map("last_sync_at")
+  lastError     String?             @map("last_error")
+  createdById   String              @map("created_by_id") @db.Uuid
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  credentials EncryptedCredential[]
+
+  @@unique([tenantId, id])
+  @@map("integrations")
+}
+
+enum CredentialPurpose {
+  INTEGRATION_TOKEN
+  INTEGRATION_REFRESH_TOKEN
+  WEBHOOK_SIGNING_SECRET
+  SMTP_PASSWORD
+}
+
+/// Envelope-encrypted secret. ciphertext = AES-256-GCM(iv || tag || data) under
+/// FIELD_ENCRYPTION_KEY_V{keyVersion} (production: KMS-wrapped data key).
+/// The plaintext is never logged or returned by any API.
+model EncryptedCredential {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  tenantId      String            @map("tenant_id") @db.Uuid
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purpose       CredentialPurpose
+  integrationId String?           @map("integration_id") @db.Uuid
+  integration   Integration?      @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  ciphertext    Bytes
+  keyVersion    Int               @map("key_version")
+  expiresAt     DateTime?         @map("expires_at")
+  revokedAt     DateTime?         @map("revoked_at")
+  createdById   String?           @map("created_by_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  webhookEndpointsCurrent  WebhookEndpoint[] @relation("WebhookCurrentSecret")
+  webhookEndpointsPrevious WebhookEndpoint[] @relation("WebhookPreviousSecret")
+
+  @@unique([tenantId, id])
+  @@map("encrypted_credentials")
+}
+
+/// Transactional outbox: written in the same transaction as the domain change and
+/// dispatched to BullMQ by the worker. Guarantees at-least-once delivery.
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// e.g. "consent.withdrawn", "privacy_request.created", "incident.aware".
+  eventType     String    @map("event_type")
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  /// Safe payload: identifiers and status only, no raw personal data.
+  payload       Json
+  occurredAt    DateTime  @default(now()) @map("occurred_at")
+  dispatchedAt  DateTime? @map("dispatched_at")
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  webhookDeliveries WebhookDelivery[]
+
+  @@unique([tenantId, id])
+  @@index([dispatchedAt, occurredAt])
+  @@map("outbox_events")
+}
+
+enum WebhookEndpointStatus {
+  ACTIVE
+  DISABLED
+  FAILING
+}
+
+/// Signed webhook subscription (M32). Payloads are signed with HMAC-SHA-256 and a timestamp.
+/// During rotation, the previous secret stays valid until previousSecretValidUntil.
+model WebhookEndpoint {
+  id                       String                @id @default(uuid(7)) @db.Uuid
+  tenantId                 String                @map("tenant_id") @db.Uuid
+  tenant                   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId            String?               @map("application_id") @db.Uuid
+  application              Application?          @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  /// HTTPS only. Private/loopback/link-local targets are rejected (SSRF protection).
+  url                      String
+  description              String?
+  eventTypes               String[]              @map("event_types")
+  status                   WebhookEndpointStatus @default(ACTIVE)
+  signingSecretId          String                @map("signing_secret_id") @db.Uuid
+  signingSecret            EncryptedCredential   @relation("WebhookCurrentSecret", fields: [tenantId, signingSecretId], references: [tenantId, id], onDelete: Restrict)
+  previousSigningSecretId  String?               @map("previous_signing_secret_id") @db.Uuid
+  previousSigningSecret    EncryptedCredential?  @relation("WebhookPreviousSecret", fields: [tenantId, previousSigningSecretId], references: [tenantId, id], onDelete: Restrict)
+  previousSecretValidUntil DateTime?             @map("previous_secret_valid_until")
+  consecutiveFailures      Int                   @default(0) @map("consecutive_failures")
+  createdById              String                @map("created_by_id") @db.Uuid
+  createdAt                DateTime              @default(now()) @map("created_at")
+  updatedAt                DateTime              @updatedAt @map("updated_at")
+
+  deliveries WebhookDelivery[]
+
+  @@unique([tenantId, id])
+  @@map("webhook_endpoints")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  RETRYING
+  FAILED
+  DEAD_LETTERED
+}
+
+model WebhookDelivery {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  endpointId      String                @map("endpoint_id") @db.Uuid
+  endpoint        WebhookEndpoint       @relation(fields: [tenantId, endpointId], references: [tenantId, id], onDelete: Restrict)
+  outboxEventId   String                @map("outbox_event_id") @db.Uuid
+  outboxEvent     OutboxEvent           @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
+  attempt         Int
+  status          WebhookDeliveryStatus @default(PENDING)
+  responseStatus  Int?                  @map("response_status")
+  /// First 1 KB of the response body, for troubleshooting.
+  responseExcerpt String?               @map("response_excerpt")
+  error           String?
+  durationMs      Int?                  @map("duration_ms")
+  nextAttemptAt   DateTime?             @map("next_attempt_at")
+  deliveredAt     DateTime?             @map("delivered_at")
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, endpointId, outboxEventId, attempt])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_deliveries")
+}
+
+/// Persistent record of background jobs (BullMQ ids) for history and support.
+/// Workers set the tenant context before touching tenant data.
+model JobRun {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  queue          String
+  jobName        String    @map("job_name")
+  jobId          String    @map("job_id")
+  status         JobStatus @default(QUEUED)
+  attempts       Int       @default(0)
+  /// Identifiers only. Never raw personal data.
+  payloadSummary Json      @default("{}") @map("payload_summary")
+  result         Json?
+  error          String?
+  startedAt      DateTime? @map("started_at")
+  finishedAt     DateTime? @map("finished_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  reportSnapshots ReportSnapshot[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, queue, jobId])
+  @@index([tenantId, status, createdAt])
+  @@map("job_runs")
+}
+
+enum NotificationChannel {
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+/// Notification with delivery history (M33). Content must be "safe": no sensitive personal data
+/// or attachments. It links to the authenticated app/portal instead.
+model Notification {
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  tenantId             String              @map("tenant_id") @db.Uuid
+  tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  channel              NotificationChannel
+  recipientUserId      String?             @map("recipient_user_id") @db.Uuid
+  /// External recipient (e.g. a Data Principal) when there is no user account.
+  recipientAddressEnc  Bytes?              @map("recipient_address_enc")
+  recipientAddressHash String?             @map("recipient_address_hash")
+  templateKey          String              @map("template_key")
+  subjectLine          String              @map("subject_line")
+  payload              Json                @default("{}")
+  status               NotificationStatus  @default(QUEUED)
+  attempts             Int                 @default(0)
+  /// Prevents duplicate reminders, e.g. "task:{id}:due:2027-01-15".
+  dedupeKey            String?             @map("dedupe_key")
+  relatedType          String?             @map("related_type")
+  relatedId            String?             @map("related_id") @db.Uuid
+  scheduledFor         DateTime            @default(now()) @map("scheduled_for")
+  sentAt               DateTime?           @map("sent_at")
+  readAt               DateTime?           @map("read_at")
+  lastError            String?             @map("last_error")
+  createdAt            DateTime            @default(now()) @map("created_at")
+
+  communications Communication[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dedupeKey])
+  @@index([status, scheduledFor])
+  @@index([tenantId, recipientUserId, readAt])
+  @@map("notifications")
+}
+
+/// Stored responses for idempotent API retries (Idempotency-Key header).
+model IdempotencyRecord {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Route + method, e.g. "POST /api/v1/consent/events".
+  scope          String
+  key            String
+  /// SHA-256 of the request body. The same key with a different body returns 409.
+  requestHash    String   @map("request_hash")
+  responseStatus Int      @map("response_status")
+  responseBody   Json     @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at")
+  expiresAt      DateTime @map("expires_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}

@@ -1,0 +1,685 @@
+// =============================================================================
+// Applications, purposes, notices, consent ledger, cookies, scanners. Owner: D2.
+// Modules: M07 Applications, M08 Purposes, M09 Notices, M10 Consent, M11 Cookies,
+//          M12/M13 Scanners (P2), M31 Guardian consent (P2), M32 Developer centre.
+// Legal references: S4-S7 (grounds, notice, consent, legitimate uses), Rule 3 (notice).
+// =============================================================================
+
+enum ApplicationEnvironment {
+  DEVELOPMENT
+  STAGING
+  PRODUCTION
+}
+
+enum ApplicationStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// A client website or app that embeds the SDK. siteKey is public. Server keys are ApiKey rows.
+model Application {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  tenant      Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name        String
+  environment ApplicationEnvironment
+  status      ApplicationStatus      @default(ACTIVE)
+  /// Public identifier embedded in the SDK script tag. Not a secret.
+  siteKey     String                 @unique @map("site_key")
+  createdById String                 @map("created_by_id") @db.Uuid
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  domains              ApplicationDomain[]
+  apiKeys              ApiKey[]
+  notices              Notice[]
+  consentReceipts      ConsentReceipt[]
+  consentEvents        ConsentEvent[]
+  consentImportBatches ConsentImportBatch[]
+  processingDecisions  ProcessingDecision[]
+  cookieCategories     CookieCategory[]
+  trackers             Tracker[]
+  scanRuns             ScanRun[]
+  webhookEndpoints     WebhookEndpoint[]
+
+  @@unique([tenantId, id])
+  @@map("applications")
+}
+
+enum DomainVerificationMethod {
+  DNS_TXT
+  HTTP_FILE
+}
+
+enum DomainStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  REVOKED
+}
+
+/// Only VERIFIED domains are accepted as SDK origins.
+model ApplicationDomain {
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  tenantId              String                   @map("tenant_id") @db.Uuid
+  tenant                Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId         String                   @map("application_id") @db.Uuid
+  application           Application              @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  /// Lower-case hostname, no scheme or port, e.g. "www.example.in".
+  hostname              String
+  method                DomainVerificationMethod
+  /// SHA-256 of the verification token. The token is shown once to the admin.
+  verificationTokenHash String                   @map("verification_token_hash")
+  status                DomainStatus             @default(PENDING)
+  verifiedAt            DateTime?                @map("verified_at")
+  lastCheckedAt         DateTime?                @map("last_checked_at")
+  createdAt             DateTime                 @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, hostname])
+  @@index([hostname])
+  @@map("application_domains")
+}
+
+/// Server-side API key. Format: dpdp_<env>_<prefix>_<secret>. Only the hash is stored.
+/// Scopes are validated by the API, e.g. "consent:write", "processing:validate".
+model ApiKey {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId String?      @map("application_id") @db.Uuid
+  application   Application? @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  name          String
+  /// Public lookup prefix (globally unique). Resolved via app_resolve_api_key().
+  prefix        String       @unique
+  /// HMAC-SHA-256(LOOKUP_HMAC_KEY, secret). Compared in constant time.
+  secretHash    String       @map("secret_hash")
+  scopes        String[]
+  expiresAt     DateTime?    @map("expires_at")
+  lastUsedAt    DateTime?    @map("last_used_at")
+  revokedAt     DateTime?    @map("revoked_at")
+  revokedById   String?      @map("revoked_by_id") @db.Uuid
+  rotatedFromId String?      @map("rotated_from_id") @db.Uuid
+  createdById   String       @map("created_by_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  processingDecisions ProcessingDecision[]
+
+  @@unique([tenantId, id])
+  @@map("api_keys")
+}
+
+/// Personal data element processed by the tenant, e.g. "email address", "PAN".
+model DataElement {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  tenantId         String          @map("tenant_id") @db.Uuid
+  tenant           Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name             String
+  description      String?
+  classificationId String?         @map("classification_id") @db.Uuid
+  classification   Classification? @relation(fields: [tenantId, classificationId], references: [tenantId, id], onDelete: Restrict)
+  isActive         Boolean         @default(true) @map("is_active")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  purposeVersionLinks     PurposeVersionDataElement[]
+  dataAssetLinks          DataAssetElement[]
+  processingActivityLinks ProcessingActivityElement[]
+  incidentLinks           IncidentDataElement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("data_elements")
+}
+
+/// Lawful ground (S4): consent (S6) or a legitimate use listed in S7.
+enum LawfulGround {
+  CONSENT
+  LEGITIMATE_USE
+}
+
+/// Clauses of Section 7 of the DPDP Act, 2023. The legal owner must confirm the
+/// clause for each purpose. The code does not decide applicability.
+enum LegitimateUseClause {
+  S7_A
+  S7_B
+  S7_C
+  S7_D
+  S7_E
+  S7_F
+  S7_G
+  S7_H
+  S7_I
+}
+
+enum PurposeStatus {
+  ACTIVE
+  RETIRED
+}
+
+enum PurposeVersionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  RETIRED
+}
+
+/// Stable purpose identity. Its content is versioned in PurposeVersion.
+model Purpose {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Stable machine key used by SDK/API callers, e.g. "marketing_email".
+  key         String
+  status      PurposeStatus @default(ACTIVE)
+  ownerUserId String?       @map("owner_user_id") @db.Uuid
+  owner       Membership?   @relation("PurposeOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  versions             PurposeVersion[]
+  consentEvents        ConsentEvent[]
+  consentStates        ConsentState[]
+  processingDecisions  ProcessingDecision[]
+  cookieCategories     CookieCategory[]
+  processingActivities ProcessingActivity[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("purposes")
+}
+
+/// Immutable once APPROVED (trigger, migration 0002). A LEGITIMATE_USE ground needs
+/// legitimateUseClause plus an approval rationale.
+model PurposeVersion {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  tenantId            String               @map("tenant_id") @db.Uuid
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purposeId           String               @map("purpose_id") @db.Uuid
+  purpose             Purpose              @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  version             Int
+  name                String
+  description         String
+  lawfulGround        LawfulGround         @map("lawful_ground")
+  legitimateUseClause LegitimateUseClause? @map("legitimate_use_clause")
+  groundRationale     String?              @map("ground_rationale")
+  retentionSummary    String?              @map("retention_summary")
+  status              PurposeVersionStatus @default(DRAFT)
+  createdById         String               @map("created_by_id") @db.Uuid
+  approvedById        String?              @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?            @map("approved_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  dataElements  PurposeVersionDataElement[]
+  noticeLinks   NoticeVersionPurpose[]
+  consentEvents ConsentEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, purposeId, version])
+  @@map("purpose_versions")
+}
+
+model PurposeVersionDataElement {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purposeVersionId String         @map("purpose_version_id") @db.Uuid
+  purposeVersion   PurposeVersion @relation(fields: [tenantId, purposeVersionId], references: [tenantId, id], onDelete: Cascade)
+  dataElementId    String         @map("data_element_id") @db.Uuid
+  dataElement      DataElement    @relation(fields: [tenantId, dataElementId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, purposeVersionId, dataElementId])
+  @@map("purpose_version_data_elements")
+}
+
+enum NoticeChannel {
+  WEB
+  MOBILE_APP
+  EMAIL
+  SMS
+  PAPER
+  IN_PERSON
+  OTHER
+}
+
+/// Stable notice identity. Its content is versioned per locale in NoticeVersion.
+model Notice {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId  String?       @map("application_id") @db.Uuid
+  application    Application?  @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  name           String
+  channel        NoticeChannel
+  /// Notice for Data Principals whose consent predates commencement (S5(2)).
+  isLegacyNotice Boolean       @default(false) @map("is_legacy_notice")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  versions NoticeVersion[]
+
+  @@unique([tenantId, id])
+  @@map("notices")
+}
+
+enum NoticeVersionStatus {
+  DRAFT
+  APPROVED
+  PUBLISHED
+  SUPERSEDED
+}
+
+/// draft -> approved -> published -> superseded. Content and hash cannot change once
+/// PUBLISHED (trigger, migration 0002). Consent events point at the exact version shown.
+model NoticeVersion {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  tenantId      String              @map("tenant_id") @db.Uuid
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  noticeId      String              @map("notice_id") @db.Uuid
+  notice        Notice              @relation(fields: [tenantId, noticeId], references: [tenantId, id], onDelete: Restrict)
+  version       Int
+  locale        String
+  status        NoticeVersionStatus @default(DRAFT)
+  title         String
+  /// Structured, XSS-safe content (sections, links to withdrawal, rights and the Board).
+  content       Json
+  /// SHA-256 of the canonical content, set on approval.
+  contentHash   String?             @map("content_hash")
+  createdById   String              @map("created_by_id") @db.Uuid
+  approvedById  String?             @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime?           @map("approved_at")
+  publishedById String?             @map("published_by_id") @db.Uuid
+  publishedAt   DateTime?           @map("published_at")
+  supersededAt  DateTime?           @map("superseded_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  purposes        NoticeVersionPurpose[]
+  consentReceipts ConsentReceipt[]
+  consentEvents   ConsentEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, noticeId, version, locale])
+  @@map("notice_versions")
+}
+
+/// Purposes presented in a notice version. The SDK must never pre-select optional purposes.
+model NoticeVersionPurpose {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  noticeVersionId  String         @map("notice_version_id") @db.Uuid
+  noticeVersion    NoticeVersion  @relation(fields: [tenantId, noticeVersionId], references: [tenantId, id], onDelete: Cascade)
+  purposeVersionId String         @map("purpose_version_id") @db.Uuid
+  purposeVersion   PurposeVersion @relation(fields: [tenantId, purposeVersionId], references: [tenantId, id], onDelete: Restrict)
+  isOptional       Boolean        @default(true) @map("is_optional")
+  displayOrder     Int            @default(0) @map("display_order")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, noticeVersionId, purposeVersionId])
+  @@map("notice_version_purposes")
+}
+
+/// Pseudonymous Data Principal reference. refHash = HMAC(LOOKUP_HMAC_KEY, refType + ":" + client ref).
+/// Raw identifiers are not stored here.
+model Subject {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  refType     String   @map("ref_type")
+  refHash     String   @map("ref_hash")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  consentReceipts                  ConsentReceipt[]
+  consentEvents                    ConsentEvent[]
+  consentStates                    ConsentState[]
+  processingDecisions              ProcessingDecision[]
+  privacyRequests                  PrivacyRequest[]
+  nominations                      Nomination[]
+  grievances                       Grievance[]
+  guardianVerificationsAsPrincipal GuardianVerification[] @relation("GuardianPrincipal")
+  guardianVerificationsAsGuardian  GuardianVerification[] @relation("GuardianGuardian")
+  legalHolds                       LegalHold[]
+  deletionTasks                    DeletionTask[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, refType, refHash])
+  @@map("subjects")
+}
+
+enum ConsentDecision {
+  GRANTED
+  DECLINED
+  WITHDRAWN
+}
+
+enum ConsentSource {
+  WEB_SDK
+  SERVER_API
+  PRIVACY_CENTRE
+  ADMIN_ENTRY
+  LEGACY_IMPORT
+}
+
+/// Receipt issued to the Data Principal for one submission (one or more purpose decisions).
+model ConsentReceipt {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  tenantId        String         @map("tenant_id") @db.Uuid
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  receiptNumber   String         @map("receipt_number")
+  subjectId       String         @map("subject_id") @db.Uuid
+  subject         Subject        @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  applicationId   String?        @map("application_id") @db.Uuid
+  application     Application?   @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  noticeVersionId String?        @map("notice_version_id") @db.Uuid
+  noticeVersion   NoticeVersion? @relation(fields: [tenantId, noticeVersionId], references: [tenantId, id], onDelete: Restrict)
+  source          ConsentSource
+  /// Decisions summary [{purposeKey, purposeVersion, decision}], no raw personal data.
+  summary         Json
+  /// SHA-256 over the canonical receipt payload. Lets the principal check their copy.
+  receiptHash     String         @map("receipt_hash")
+  issuedAt        DateTime       @default(now()) @map("issued_at")
+
+  events ConsentEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, receiptNumber])
+  @@map("consent_receipts")
+}
+
+/// Append-only consent ledger. Database privileges stop UPDATE, triggers block it, and
+/// each row is hash-chained per (tenant, subject) by a trigger (migration 0002).
+/// seq, prevHash and hash are set by the database. Leave them unset.
+model ConsentEvent {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subjectId        String              @map("subject_id") @db.Uuid
+  subject          Subject             @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  purposeId        String              @map("purpose_id") @db.Uuid
+  purpose          Purpose             @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  purposeVersionId String              @map("purpose_version_id") @db.Uuid
+  purposeVersion   PurposeVersion      @relation(fields: [tenantId, purposeVersionId], references: [tenantId, id], onDelete: Restrict)
+  noticeVersionId  String?             @map("notice_version_id") @db.Uuid
+  noticeVersion    NoticeVersion?      @relation(fields: [tenantId, noticeVersionId], references: [tenantId, id], onDelete: Restrict)
+  applicationId    String?             @map("application_id") @db.Uuid
+  application      Application?        @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  receiptId        String?             @map("receipt_id") @db.Uuid
+  receipt          ConsentReceipt?     @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict)
+  importBatchId    String?             @map("import_batch_id") @db.Uuid
+  importBatch      ConsentImportBatch? @relation(fields: [tenantId, importBatchId], references: [tenantId, id], onDelete: Restrict)
+  decision         ConsentDecision
+  source           ConsentSource
+  actorType        ActorType           @map("actor_type")
+  actorId          String?             @map("actor_id") @db.Uuid
+  /// Time of the Data Principal's action as reported by the channel.
+  occurredAt       DateTime            @map("occurred_at")
+  /// Server receipt time (authoritative for ordering).
+  recordedAt       DateTime            @default(now()) @map("recorded_at")
+  idempotencyKey   String              @map("idempotency_key")
+  ipHash           String?             @map("ip_hash")
+  userAgentHash    String?             @map("user_agent_hash")
+  seq              BigInt              @default(0)
+  prevHash         String              @default("") @map("prev_hash")
+  hash             String              @default("")
+
+  currentStates       ConsentState[]
+  processingDecisions ProcessingDecision[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, subjectId, seq])
+  @@index([tenantId, subjectId, purposeId, recordedAt])
+  @@map("consent_events")
+}
+
+/// Current decision per (subject, purpose), maintained by a trigger on consent_events.
+/// Read this table for enforcement. Unknown = no row = DENY.
+model ConsentState {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subjectId   String          @map("subject_id") @db.Uuid
+  subject     Subject         @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  purposeId   String          @map("purpose_id") @db.Uuid
+  purpose     Purpose         @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  decision    ConsentDecision
+  lastEventId String          @map("last_event_id") @db.Uuid
+  lastEvent   ConsentEvent    @relation(fields: [tenantId, lastEventId], references: [tenantId, id], onDelete: Restrict)
+  decidedAt   DateTime        @map("decided_at")
+  updatedAt   DateTime        @default(now()) @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, subjectId, purposeId])
+  @@map("consent_states")
+}
+
+enum ImportStatus {
+  UPLOADED
+  VALIDATING
+  VALIDATED
+  APPROVED
+  IMPORTED
+  FAILED
+  REJECTED
+}
+
+/// Legacy consent import with provenance (M10). Imported events carry importBatchId.
+model ConsentImportBatch {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  tenant           Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId    String?      @map("application_id") @db.Uuid
+  application      Application? @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  sourceFileId     String?      @map("source_file_id") @db.Uuid
+  sourceFile       FileObject?  @relation(fields: [tenantId, sourceFileId], references: [tenantId, id], onDelete: Restrict)
+  /// How and when the legacy consent was originally collected.
+  provenance       String
+  status           ImportStatus @default(UPLOADED)
+  rowCount         Int          @default(0) @map("row_count")
+  acceptedCount    Int          @default(0) @map("accepted_count")
+  rejectedCount    Int          @default(0) @map("rejected_count")
+  validationReport Json?        @map("validation_report")
+  uploadedById     String       @map("uploaded_by_id") @db.Uuid
+  approvedById     String?      @map("approved_by_id") @db.Uuid
+  approvedAt       DateTime?    @map("approved_at")
+  completedAt      DateTime?    @map("completed_at")
+  createdAt        DateTime     @default(now()) @map("created_at")
+
+  events ConsentEvent[]
+
+  @@unique([tenantId, id])
+  @@map("consent_import_batches")
+}
+
+enum ProcessingDecisionResult {
+  ALLOW
+  DENY
+  REVIEW
+}
+
+/// Result of POST /processing/validate. The id is returned to the caller as decision_id.
+model ProcessingDecision {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  tenantId       String                   @map("tenant_id") @db.Uuid
+  tenant         Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId  String                   @map("application_id") @db.Uuid
+  application    Application              @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  apiKeyId       String?                  @map("api_key_id") @db.Uuid
+  apiKey         ApiKey?                  @relation(fields: [tenantId, apiKeyId], references: [tenantId, id], onDelete: Restrict)
+  subjectId      String?                  @map("subject_id") @db.Uuid
+  subject        Subject?                 @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  purposeId      String                   @map("purpose_id") @db.Uuid
+  purpose        Purpose                  @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  consentEventId String?                  @map("consent_event_id") @db.Uuid
+  consentEvent   ConsentEvent?            @relation(fields: [tenantId, consentEventId], references: [tenantId, id], onDelete: Restrict)
+  result         ProcessingDecisionResult
+  /// e.g. CONSENT_GRANTED, CONSENT_WITHDRAWN, NO_CONSENT, LEGITIMATE_USE_APPROVED, PURPOSE_RETIRED.
+  reasonCode     String                   @map("reason_code")
+  decidedAt      DateTime                 @default(now()) @map("decided_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, decidedAt])
+  @@map("processing_decisions")
+}
+
+/// Cookie/tracker category shown in the preference panel. Non-essential = blocked until granted.
+model CookieCategory {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  key           String
+  name          String
+  description   String
+  isEssential   Boolean     @default(false) @map("is_essential")
+  /// Consent purpose that controls this category (required unless essential).
+  purposeId     String?     @map("purpose_id") @db.Uuid
+  purpose       Purpose?    @relation(fields: [tenantId, purposeId], references: [tenantId, id], onDelete: Restrict)
+  displayOrder  Int         @default(0) @map("display_order")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  trackers Tracker[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, key])
+  @@map("cookie_categories")
+}
+
+enum TrackerType {
+  COOKIE
+  SCRIPT
+  PIXEL
+  LOCAL_STORAGE
+  OTHER
+}
+
+/// Explicitly configured tracker. Only configured trackers can be blocked by the SDK.
+model Tracker {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  tenantId      String         @map("tenant_id") @db.Uuid
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId String         @map("application_id") @db.Uuid
+  application   Application    @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  categoryId    String         @map("category_id") @db.Uuid
+  category      CookieCategory @relation(fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict)
+  name          String
+  provider      String?
+  type          TrackerType
+  /// Cookie name or script source pattern the SDK matches.
+  pattern       String
+  description   String?
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  scanFindings ScanFinding[]
+
+  @@unique([tenantId, id])
+  @@map("trackers")
+}
+
+enum ScanType {
+  COOKIE
+  WEBSITE
+}
+
+enum ScanStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+/// P2, feature-flagged. Only runs against VERIFIED domains, in a sandbox with SSRF protection.
+/// Results are observations, not compliance verdicts.
+model ScanRun {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  tenantId       String      @map("tenant_id") @db.Uuid
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId  String      @map("application_id") @db.Uuid
+  application    Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  type           ScanType
+  status         ScanStatus  @default(QUEUED)
+  targetUrl      String      @map("target_url")
+  authorisedById String      @map("authorised_by_id") @db.Uuid
+  startedAt      DateTime?   @map("started_at")
+  completedAt    DateTime?   @map("completed_at")
+  summary        Json?
+  error          String?
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  findings ScanFinding[]
+
+  @@unique([tenantId, id])
+  @@map("scan_runs")
+}
+
+enum Confidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model ScanFinding {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  tenantId        String     @map("tenant_id") @db.Uuid
+  tenant          Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  scanRunId       String     @map("scan_run_id") @db.Uuid
+  scanRun         ScanRun    @relation(fields: [tenantId, scanRunId], references: [tenantId, id], onDelete: Cascade)
+  /// e.g. COOKIE_OBSERVED, SCRIPT_OBSERVED, HTTPS_MISSING, NOTICE_LINK_MISSING
+  kind            String
+  name            String
+  domain          String?
+  confidence      Confidence
+  details         Json       @default("{}")
+  mappedTrackerId String?    @map("mapped_tracker_id") @db.Uuid
+  mappedTracker   Tracker?   @relation(fields: [tenantId, mappedTrackerId], references: [tenantId, id], onDelete: Restrict)
+  observedAt      DateTime   @map("observed_at")
+
+  @@unique([tenantId, id])
+  @@map("scan_findings")
+}
+
+enum GuardianPrincipalType {
+  CHILD
+  PERSON_WITH_DISABILITY
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+}
+
+/// P2, feature-flagged (S9; Rules 10-12). Live child/guardian processing stays blocked
+/// until verified safeguards are approved for the tenant.
+model GuardianVerification {
+  id                 String                @id @default(uuid(7)) @db.Uuid
+  tenantId           String                @map("tenant_id") @db.Uuid
+  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  principalSubjectId String                @map("principal_subject_id") @db.Uuid
+  principalSubject   Subject               @relation("GuardianPrincipal", fields: [tenantId, principalSubjectId], references: [tenantId, id], onDelete: Restrict)
+  guardianSubjectId  String?               @map("guardian_subject_id") @db.Uuid
+  guardianSubject    Subject?              @relation("GuardianGuardian", fields: [tenantId, guardianSubjectId], references: [tenantId, id], onDelete: Restrict)
+  principalType      GuardianPrincipalType @map("principal_type")
+  /// Verification mechanism (Rule 10 / 11). The legal owner approves each method before use.
+  method             String
+  status             VerificationStatus    @default(PENDING)
+  verifiedAt         DateTime?             @map("verified_at")
+  verifiedById       String?               @map("verified_by_id") @db.Uuid
+  evidenceId         String?               @map("evidence_id") @db.Uuid
+  evidence           Evidence?             @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+  notes              String?
+  createdAt          DateTime              @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@map("guardian_verifications")
+}

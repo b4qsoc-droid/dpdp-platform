@@ -1,0 +1,339 @@
+// =============================================================================
+// Vendors/processors, privacy risk, DPIA, breach/incident management. Owner: D3.
+// Modules: M24 Vendors, M25 Privacy risk / DPIA, M26 Breach.
+// Legal references: S8(2) processor contracts; S8(6), Rule 7 breach intimation;
+// S10, Rule 13 SDF periodic DPIA/audit (conditional). CERT-In directions are separate.
+// =============================================================================
+
+enum VendorRole {
+  DATA_PROCESSOR
+  DATA_FIDUCIARY
+  NO_PERSONAL_DATA
+}
+
+enum VendorStatus {
+  PROPOSED
+  ACTIVE
+  UNDER_REVIEW
+  OFFBOARDED
+}
+
+enum DueDiligenceStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SATISFACTORY
+  CONCERNS
+  UNSATISFACTORY
+}
+
+/// Processor / third-party register (M24).
+model Vendor {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  tenantId               String             @map("tenant_id") @db.Uuid
+  tenant                 Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name                   String
+  role                   VendorRole
+  status                 VendorStatus       @default(PROPOSED)
+  services               String?
+  countryCode            String?            @map("country_code")
+  processingCountryCodes String[]           @map("processing_country_codes")
+  contactEmail           String?            @map("contact_email")
+  ownerUserId            String?            @map("owner_user_id") @db.Uuid
+  owner                  Membership?        @relation("VendorOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  dueDiligenceStatus     DueDiligenceStatus @default(NOT_STARTED) @map("due_diligence_status")
+  lastReviewedAt         DateTime?          @map("last_reviewed_at")
+  nextReviewAt           DateTime?          @map("next_review_at")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  contracts     VendorContract[]
+  assessments   VendorAssessment[]
+  recipients    Recipient[]
+  hostedAssets  DataAsset[]
+  deletionTasks DeletionTask[]
+  risks         Risk[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("vendors")
+}
+
+enum ContractType {
+  DATA_PROCESSING_AGREEMENT
+  MASTER_SERVICES_AGREEMENT
+  STATEMENT_OF_WORK
+  NON_DISCLOSURE_AGREEMENT
+  OTHER
+}
+
+/// Contract with a vendor. The clause checklist is recorded by a reviewer, not inferred.
+model VendorContract {
+  id                          String       @id @default(uuid(7)) @db.Uuid
+  tenantId                    String       @map("tenant_id") @db.Uuid
+  tenant                      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vendorId                    String       @map("vendor_id") @db.Uuid
+  vendor                      Vendor       @relation(fields: [tenantId, vendorId], references: [tenantId, id], onDelete: Restrict)
+  contractType                ContractType @map("contract_type")
+  title                       String
+  evidenceId                  String?      @map("evidence_id") @db.Uuid
+  evidence                    Evidence?    @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+  signedAt                    DateTime?    @map("signed_at")
+  effectiveAt                 DateTime?    @map("effective_at")
+  expiresAt                   DateTime?    @map("expires_at")
+  hasSecuritySafeguardsClause Boolean?     @map("has_security_safeguards_clause")
+  hasBreachNotificationClause Boolean?     @map("has_breach_notification_clause")
+  hasDeletionReturnClause     Boolean?     @map("has_deletion_return_clause")
+  hasSubprocessingClause      Boolean?     @map("has_subprocessing_clause")
+  reviewedById                String?      @map("reviewed_by_id") @db.Uuid
+  reviewedAt                  DateTime?    @map("reviewed_at")
+  createdAt                   DateTime     @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@map("vendor_contracts")
+}
+
+model VendorAssessment {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vendorId      String             @map("vendor_id") @db.Uuid
+  vendor        Vendor             @relation(fields: [tenantId, vendorId], references: [tenantId, id], onDelete: Restrict)
+  questionnaire Json               @default("{}")
+  result        DueDiligenceStatus
+  riskRating    Severity?          @map("risk_rating")
+  notes         String?
+  assessedById  String             @map("assessed_by_id") @db.Uuid
+  assessedAt    DateTime           @default(now()) @map("assessed_at")
+  nextReviewAt  DateTime?          @map("next_review_at")
+
+  @@unique([tenantId, id])
+  @@map("vendor_assessments")
+}
+
+enum RiskStatus {
+  IDENTIFIED
+  ASSESSED
+  TREATING
+  ACCEPTED
+  CLOSED
+}
+
+enum RiskTreatment {
+  MITIGATE
+  ACCEPT
+  TRANSFER
+  AVOID
+}
+
+/// Privacy risk register (M25). Scores = likelihood x impact on a 1..5 scale (checked in migration 0002).
+model Risk {
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  tenantId             String              @map("tenant_id") @db.Uuid
+  tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title                String
+  description          String?
+  category             String?
+  likelihood           Int
+  impact               Int
+  inherentScore        Int                 @map("inherent_score")
+  treatment            RiskTreatment?
+  treatmentPlan        String?             @map("treatment_plan")
+  residualLikelihood   Int?                @map("residual_likelihood")
+  residualImpact       Int?                @map("residual_impact")
+  residualScore        Int?                @map("residual_score")
+  status               RiskStatus          @default(IDENTIFIED)
+  ownerUserId          String?             @map("owner_user_id") @db.Uuid
+  owner                Membership?         @relation("RiskOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  processingActivityId String?             @map("processing_activity_id") @db.Uuid
+  processingActivity   ProcessingActivity? @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Restrict)
+  dataAssetId          String?             @map("data_asset_id") @db.Uuid
+  dataAsset            DataAsset?          @relation(fields: [tenantId, dataAssetId], references: [tenantId, id], onDelete: Restrict)
+  vendorId             String?             @map("vendor_id") @db.Uuid
+  vendor               Vendor?             @relation(fields: [tenantId, vendorId], references: [tenantId, id], onDelete: Restrict)
+  dpiaId               String?             @map("dpia_id") @db.Uuid
+  dpia                 Dpia?               @relation(fields: [tenantId, dpiaId], references: [tenantId, id], onDelete: Restrict)
+  approvedById         String?             @map("approved_by_id") @db.Uuid
+  approvedAt           DateTime?           @map("approved_at")
+  dueAt                DateTime?           @map("due_at")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@map("risks")
+}
+
+enum DpiaStatus {
+  SCHEDULED
+  IN_PROGRESS
+  IN_REVIEW
+  APPROVED
+  REJECTED
+}
+
+/// Privacy impact assessment. isSdfPeriodic marks the periodic DPIA required of a
+/// Significant Data Fiduciary (S10; Rule 13). It is only scheduled when SDF applicability is approved.
+model Dpia {
+  id                    String              @id @default(uuid(7)) @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title                 String
+  processingActivityId  String?             @map("processing_activity_id") @db.Uuid
+  processingActivity    ProcessingActivity? @relation(fields: [tenantId, processingActivityId], references: [tenantId, id], onDelete: Restrict)
+  status                DpiaStatus          @default(SCHEDULED)
+  isSdfPeriodic         Boolean             @default(false) @map("is_sdf_periodic")
+  scheduledFor          DateTime?           @map("scheduled_for")
+  conductedAt           DateTime?           @map("conducted_at")
+  assessorName          String?             @map("assessor_name")
+  isIndependentAssessor Boolean             @default(false) @map("is_independent_assessor")
+  summary               String?
+  outcome               String?
+  reportEvidenceId      String?             @map("report_evidence_id") @db.Uuid
+  reportEvidence        Evidence?           @relation(fields: [tenantId, reportEvidenceId], references: [tenantId, id], onDelete: Restrict)
+  approvedById          String?             @map("approved_by_id") @db.Uuid
+  approvedAt            DateTime?           @map("approved_at")
+  nextDueAt             DateTime?           @map("next_due_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  risks Risk[]
+
+  @@unique([tenantId, id])
+  @@map("dpias")
+}
+
+enum IncidentStatus {
+  REPORTED
+  TRIAGE
+  CONFIRMED_BREACH
+  NOT_A_BREACH
+  CONTAINED
+  NOTIFYING
+  CLOSED
+}
+
+/// Security incident / personal data breach (M26). awareAt starts the Rule 7 clock.
+/// detailedReportDueAt = awareAt + 72h unless the Board grants an extension
+/// (boardExtensionUntil and boardExtensionReference are both required in that case).
+model Incident {
+  id                          String         @id @default(uuid(7)) @db.Uuid
+  tenantId                    String         @map("tenant_id") @db.Uuid
+  tenant                      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  reference                   String
+  title                       String
+  description                 String?
+  status                      IncidentStatus @default(REPORTED)
+  severity                    Severity
+  occurredAt                  DateTime?      @map("occurred_at")
+  detectedAt                  DateTime       @map("detected_at")
+  awareAt                     DateTime       @map("aware_at")
+  containedAt                 DateTime?      @map("contained_at")
+  closedAt                    DateTime?      @map("closed_at")
+  isPersonalDataBreach        Boolean?       @map("is_personal_data_breach")
+  affectedPrincipalsEstimate  Int?           @map("affected_principals_estimate")
+  affectedPrincipalCategories String[]       @map("affected_principal_categories")
+  detailedReportDueAt         DateTime       @map("detailed_report_due_at")
+  boardExtensionUntil         DateTime?      @map("board_extension_until")
+  boardExtensionReference     String?        @map("board_extension_reference")
+  /// Separate CERT-In assessment for qualifying cyber incidents.
+  certInApplicable            Boolean?       @map("cert_in_applicable")
+  certInAssessmentNotes       String?        @map("cert_in_assessment_notes")
+  rootCause                   String?        @map("root_cause")
+  remediation                 String?
+  leadUserId                  String?        @map("lead_user_id") @db.Uuid
+  lead                        Membership?    @relation("IncidentLead", fields: [tenantId, leadUserId], references: [tenantId, userId], onDelete: Restrict)
+  createdById                 String         @map("created_by_id") @db.Uuid
+  createdAt                   DateTime       @default(now()) @map("created_at")
+  updatedAt                   DateTime       @updatedAt @map("updated_at")
+
+  dataElements  IncidentDataElement[]
+  notifications IncidentNotification[]
+  actions       IncidentAction[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reference])
+  @@index([tenantId, status])
+  @@map("incidents")
+}
+
+model IncidentDataElement {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  incidentId    String      @map("incident_id") @db.Uuid
+  incident      Incident    @relation(fields: [tenantId, incidentId], references: [tenantId, id], onDelete: Cascade)
+  dataElementId String      @map("data_element_id") @db.Uuid
+  dataElement   DataElement @relation(fields: [tenantId, dataElementId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, incidentId, dataElementId])
+  @@map("incident_data_elements")
+}
+
+enum NotificationAudience {
+  DATA_PRINCIPALS
+  DATA_PROTECTION_BOARD
+  CERT_IN
+  OTHER_AUTHORITY
+  DATA_FIDUCIARY_CLIENT
+}
+
+enum IncidentNotificationKind {
+  INTIMATION
+  DETAILED_REPORT
+  UPDATE
+}
+
+enum IncidentNotificationStatus {
+  DRAFT
+  APPROVED
+  SENT
+  FAILED
+}
+
+/// A notification obligation and its delivery proof. A drafted template is not a submission:
+/// SENT requires sentAt plus deliveryReference or deliveryEvidenceId (checked in migration 0002).
+model IncidentNotification {
+  id                   String                     @id @default(uuid(7)) @db.Uuid
+  tenantId             String                     @map("tenant_id") @db.Uuid
+  tenant               Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  incidentId           String                     @map("incident_id") @db.Uuid
+  incident             Incident                   @relation(fields: [tenantId, incidentId], references: [tenantId, id], onDelete: Restrict)
+  audience             NotificationAudience
+  kind                 IncidentNotificationKind
+  status               IncidentNotificationStatus @default(DRAFT)
+  channel              String?
+  recipientDescription String?                    @map("recipient_description")
+  contentDraft         String?                    @map("content_draft")
+  dueAt                DateTime?                  @map("due_at")
+  approvedById         String?                    @map("approved_by_id") @db.Uuid
+  approvedAt           DateTime?                  @map("approved_at")
+  sentById             String?                    @map("sent_by_id") @db.Uuid
+  sentAt               DateTime?                  @map("sent_at")
+  deliveryReference    String?                    @map("delivery_reference")
+  deliveryEvidenceId   String?                    @map("delivery_evidence_id") @db.Uuid
+  deliveryEvidence     Evidence?                  @relation(fields: [tenantId, deliveryEvidenceId], references: [tenantId, id], onDelete: Restrict)
+  createdAt            DateTime                   @default(now()) @map("created_at")
+  updatedAt            DateTime                   @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, dueAt])
+  @@map("incident_notifications")
+}
+
+model IncidentAction {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  incidentId  String    @map("incident_id") @db.Uuid
+  incident    Incident  @relation(fields: [tenantId, incidentId], references: [tenantId, id], onDelete: Restrict)
+  /// e.g. CONTAINMENT, INVESTIGATION, EXTENSION_REQUESTED, EXTENSION_GRANTED, REMEDIATION
+  actionType  String    @map("action_type")
+  description String
+  actorId     String    @map("actor_id") @db.Uuid
+  occurredAt  DateTime  @default(now()) @map("occurred_at")
+  evidenceId  String?   @map("evidence_id") @db.Uuid
+  evidence    Evidence? @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("incident_actions")
+}

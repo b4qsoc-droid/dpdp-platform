@@ -1,0 +1,332 @@
+# Architecture: DPDP Platform, Phase 1
+
+| Field  | Value                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------- |
+| Source | DPDP Phase 1 Development Blueprint v1.0 (17 Dec 2026), internal engineering handover                 |
+| Status | Foundation baseline. Schema and isolation are implemented and verified. Modules not started.         |
+| Owner  | Developer 1 (architecture, schema, CI, release)                                                      |
+| Freeze | Architecture, shared schema, auth and tenant boundaries freeze **18 Dec 2026** (blueprint milestone) |
+
+---
+
+## 1. Blueprint analysis (Step 1)
+
+### 1.1 What Phase 1 must deliver
+
+A controlled initial client can **register, create a tenant, publish a notice, embed an SDK,
+capture and withdraw consent, handle verified rights requests, map data and produce an
+evidence-backed readiness report**. Each statutory obligation has either a workflow or a
+documented manual action. There is no claim of statutory certification.
+
+| Tier                            | Scope                                                                                                                                                                                                                                                                       |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **P0 (launch gate)**            | Tenant security, onboarding, consent + notices, web SDK, privacy centre, rights requests, inventory/RoPA, applicable assessment, evidence, essential governance (M01–M11, M14–M17, M20, M27, M29, M32–M34, M36–M38, M40)                                                    |
+| **P1 (limited)**                | Manual/generic workflows: classification, data mapping, retention, erasure, vendors, risk/DPIA, breach, documents, audit, languages, consultant workspace (M19, M21–M26, M28, M30, M35, M39). A P1 item that a specific client needs becomes a launch gate for that client. |
+| **P2 (later, feature-flagged)** | Cookie/website scanners, data discovery, guardian consent, M365/GitHub/Jira connectors, mobile SDKs, OCR, paid billing (M12, M13, M18, M31)                                                                                                                                 |
+
+**Launch exclusions:** no Consent Manager registration (Rule 4 applies to registered Consent
+Managers, not a client CMP), no automatic Data Protection Board filings, no production use for
+special cases (children/guardians, SDF) until safeguards are verified, and no enterprise parity
+on 26 Dec.
+
+### 1.2 Constraints and capacity
+
+- 240 hours total (3 developers × 10 days × 8 h) to 26 Dec, including 48 h QA/release buffer. There
+  is a possible extra 120 h on 27–31 Dec only if everyone works every day. **Today is 17 Dec. The
+  schema/contract day is today.**
+- If capacity drops: cut P2, simplify P1 to assisted workflows, and protect the P0 gates.
+- Legal baseline: Act 2023, Rules 2025 and corrigenda, the commencement notification and the
+  2026 order. The blueprint says the main substantive duties are scheduled for **13 May 2027**,
+  so client onboarding on 1 Jan 2027 is readiness work ahead of commencement. The legal owner
+  must confirm the current consolidated text before client use.
+
+### 1.3 External dependencies that block engineering
+
+| Date due  | From                | Item                                                                                           | Blocks                 |
+| --------- | ------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
+| 18 Dec    | GRC / product owner | Approved obligation catalogue seeds, conditional applicability rules, onboarding questionnaire | M27, M36, M37, M40     |
+| 19 Dec    | GRC                 | Notice text, consent purposes, inventory/RoPA fields, role permissions                         | M08–M10, M17, M20, M05 |
+| 20–21 Dec | GRC                 | Rights, retention, incident, vendor, risk templates; Rule 6 evidence tests                     | M15–M16, M22–M26, M36  |
+| 22–23 Dec | GRC                 | Synthetic client records, report format, sign-off criteria                                     | M34, T12               |
+| 18 Dec    | Product owner       | Confirm authentication approach (decision D-04)                                                | M04                    |
+
+Engineering will not write statutory content to fill gaps. Until the approved catalogue arrives,
+the catalogue tables stay empty and the readiness engine reports "no approved catalogue".
+
+### 1.4 Discrepancies resolved
+
+| Topic          | Blueprint                                                         | Instruction                                                                             | Resolution                                                                           |
+| -------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Branch names   | `feature/saas-core`, `feature/consent-sdk`, `feature/privacy-ops` | `feature/dev1-saas-grc`, `feature/dev2-consent-privacy`, `feature/dev3-data-governance` | Use the instruction's names. Same ownership split.                                   |
+| AI tooling     | Claude Code                                                       | Claude Chat                                                                             | Both are supported. CLAUDE.md works for either. AI output always needs human review. |
+| "Managed auth" | Managed login/reset, admin MFA                                    | Secure authentication + MFA                                                             | Better Auth (see D-04). Product owner to confirm.                                    |
+| Docs location  | `docs/dfd.md`, `architecture.md`                                  | Upper-case names                                                                        | Upper-case names under `docs/`. `CLAUDE.md` and `README.md` at the root.             |
+
+---
+
+## 2. System context
+
+```mermaid
+flowchart LR
+  subgraph Public["Public zone"]
+    DP["Data Principal<br/>(browser)"]
+    SDK["Web SDK on client site<br/>(public site key)"]
+  end
+  subgraph ClientSys["Client systems"]
+    BE["Client backend<br/>(server API key)"]
+    WH["Client webhook receiver"]
+  end
+  subgraph Platform["DPDP Platform (India region)"]
+    WEB["apps/web (Next.js)<br/>workspace · /admin · /p/:slug · /api/v1"]
+    WRK["apps/worker (BullMQ)"]
+    PG[("PostgreSQL 18<br/>RLS")]
+    RD[("Redis 8")]
+    S3[("Private S3<br/>evidence / quarantine / reports")]
+    MAIL["Email provider"]
+  end
+  STAFF["Client staff<br/>admin / privacy officer /<br/>dept owner / auditor"]
+  OPS["Platform operator<br/>(Super Admin)"]
+
+  DP --> SDK --> WEB
+  DP -->|privacy centre| WEB
+  BE -->|processing/validate, consent| WEB
+  STAFF --> WEB
+  OPS -->|/admin, platform role| WEB
+  WEB --> PG
+  WEB --> RD
+  WEB -->|signed URLs| S3
+  WRK --> PG
+  WRK --> RD
+  WRK --> S3
+  WRK --> MAIL
+  WRK -->|signed webhooks| WH
+```
+
+**Trust boundaries:** (1) the public browser and SDK, (2) the authenticated tenant workspace,
+(3) the privileged operator, (4) job workers, (5) external connectors.
+Public site keys are separate from server credentials. Operational logs carry no raw personal data.
+
+**Processor/fiduciary roles:** clients stay accountable as Data Fiduciaries. The platform is
+generally a processor for customer-controlled operations, and a fiduciary for its own business
+processing (accounts, billing, support). The roles for each activity are defined in the DPA and
+the platform notices.
+
+---
+
+## 3. Monorepo layout
+
+```
+dpdp-platform/
+├─ apps/
+│  ├─ web/                 Next.js App Router: (workspace), (admin), (privacy-centre) route groups, /api/v1
+│  └─ worker/              BullMQ workers + schedulers
+├─ packages/
+│  ├─ database/            Prisma schema (multi-file), migrations, RLS, tenant context  [created]
+│  ├─ auth/                Better Auth server config, session + MFA, RBAC guards
+│  ├─ shared-types/        Zod schemas, error envelope, pagination, enums, OpenAPI source
+│  ├─ ui/                  Design system on shadcn/ui + Tailwind
+│  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
+│  ├─ privacy/             Privacy centre, rights, grievances, nominations (D2)
+│  ├─ web-sdk/             Browser SDK (versioned, framework-free) (D2)
+│  ├─ governance/          Inventory, RoPA, retention, erasure, vendors, risk, breach (D3)
+│  ├─ compliance/          Catalogue, assessments, controls, evidence, readiness, reports (D1/D3)
+│  └─ integrations/        Connector framework, webhook signing, credential vault access (D1)
+├─ templates/              GRC-approved template content (25 essential templates)
+├─ tests/                  e2e (Playwright), cross-package integration, security smoke
+├─ infrastructure/         docker/, deployment, backup/restore runbooks
+├─ scripts/                Developer tooling (setup-env.ps1)
+└─ docs/
+```
+
+Packages are created only when their step starts, so no empty package pretends to be done.
+Domain packages hold services (business rules and state machines) and never import from `apps/`.
+`apps/web` route handlers stay thin: they validate input, authenticate, call a service and map the
+response.
+
+---
+
+## 4. Key decisions
+
+| ID   | Decision                                                                                                                                                                                                 | Rationale                                                                                                                                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-01 | pnpm workspaces, no Turborepo                                                                                                                                                                            | Fewer tools in a 10-day window. `pnpm -r` is enough for 3 apps/packages per developer.                                                                                                                         |
+| D-02 | One Next.js app hosts workspace, Super Admin (`/admin`), privacy centre (`/p/[slug]`) and REST API (`/api/v1`). A separate worker app.                                                                   | One deployable for 3 developers. Route groups keep surfaces apart. Workers scale independently.                                                                                                                |
+| D-03 | Shared-schema multi-tenancy. `tenant_id` on every tenant table, composite FKs, PostgreSQL RLS, four DB roles.                                                                                            | The blueprint's database guardrails. Isolation holds even if application code has a bug. Verified by `pnpm db:verify-security`.                                                                                |
+| D-04 | **Authentication: Better Auth 1.7.30** (email + password with verification, reset, TOTP MFA enforced for admins, session revocation). It runs in-process and stores data in our India-region PostgreSQL. | Proven library, not a homemade password flow. Keeps identity data in-region. **Product owner to confirm by 18 Dec.** If a hosted IdP is required instead, only the identity tables and `packages/auth` change. |
+| D-05 | Prisma 7.10.1 with `@prisma/adapter-pg`, multi-file schema (one file per domain)                                                                                                                         | Stable line (Prisma 8 is still RC). Per-domain files reduce merge conflicts.                                                                                                                                   |
+| D-06 | TypeScript **6.0.3** (not 7.x)                                                                                                                                                                           | `typescript-eslint` 8.76 and `eslint-config-next` 16.5 support `<6.1.0`.                                                                                                                                       |
+| D-07 | Local S3: RustFS 1.0.7. Production: managed S3 in an India region.                                                                                                                                       | MinIO no longer publishes community images. RustFS is Apache-2.0 and S3-compatible. The app only uses the AWS SDK.                                                                                             |
+| D-08 | Ledger tamper evidence via DB triggers: per-tenant audit chain, per-subject consent chain, platform chain, plus periodic checkpoints                                                                     | Application bugs cannot skip it. Per-subject chains survive lawful erasure of other subjects.                                                                                                                  |
+| D-09 | Transactional outbox → BullMQ                                                                                                                                                                            | Withdrawal events and webhooks are never lost or sent for rolled-back changes.                                                                                                                                 |
+| D-10 | Field-level AES-256-GCM for personal data columns (`*_enc`), HMAC-SHA-256 lookup hashes (`*_hash`)                                                                                                       | Limits exposure in backups and support. The key version travels inside the ciphertext envelope.                                                                                                                |
+| D-11 | Local host ports below 20000                                                                                                                                                                             | Hyper-V reserves blocks of the Windows dynamic range (49152–65535) unpredictably.                                                                                                                              |
+| D-12 | UUIDv7 primary keys (generated by Prisma)                                                                                                                                                                | Time-ordered for index locality. Not guessable in a useful way, and authorisation never relies on that.                                                                                                        |
+
+---
+
+## 5. Runtime architecture
+
+### 5.1 Request path (tenant workspace)
+
+1. Better Auth validates the session cookie (`DATABASE_AUTH_URL`, role `dpdp_auth`).
+2. Tenant resolution: the active tenant comes from the session's selected membership, never from
+   the request body. Membership, role and scopes are loaded server-side.
+3. The RBAC guard checks the permission for the route, the target object's tenant and the scope.
+   Admin routes also need an MFA-verified session.
+4. The service runs inside `withTenant(tenantId, userId, tx => …)`, which sets
+   `app.tenant_id`/`app.user_id` with `set_config(..., true)` for that transaction only.
+   This is safe with pooled connections.
+5. State changes write an `audit_events` row and, where needed, an `outbox_events` row in the
+   same transaction.
+
+### 5.2 Public paths
+
+| Path                               | Authentication                                                      | Tenant resolution                                    |
+| ---------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /api/v1/sdk/config`           | Public site key + `Origin` must match a VERIFIED domain             | `app_resolve_site_key()`                             |
+| `POST /api/v1/consent/events`      | Short-lived signed SDK token (nonce, anti-replay) or server API key | site key / API key                                   |
+| `POST /api/v1/processing/validate` | Server API key (`dpdp_<env>_<prefix>_<secret>`) with scope          | `app_resolve_api_key()` + constant-time hash compare |
+| `/p/[slug]` privacy centre         | Data Principal verification (OTP) per request                       | `app_resolve_privacy_centre()`                       |
+
+### 5.3 Database roles
+
+| Role            | Used by                       | Access                                                                                                            |
+| --------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `dpdp_owner`    | migrations only (CI/deploy)   | owner; never used at runtime                                                                                      |
+| `dpdp_app`      | web + worker tenant workloads | RLS-filtered tenant tables. Ledgers are SELECT/INSERT only. Reference data is read-only.                          |
+| `dpdp_auth`     | Better Auth                   | identity tables only (users, sessions, accounts, verifications, two_factors)                                      |
+| `dpdp_platform` | Super Admin console           | tenants, subscriptions, entitlements, support grants, invitations, plans, catalogue. **No** tenant business data. |
+
+### 5.4 Background jobs (BullMQ on Redis, `noeviction`)
+
+| Queue           | Producer                  | Purpose                                                                                   |
+| --------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
+| `outbox`        | poller on `outbox_events` | fan-out to webhooks/notifications/internal handlers                                       |
+| `webhooks`      | outbox                    | signed delivery, exponential backoff, dead-letter after N attempts                        |
+| `notifications` | services, schedulers      | email/in-app with retries and dedupe keys                                                 |
+| `reminders`     | repeatable scheduler      | due dates: requests, grievances, tasks, incident 72 h, retention reviews, evidence expiry |
+| `reports`       | API                       | CSV/PDF snapshot generation                                                               |
+| `files`         | upload completion         | type detection, ClamAV scan, quarantine → evidence bucket                                 |
+| `ledger`        | daily scheduler           | ledger checkpoints, chain verification                                                    |
+
+Each job carries `tenantId` and runs its DB work inside `withTenant`. Payloads hold identifiers
+only. Every run is recorded in `job_runs`.
+
+### 5.5 Object storage
+
+Buckets: `dpdp-quarantine` (uploads land here), `dpdp-evidence`, `dpdp-reports`. All are private.
+Keys are `t/{tenantId}/{purpose}/{uuid}` (enforced by a CHECK constraint). Uploads use pre-signed
+PUT to quarantine with a size limit. The worker then detects the type from magic bytes, runs
+ClamAV, computes SHA-256 and moves the object. Downloads use 5-minute pre-signed GET URLs issued
+after an authorisation check. Production adds bucket versioning and encryption with KMS keys.
+
+### 5.6 Notifications
+
+One `Notification` row per message with status history, attempts and a dedupe key. Content is
+"safe": no sensitive personal data and no attachments, only a link back to the authenticated
+app or privacy centre. Mailpit captures all local mail.
+
+### 5.7 Integration framework
+
+`Integration` (non-secret config, granted scopes), `EncryptedCredential` (envelope-encrypted
+secrets, rotation, revocation), outbox events in, signed webhooks out. P0: web SDK, REST,
+webhooks, email, storage, CSV import. P2 connectors (Microsoft 365/Entra, GitHub App, Jira) sit
+behind entitlements `integration.<provider>` and use least-privilege scopes, collecting metadata only.
+
+### 5.8 Subscriptions and entitlements
+
+`plans` + `plan_entitlements` (feature keys such as `module.consent`, limits such as
+`limit.applications`) + per-tenant `entitlement_overrides` + `usage_counters`. Entitlements are
+checked server-side in the service layer. Phase 1 uses manual trial/plan activation by the Super
+Admin. Payments are P2. A suspended tenant keeps Data Principal withdrawal and rights access but
+cannot start new paid operations.
+
+---
+
+## 6. Dependency versions (exact, pinned)
+
+Installed and verified in the foundation (`pnpm install`, typecheck, lint, migrations):
+
+| Package                                                          | Version                            |
+| ---------------------------------------------------------------- | ---------------------------------- |
+| Node.js / pnpm                                                   | 26.15.0 / 12.29.0                  |
+| typescript                                                       | 6.0.3                              |
+| prisma, @prisma/client, @prisma/adapter-pg                       | 7.10.1                             |
+| pg / @types/pg                                                   | 8.23.1 / 8.23.1                    |
+| eslint / @eslint/js / typescript-eslint / eslint-config-prettier | 10.17.0 / 10.0.1 / 8.76.0 / 10.2.0 |
+| prettier                                                         | 3.10.3                             |
+| tsx / dotenv / @types/node                                       | 4.23.16 / 18.0.10 / 26.6.12        |
+
+Selected for later steps. Peer ranges were checked against the npm registry on 17 Dec 2026.
+Each is pinned when its step installs it:
+
+| Package                                                         | Version                                     | Step |
+| --------------------------------------------------------------- | ------------------------------------------- | ---- |
+| next / eslint-config-next                                       | 16.5.3 / 16.5.3                             | 7    |
+| react / react-dom                                               | 19.3.1                                      | 7    |
+| @types/react / @types/react-dom                                 | 19.3.4 / 19.3.0                             | 7    |
+| tailwindcss / @tailwindcss/postcss                              | 4.3.5                                       | 7    |
+| shadcn (CLI)                                                    | 4.24.1                                      | 7    |
+| lucide-react / class-variance-authority / clsx / tailwind-merge | 1.94.0 / 0.7.1 / 2.1.1 / 3.7.3              | 7    |
+| better-auth                                                     | 1.7.30 (peers: prisma ^7, next ^16, zod ^4) | 6    |
+| zod                                                             | 4.6.7                                       | 6, 8 |
+| bullmq / ioredis                                                | 6.7.15 / 6.2.0                              | 6    |
+| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1192.0                                    | 6    |
+| pino                                                            | 10.4.0                                      | 6    |
+| vitest / @vitest/coverage-v8                                    | 5.1.2                                       | 10   |
+| @playwright/test                                                | 1.66.0                                      | 10   |
+
+Docker images: `postgres:18.7-alpine3.25`, `redis:8.6.10-alpine3.23`, `rustfs/rustfs:1.0.7`,
+`axllent/mailpit:v1.35.1`, `amazon/aws-cli:2.32.5`, `clamav/clamav:1.5.5` (profile `scan`).
+
+Prisma's preinstall prints "Prisma only supports Node.js 20.19+, 22.12+, 24.0+". Its own
+`engines` field (`>=24.0`) accepts Node 26, and generate, migrate and the client all ran
+successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS.
+
+---
+
+## 7. API standards (summary; full contract in `docs/API_CONTRACTS.md`, Step 8)
+
+- Prefix `/api/v1`. JSON. OpenAPI 3.1 generated from Zod schemas in `packages/shared-types`.
+- Error envelope `{ "error": { "code", "message", "request_id", "details?" } }` with statuses
+  400/401/403/404/409/422/429. A 404 is returned for objects in another tenant (no existence leak).
+- Cursor pagination (`?cursor=&limit=`, max 100). UTC ISO-8601 timestamps. `Idempotency-Key`
+  required on create/consent endpoints (`idempotency_records`).
+- Arbitrary `tenant_id` input is rejected. API keys never appear in browser code.
+- Rate limits in Redis per IP, per site key, per API key and per user. `Retry-After` on 429.
+
+---
+
+## 8. Security architecture (blueprint §16 gates)
+
+| Gate                                              | Implementation                                                                                        | Status                                        |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                      | DB layer done and verified. Guards in Step 6. |
+| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13. Playwright T02 later.                                                | DB layer done                                 |
+| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants`                                             | DB layer done                                 |
+| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                            | Step 6                                        |
+| Encryption                                        | TLS in transit. Managed encryption at rest. AES-256-GCM field encryption. KMS for keys in production. | Schema ready. Helpers in Step 6.              |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute, 30 min idle, TOTP required for admin roles                                 | Step 6                                        |
+| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)            | Steps 6–8                                     |
+| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                      | Step 8 (D2)                                   |
+| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                       | Step 6                                        |
+| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                | Done and verified (B8–B12, B17)               |
+| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                | Done and verified                             |
+| No raw PII in logs/AI                             | pino redaction, lookup hashes, policy in CLAUDE.md                                                    | Step 6                                        |
+| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI. | Done locally. CI in Step 11.                  |
+| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                    | Runbook in Step 12                            |
+| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                          | P2                                            |
+
+---
+
+## 9. Environments
+
+| Env        | Purpose                                             | Data                       |
+| ---------- | --------------------------------------------------- | -------------------------- |
+| local      | Docker Compose                                      | synthetic only             |
+| CI         | GitHub Actions service containers                   | synthetic only             |
+| staging    | integrated build from 26 Dec                        | synthetic only             |
+| production | from 1 Jan 2027, only after all critical gates pass | real client data under DPA |
+
+India-region hosting is preferred for staging and production. Confirm contractual and sector
+obligations.

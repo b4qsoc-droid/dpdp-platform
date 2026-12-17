@@ -1,0 +1,459 @@
+// =============================================================================
+// Requirement catalogue, applicability, assessments, controls, readiness, tasks,
+// templates and documents. Owner: D1.
+// Modules: M27 DPDP assessment, M28 Policies/documents, M36 Technical safeguards (Rule 6),
+//          M37 Implementation tasks, M40 Readiness engine.
+//
+// The catalogue is PLATFORM data (no tenant_id), versioned and approved by the GRC
+// owner. Engineers never write statutory content. They load approved seeds only.
+// =============================================================================
+
+enum CatalogueStatus {
+  DRAFT
+  APPROVED
+  RETIRED
+}
+
+model RegulatoryFramework {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  /// e.g. "DPDP". Later phases: "GDPR", "ISO27001", "SOC2".
+  code      String             @unique
+  name      String
+  createdAt DateTime           @default(now()) @map("created_at")
+  versions  CatalogueVersion[]
+
+  @@map("regulatory_frameworks")
+}
+
+/// One approved version of the obligation catalogue. Assessments pin the version they used.
+model CatalogueVersion {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  frameworkId     String              @map("framework_id") @db.Uuid
+  framework       RegulatoryFramework @relation(fields: [frameworkId], references: [id], onDelete: Restrict)
+  version         String
+  status          CatalogueStatus     @default(DRAFT)
+  /// Legal sources this version reflects (Act, Rules, corrigenda, orders) and the date checked.
+  legalSourceNote String              @map("legal_source_note")
+  effectiveAt     DateTime?           @map("effective_at")
+  approvedById    String?             @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?           @map("approved_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+
+  requirements           Requirement[]
+  controlDefinitions     ControlDefinition[]
+  applicabilityQuestions ApplicabilityQuestion[]
+  assessments            Assessment[]
+  readinessResults       ReadinessResult[]
+
+  @@unique([frameworkId, version])
+  @@map("catalogue_versions")
+}
+
+/// A statutory obligation, e.g. reference "S8(5)" or "R6(1)(a)".
+/// conditionKeys are empty when it always applies. Otherwise it applies only when the
+/// matching ApplicabilityQuestion answers are approved as true (e.g. "is_sdf", "processes_children_data").
+model Requirement {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  catalogueVersionId String           @map("catalogue_version_id") @db.Uuid
+  catalogueVersion   CatalogueVersion @relation(fields: [catalogueVersionId], references: [id], onDelete: Restrict)
+  reference          String
+  title              String
+  summary            String
+  sourceCitation     String           @map("source_citation")
+  effectiveAt        DateTime?        @map("effective_at")
+  conditionKeys      String[]         @map("condition_keys")
+  isMandatory        Boolean          @default(true) @map("is_mandatory")
+  sortOrder          Int              @default(0) @map("sort_order")
+
+  controlLinks ControlDefinitionRequirement[]
+
+  @@unique([catalogueVersionId, reference])
+  @@map("requirements")
+}
+
+/// A verifiable control that satisfies one or more requirements, with evidence criteria.
+model ControlDefinition {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  catalogueVersionId String           @map("catalogue_version_id") @db.Uuid
+  catalogueVersion   CatalogueVersion @relation(fields: [catalogueVersionId], references: [id], onDelete: Restrict)
+  code               String
+  title              String
+  description        String
+  /// e.g. NOTICE_CONSENT, RIGHTS, SECURITY_RULE6, BREACH, RETENTION, PROCESSORS, CHILDREN, SDF, TRANSFERS
+  category           String
+  /// What evidence a reviewer must see to mark this VERIFIED: [{criterion, evidenceType}].
+  evidenceCriteria   Json             @map("evidence_criteria")
+  conditionKeys      String[]         @map("condition_keys")
+  isMandatory        Boolean          @default(true) @map("is_mandatory")
+  reviewIntervalDays Int?             @map("review_interval_days")
+  sortOrder          Int              @default(0) @map("sort_order")
+
+  requirementLinks ControlDefinitionRequirement[]
+  tenantControls   Control[]
+
+  @@unique([catalogueVersionId, code])
+  @@map("control_definitions")
+}
+
+model ControlDefinitionRequirement {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  controlDefinitionId String            @map("control_definition_id") @db.Uuid
+  controlDefinition   ControlDefinition @relation(fields: [controlDefinitionId], references: [id], onDelete: Cascade)
+  requirementId       String            @map("requirement_id") @db.Uuid
+  requirement         Requirement       @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@unique([controlDefinitionId, requirementId])
+  @@map("control_definition_requirements")
+}
+
+enum AnswerType {
+  BOOLEAN
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  TEXT
+  NUMBER
+}
+
+/// Onboarding applicability questionnaire item. key is referenced by conditionKeys.
+model ApplicabilityQuestion {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  catalogueVersionId String           @map("catalogue_version_id") @db.Uuid
+  catalogueVersion   CatalogueVersion @relation(fields: [catalogueVersionId], references: [id], onDelete: Restrict)
+  key                String
+  text               String
+  helpText           String?          @map("help_text")
+  answerType         AnswerType       @map("answer_type")
+  options            Json?
+  sortOrder          Int              @default(0) @map("sort_order")
+
+  answers ApplicabilityAnswer[]
+
+  @@unique([catalogueVersionId, key])
+  @@map("applicability_questions")
+}
+
+enum TemplateStatus {
+  DRAFT
+  APPROVED
+  RETIRED
+}
+
+/// Platform template library (the 25 essential templates). GRC owner approves content.
+/// Generating a document from a template does not by itself satisfy a control.
+model Template {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// "01".."25" per the blueprint's essential template library.
+  code         String   @unique
+  title        String
+  category     String
+  description  String?
+  /// ControlDefinition codes this template supports (informational).
+  controlCodes String[] @map("control_codes")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  versions  TemplateVersion[]
+  documents Document[]
+
+  @@map("templates")
+}
+
+model TemplateVersion {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  templateId   String         @map("template_id") @db.Uuid
+  template     Template       @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  version      Int
+  status       TemplateStatus @default(DRAFT)
+  /// Structured content with merge fields (org name, owner, dates, references, scope).
+  content      Json
+  contentHash  String         @map("content_hash")
+  approvedById String?        @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?      @map("approved_at")
+  createdAt    DateTime       @default(now()) @map("created_at")
+
+  @@unique([templateId, version])
+  @@map("template_versions")
+}
+
+// ---- Tenant-owned ------------------------------------------------------------
+
+enum AssessmentType {
+  APPLICABILITY
+  DPDP_READINESS
+  GAP
+  RULE6_SAFEGUARDS
+}
+
+enum AssessmentStatus {
+  DRAFT
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  ARCHIVED
+}
+
+/// A tenant's assessment against one catalogue version. Completed assessments are kept
+/// unchanged. A re-assessment creates a new row with version + 1.
+model Assessment {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  tenantId           String           @map("tenant_id") @db.Uuid
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  catalogueVersionId String           @map("catalogue_version_id") @db.Uuid
+  catalogueVersion   CatalogueVersion @relation(fields: [catalogueVersionId], references: [id], onDelete: Restrict)
+  type               AssessmentType
+  status             AssessmentStatus @default(DRAFT)
+  title              String
+  version            Int              @default(1)
+  startedById        String           @map("started_by_id") @db.Uuid
+  startedAt          DateTime         @default(now()) @map("started_at")
+  submittedAt        DateTime?        @map("submitted_at")
+  completedAt        DateTime?        @map("completed_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  answers          ApplicabilityAnswer[]
+  controls         Control[]
+  readinessResults ReadinessResult[]
+  findings         Finding[]
+  reportSnapshots  ReportSnapshot[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, type, version])
+  @@map("assessments")
+}
+
+model ApplicabilityAnswer {
+  id           String                @id @default(uuid(7)) @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  tenant       Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  assessmentId String                @map("assessment_id") @db.Uuid
+  assessment   Assessment            @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict)
+  questionId   String                @map("question_id") @db.Uuid
+  question     ApplicabilityQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  answer       Json
+  rationale    String?
+  answeredById String                @map("answered_by_id") @db.Uuid
+  answeredAt   DateTime              @default(now()) @map("answered_at")
+  /// Applicability drives scope, so an answer needs approval before it changes scope.
+  approvedById String?               @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?             @map("approved_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, assessmentId, questionId])
+  @@map("applicability_answers")
+}
+
+enum ControlApplicability {
+  UNDETERMINED
+  APPLICABLE
+  NOT_APPLICABLE_PROPOSED
+  NOT_APPLICABLE_APPROVED
+}
+
+/// unknown -> gap/partial -> in_review -> verified | failed | expired.
+/// Only NOT_APPLICABLE_APPROVED is excluded from readiness. UNDETERMINED counts as applicable.
+enum ControlStatus {
+  UNKNOWN
+  GAP
+  PARTIAL
+  IN_REVIEW
+  VERIFIED
+  FAILED
+  EXPIRED
+}
+
+/// A tenant's instance of a ControlDefinition within an assessment.
+model Control {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  tenantId            String               @map("tenant_id") @db.Uuid
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  assessmentId        String               @map("assessment_id") @db.Uuid
+  assessment          Assessment           @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict)
+  controlDefinitionId String               @map("control_definition_id") @db.Uuid
+  controlDefinition   ControlDefinition    @relation(fields: [controlDefinitionId], references: [id], onDelete: Restrict)
+  applicability       ControlApplicability @default(UNDETERMINED)
+  status              ControlStatus        @default(UNKNOWN)
+  ownerUserId         String?              @map("owner_user_id") @db.Uuid
+  owner               Membership?          @relation("ControlOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  gapDescription      String?              @map("gap_description")
+  naRationale         String?              @map("na_rationale")
+  naApprovedById      String?              @map("na_approved_by_id") @db.Uuid
+  naApprovedAt        DateTime?            @map("na_approved_at")
+  dueAt               DateTime?            @map("due_at")
+  verifiedAt          DateTime?            @map("verified_at")
+  expiresAt           DateTime?            @map("expires_at")
+  lastReviewedAt      DateTime?            @map("last_reviewed_at")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  statusEvents  ControlStatusEvent[]
+  tasks         Task[]
+  documentLinks DocumentControl[]
+  evidenceLinks EvidenceLink[]
+  findings      Finding[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, assessmentId, controlDefinitionId])
+  @@index([tenantId, status])
+  @@map("controls")
+}
+
+model ControlStatusEvent {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  tenantId          String                @map("tenant_id") @db.Uuid
+  tenant            Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  controlId         String                @map("control_id") @db.Uuid
+  control           Control               @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Restrict)
+  fromStatus        ControlStatus?        @map("from_status")
+  toStatus          ControlStatus         @map("to_status")
+  fromApplicability ControlApplicability? @map("from_applicability")
+  toApplicability   ControlApplicability  @map("to_applicability")
+  actorType         ActorType             @map("actor_type")
+  actorId           String?               @map("actor_id") @db.Uuid
+  note              String?
+  occurredAt        DateTime              @default(now()) @map("occurred_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, controlId, occurredAt])
+  @@map("control_status_events")
+}
+
+/// Readiness = verified applicable controls / all applicable controls (UNDETERMINED included;
+/// only NOT_APPLICABLE_APPROVED excluded). Any open mandatory control blocks
+/// readyForFinalAssessment. The score is a reported metric, not a legal opinion.
+model ReadinessResult {
+  id                      String           @id @default(uuid(7)) @db.Uuid
+  tenantId                String           @map("tenant_id") @db.Uuid
+  tenant                  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  assessmentId            String           @map("assessment_id") @db.Uuid
+  assessment              Assessment       @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict)
+  catalogueVersionId      String           @map("catalogue_version_id") @db.Uuid
+  catalogueVersion        CatalogueVersion @relation(fields: [catalogueVersionId], references: [id], onDelete: Restrict)
+  applicableCount         Int              @map("applicable_count")
+  verifiedCount           Int              @map("verified_count")
+  undeterminedCount       Int              @map("undetermined_count")
+  openMandatoryCount      Int              @map("open_mandatory_count")
+  excludedNaCount         Int              @map("excluded_na_count")
+  scorePercent            Decimal          @map("score_percent") @db.Decimal(5, 2)
+  readyForFinalAssessment Boolean          @map("ready_for_final_assessment")
+  /// Disclosed limitations (manual P1 workflows, unverified items, scope exclusions).
+  limitations             String
+  details                 Json
+  computedById            String?          @map("computed_by_id") @db.Uuid
+  computedAt              DateTime         @default(now()) @map("computed_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, assessmentId, computedAt])
+  @@map("readiness_results")
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  BLOCKED
+  DONE
+  CANCELLED
+}
+
+/// Shared implementation task used by every module (M37). sourceType/sourceId identify
+/// the originating object (e.g. "control", "retention_rule", "privacy_request", "incident").
+model Task {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  tenantId       String      @map("tenant_id") @db.Uuid
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title          String
+  description    String?
+  status         TaskStatus  @default(OPEN)
+  priority       Priority    @default(MEDIUM)
+  assigneeUserId String?     @map("assignee_user_id") @db.Uuid
+  assignee       Membership? @relation("TaskAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, userId], onDelete: Restrict)
+  dueAt          DateTime?   @map("due_at")
+  sourceType     String?     @map("source_type")
+  sourceId       String?     @map("source_id") @db.Uuid
+  controlId      String?     @map("control_id") @db.Uuid
+  control        Control?    @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Restrict)
+  createdById    String?     @map("created_by_id") @db.Uuid
+  completedById  String?     @map("completed_by_id") @db.Uuid
+  completedAt    DateTime?   @map("completed_at")
+  reopenCount    Int         @default(0) @map("reopen_count")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  evidenceLinks EvidenceLink[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, dueAt])
+  @@index([tenantId, assigneeUserId, status])
+  @@index([tenantId, sourceType, sourceId])
+  @@map("tasks")
+}
+
+enum DocumentStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Tenant policy/procedure/register document (M28), generated from a template or uploaded.
+model Document {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  tenantId         String         @map("tenant_id") @db.Uuid
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  title            String
+  documentType     String         @map("document_type")
+  templateId       String?        @map("template_id") @db.Uuid
+  template         Template?      @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  status           DocumentStatus @default(DRAFT)
+  ownerUserId      String?        @map("owner_user_id") @db.Uuid
+  owner            Membership?    @relation("DocumentOwner", fields: [tenantId, ownerUserId], references: [tenantId, userId], onDelete: Restrict)
+  currentVersionNo Int            @default(0) @map("current_version_no")
+  reviewDueAt      DateTime?      @map("review_due_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  versions     DocumentVersion[]
+  controlLinks DocumentControl[]
+
+  @@unique([tenantId, id])
+  @@map("documents")
+}
+
+/// Content and hash are immutable once approvedAt is set (trigger, migration 0002).
+model DocumentVersion {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  documentId   String      @map("document_id") @db.Uuid
+  document     Document    @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
+  version      Int
+  /// Editable structured content (generated drafts) OR an uploaded file.
+  content      Json?
+  fileObjectId String?     @map("file_object_id") @db.Uuid
+  fileObject   FileObject? @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
+  contentHash  String      @map("content_hash")
+  changeNote   String?     @map("change_note")
+  effectiveAt  DateTime?   @map("effective_at")
+  createdById  String      @map("created_by_id") @db.Uuid
+  approvedById String?     @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime?   @map("approved_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, version])
+  @@map("document_versions")
+}
+
+model DocumentControl {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  documentId String   @map("document_id") @db.Uuid
+  document   Document @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+  controlId  String   @map("control_id") @db.Uuid
+  control    Control  @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, controlId])
+  @@map("document_controls")
+}

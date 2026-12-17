@@ -1,0 +1,298 @@
+// =============================================================================
+// Privacy centre, Data Principal rights, nominations and grievances. Owner: D2.
+// Modules: M14 Privacy centre, M15 Rights, M16 Grievances.
+// Legal references: S11-S15; Rules 9 and 14. Confirm periods with the legal owner.
+// Personal data columns ending in _enc are encrypted by the application (AES-256-GCM).
+// =============================================================================
+
+/// Tenant-branded public route: /p/{slug}. The slug is resolved by app_resolve_privacy_centre().
+model PrivacyCentre {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @unique @map("tenant_id") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  slug        String    @unique
+  displayName String    @map("display_name")
+  /// Logo object key, colours. Validated against an allow-list (no raw HTML/CSS).
+  branding    Json      @default("{}")
+  isPublished Boolean   @default(false) @map("is_published")
+  publishedAt DateTime? @map("published_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, id])
+  @@map("privacy_centres")
+}
+
+enum PrivacyRequestType {
+  ACCESS
+  CORRECTION
+  COMPLETION
+  UPDATING
+  ERASURE
+  NOMINATION
+}
+
+/// received -> identity_pending -> verified -> assigned -> in_progress
+///   -> action_approved | refused -> responded -> closed.
+/// Reopen and escalate keep the full history in privacy_request_events.
+/// Allowed transitions are enforced in packages/privacy (state machine), not by the UI.
+enum PrivacyRequestStatus {
+  RECEIVED
+  IDENTITY_PENDING
+  VERIFIED
+  ASSIGNED
+  IN_PROGRESS
+  ACTION_APPROVED
+  REFUSED
+  RESPONDED
+  CLOSED
+}
+
+enum RequestChannel {
+  PRIVACY_CENTRE
+  EMAIL
+  API
+  PHONE
+  POST
+  IN_PERSON
+}
+
+model PrivacyRequest {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  tenantId           String               @map("tenant_id") @db.Uuid
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// Human-readable reference given to the requester, e.g. "PR-2027-000123".
+  reference          String
+  type               PrivacyRequestType
+  status             PrivacyRequestStatus @default(RECEIVED)
+  channel            RequestChannel
+  subjectId          String?              @map("subject_id") @db.Uuid
+  subject            Subject?             @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  requesterNameEnc   Bytes?               @map("requester_name_enc")
+  requesterEmailEnc  Bytes?               @map("requester_email_enc")
+  requesterEmailHash String?              @map("requester_email_hash")
+  requesterPhoneEnc  Bytes?               @map("requester_phone_enc")
+  detailsEnc         Bytes?               @map("details_enc")
+  /// Set when a nominee exercises rights (S14).
+  nominationId       String?              @map("nomination_id") @db.Uuid
+  nomination         Nomination?          @relation("NomineeRequests", fields: [tenantId, nominationId], references: [tenantId, id], onDelete: Restrict)
+  assigneeUserId     String?              @map("assignee_user_id") @db.Uuid
+  assignee           Membership?          @relation("PrivacyRequestAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, userId], onDelete: Restrict)
+  receivedAt         DateTime             @default(now()) @map("received_at")
+  verifiedAt         DateTime?            @map("verified_at")
+  dueAt              DateTime?            @map("due_at")
+  respondedAt        DateTime?            @map("responded_at")
+  closedAt           DateTime?            @map("closed_at")
+  refusalReason      String?              @map("refusal_reason")
+  isEscalated        Boolean              @default(false) @map("is_escalated")
+  reopenCount        Int                  @default(0) @map("reopen_count")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  events                PrivacyRequestEvent[]
+  actions               PrivacyRequestAction[]
+  identityVerifications IdentityVerification[]
+  communications        Communication[]
+  createdNominations    Nomination[]           @relation("NominationCreatedVia")
+  grievances            Grievance[]
+  deletionTasks         DeletionTask[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reference])
+  @@index([tenantId, status, dueAt])
+  @@index([tenantId, requesterEmailHash])
+  @@map("privacy_requests")
+}
+
+/// Append-only state history for a privacy request.
+model PrivacyRequestEvent {
+  id         String                @id @default(uuid(7)) @db.Uuid
+  tenantId   String                @map("tenant_id") @db.Uuid
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  requestId  String                @map("request_id") @db.Uuid
+  request    PrivacyRequest        @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Restrict)
+  fromStatus PrivacyRequestStatus? @map("from_status")
+  toStatus   PrivacyRequestStatus  @map("to_status")
+  /// e.g. TRANSITION, REOPENED, ESCALATED, REASSIGNED
+  eventType  String                @map("event_type")
+  actorType  ActorType             @map("actor_type")
+  actorId    String?               @map("actor_id") @db.Uuid
+  note       String?
+  occurredAt DateTime              @default(now()) @map("occurred_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, requestId, occurredAt])
+  @@map("privacy_request_events")
+}
+
+model PrivacyRequestAction {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  tenantId      String         @map("tenant_id") @db.Uuid
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  requestId     String         @map("request_id") @db.Uuid
+  request       PrivacyRequest @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Restrict)
+  /// e.g. DATA_SUMMARY_PREPARED, CORRECTION_APPLIED, ERASURE_TASK_CREATED, PROCESSOR_NOTIFIED
+  actionType    String         @map("action_type")
+  description   String
+  performedById String         @map("performed_by_id") @db.Uuid
+  performedAt   DateTime       @default(now()) @map("performed_at")
+  evidenceId    String?        @map("evidence_id") @db.Uuid
+  evidence      Evidence?      @relation(fields: [tenantId, evidenceId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("privacy_request_actions")
+}
+
+enum IdentityVerificationMethod {
+  EMAIL_OTP
+  PHONE_OTP
+  AUTHENTICATED_ACCOUNT
+  DOCUMENT_REVIEW
+  MANUAL_OTHER
+}
+
+model IdentityVerification {
+  id            String                     @id @default(uuid(7)) @db.Uuid
+  tenantId      String                     @map("tenant_id") @db.Uuid
+  tenant        Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  requestId     String                     @map("request_id") @db.Uuid
+  request       PrivacyRequest             @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Restrict)
+  method        IdentityVerificationMethod
+  status        VerificationStatus         @default(PENDING)
+  /// SHA-256 of the one-time challenge. Never store the OTP itself.
+  challengeHash String?                    @map("challenge_hash")
+  attempts      Int                        @default(0)
+  expiresAt     DateTime?                  @map("expires_at")
+  verifiedAt    DateTime?                  @map("verified_at")
+  verifiedById  String?                    @map("verified_by_id") @db.Uuid
+  notes         String?
+  createdAt     DateTime                   @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@map("identity_verifications")
+}
+
+enum CommunicationDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// Correspondence on a request or grievance. Sensitive content goes through the authenticated
+/// portal (fileObject) and never as an email attachment.
+model Communication {
+  id               String                 @id @default(uuid(7)) @db.Uuid
+  tenantId         String                 @map("tenant_id") @db.Uuid
+  tenant           Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  privacyRequestId String?                @map("privacy_request_id") @db.Uuid
+  privacyRequest   PrivacyRequest?        @relation(fields: [tenantId, privacyRequestId], references: [tenantId, id], onDelete: Restrict)
+  grievanceId      String?                @map("grievance_id") @db.Uuid
+  grievance        Grievance?             @relation(fields: [tenantId, grievanceId], references: [tenantId, id], onDelete: Restrict)
+  direction        CommunicationDirection
+  channel          RequestChannel
+  subjectLine      String                 @map("subject_line")
+  bodyEnc          Bytes?                 @map("body_enc")
+  fileObjectId     String?                @map("file_object_id") @db.Uuid
+  fileObject       FileObject?            @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
+  notificationId   String?                @map("notification_id") @db.Uuid
+  notification     Notification?          @relation(fields: [tenantId, notificationId], references: [tenantId, id], onDelete: Restrict)
+  createdById      String?                @map("created_by_id") @db.Uuid
+  occurredAt       DateTime               @default(now()) @map("occurred_at")
+
+  @@unique([tenantId, id])
+  @@map("communications")
+}
+
+enum NominationStatus {
+  ACTIVE
+  REVOKED
+  INVOKED
+}
+
+/// Nominee appointed by a Data Principal (S14; Rule 14). Contact details are encrypted.
+model Nomination {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  tenantId            String           @map("tenant_id") @db.Uuid
+  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subjectId           String           @map("subject_id") @db.Uuid
+  subject             Subject          @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  nomineeNameEnc      Bytes            @map("nominee_name_enc")
+  nomineeContactEnc   Bytes            @map("nominee_contact_enc")
+  relationship        String?
+  status              NominationStatus @default(ACTIVE)
+  effectiveAt         DateTime         @default(now()) @map("effective_at")
+  revokedAt           DateTime?        @map("revoked_at")
+  createdViaRequestId String?          @map("created_via_request_id") @db.Uuid
+  createdViaRequest   PrivacyRequest?  @relation("NominationCreatedVia", fields: [tenantId, createdViaRequestId], references: [tenantId, id], onDelete: Restrict)
+  createdAt           DateTime         @default(now()) @map("created_at")
+
+  nomineeRequests PrivacyRequest[] @relation("NomineeRequests")
+
+  @@unique([tenantId, id])
+  @@map("nominations")
+}
+
+enum GrievanceStatus {
+  RECEIVED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  ESCALATED
+  CLOSED
+}
+
+/// Grievance redressal (S13; Rule 14). dueAt = receivedAt + tenant_profiles.grievance_sla_days
+/// (published, at most 90 days).
+model Grievance {
+  id                   String          @id @default(uuid(7)) @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  tenant               Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  reference            String
+  status               GrievanceStatus @default(RECEIVED)
+  channel              RequestChannel
+  category             String?
+  subjectId            String?         @map("subject_id") @db.Uuid
+  subject              Subject?        @relation(fields: [tenantId, subjectId], references: [tenantId, id], onDelete: Restrict)
+  complainantEmailEnc  Bytes?          @map("complainant_email_enc")
+  complainantEmailHash String?         @map("complainant_email_hash")
+  descriptionEnc       Bytes?          @map("description_enc")
+  privacyRequestId     String?         @map("privacy_request_id") @db.Uuid
+  privacyRequest       PrivacyRequest? @relation(fields: [tenantId, privacyRequestId], references: [tenantId, id], onDelete: Restrict)
+  assigneeUserId       String?         @map("assignee_user_id") @db.Uuid
+  assignee             Membership?     @relation("GrievanceAssignee", fields: [tenantId, assigneeUserId], references: [tenantId, userId], onDelete: Restrict)
+  receivedAt           DateTime        @default(now()) @map("received_at")
+  dueAt                DateTime        @map("due_at")
+  resolvedAt           DateTime?       @map("resolved_at")
+  closedAt             DateTime?       @map("closed_at")
+  resolutionSummary    String?         @map("resolution_summary")
+  isEscalated          Boolean         @default(false) @map("is_escalated")
+  escalatedAt          DateTime?       @map("escalated_at")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+
+  events         GrievanceEvent[]
+  communications Communication[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reference])
+  @@index([tenantId, status, dueAt])
+  @@map("grievances")
+}
+
+model GrievanceEvent {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grievanceId String           @map("grievance_id") @db.Uuid
+  grievance   Grievance        @relation(fields: [tenantId, grievanceId], references: [tenantId, id], onDelete: Restrict)
+  fromStatus  GrievanceStatus? @map("from_status")
+  toStatus    GrievanceStatus  @map("to_status")
+  eventType   String           @map("event_type")
+  actorType   ActorType        @map("actor_type")
+  actorId     String?          @map("actor_id") @db.Uuid
+  note        String?
+  occurredAt  DateTime         @default(now()) @map("occurred_at")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, grievanceId, occurredAt])
+  @@map("grievance_events")
+}
