@@ -10,7 +10,8 @@ Digital Anumati is the functional benchmark only. Do not copy its content, text 
    statutory requirements or "coming soon" features presented as working. If something is manual
    or limited, say so in the UI and in the PR.
 2. **Never put real personal data, client evidence or production secrets** into code, fixtures,
-   logs, prompts or AI chats. Use synthetic data (`@example.invalid` emails, generated ids).
+   logs, prompts or AI chats. Use synthetic data (reserved domains such as `@example.invalid` /
+   `@example.test`, generated ids).
 3. **Inspect before editing.** Read the relevant files, `docs/ARCHITECTURE.md` and
    `docs/DATABASE_SCHEMA.md` first.
 4. **Work only on your assigned modules** (`docs/DEVELOPER_n_TASKS.md`). Schema changes go
@@ -18,9 +19,9 @@ Digital Anumati is the functional benchmark only. Do not copy its content, text 
 5. **Tenant isolation is enforced in three layers. Never weaken any of them:**
    - server-side authorisation on every route, object and job (membership + role + scope);
    - every tenant query runs inside a transaction with `app.tenant_id` set (row-level security);
-   - composite `(tenant_id, x_id)` foreign keys.
-     Never take `tenant_id` from the request body or query string. Derive it from the session,
-     API key or site key on the server.
+   - composite `(tenant_id, x_id)` foreign keys;
+   - never take `tenant_id` from the request body, path or query string. Derive it from the
+     session membership, API key or site key on the server.
 6. **No homemade crypto or auth.** Use Better Auth for identity and MFA, Node `crypto`
    (AES-256-GCM, HMAC-SHA-256) via the shared helpers, and signed short-lived S3 URLs.
 7. **Never disable tests, RLS, triggers or CI checks** to make something pass.
@@ -39,8 +40,9 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | ----------------------- | ---------------------------------------------------------------- | --------- |
 | `apps/web`              | Next.js: tenant workspace, Super Admin, privacy centre, REST API | shared    |
 | `apps/worker`           | BullMQ workers: outbox, notifications, webhooks, retention       | D1        |
-| `packages/database`     | Prisma schema, migrations, RLS, tenant context                   | D1        |
-| `packages/auth`         | Better Auth config, sessions, MFA, RBAC guards                   | D1        |
+| `packages/database`     | Prisma schema, migrations, RLS, `withTenant` & audit writers     | D1        |
+| `packages/auth`         | Better Auth, sessions, MFA, tenant resolution, RBAC, routes      | D1        |
+| `packages/crypto`       | Envelope encryption, lookup HMACs, API key format                | D1        |
 | `packages/shared-types` | Zod schemas, API contracts, error envelope, enums                | D1        |
 | `packages/ui`           | Design system (shadcn/ui based)                                  | D1        |
 | `packages/consent`      | Purposes, notices, consent ledger, processing validation         | D2        |
@@ -77,6 +79,21 @@ pnpm db:generate             # generate Prisma client
 pnpm db:verify-security      # RLS / ledger / privilege verification (must be 100% PASS)
 pnpm lint; pnpm typecheck; pnpm test
 ```
+
+## Data access and authorisation in code
+
+- Use `withTenant(ctx.db, db => …)` from `@dpdp/database`. Workers use
+  `withTenantJob(job.data, (db, ctx) => …)` with a payload built by `tenantJobPayload(ctx)`.
+  There is no exported `PrismaClient`; `@dpdp/database/internal`, generated Prisma code, `pg`
+  and `@prisma/*` are blocked by ESLint outside `packages/database` and `packages/auth`.
+- Declare every route with `defineRoute({ auth, permission, … })`. Tenant, API-key and site-key
+  routes must name a permission; object-level checks call `can(ctx, action, resource)`.
+  Deny by default. Return 404 for objects in another tenant.
+- Audit with `writeAuditEvent(db, ctx.db, { action, targetType, targetId, metadata })`.
+  Metadata holds ids, enum values and counts only: audit rows are hash-chained and cannot be
+  erased.
+- Encrypt personal-data columns with `EnvelopeCipher` (`@dpdp/crypto`), with a context string
+  of `<tenantId>:<table>.<column>`. Use `LookupHasher` for searchable hashes.
 
 ## Database rules (details in docs/DATABASE_SCHEMA.md)
 

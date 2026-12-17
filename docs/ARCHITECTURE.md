@@ -121,8 +121,9 @@ dpdp-platform/
 │  ├─ web/                 Next.js App Router: (workspace), (admin), (privacy-centre) route groups, /api/v1
 │  └─ worker/              BullMQ workers + schedulers
 ├─ packages/
-│  ├─ database/            Prisma schema (multi-file), migrations, RLS, tenant context  [created]
-│  ├─ auth/                Better Auth server config, session + MFA, RBAC guards
+│  ├─ database/            Prisma schema (multi-file), migrations, RLS, withTenant & audit writers  [created]
+│  ├─ auth/                Better Auth, sessions + MFA, tenant/API-key/site-key resolution, RBAC, route layer  [created]
+│  ├─ crypto/              Envelope encryption (KMS interface), lookup HMACs, API key format  [created]
 │  ├─ shared-types/        Zod schemas, error envelope, pagination, enums, OpenAPI source
 │  ├─ ui/                  Design system on shadcn/ui + Tailwind
 │  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
@@ -147,20 +148,20 @@ response.
 
 ## 4. Key decisions
 
-| ID   | Decision                                                                                                                                                                                                 | Rationale                                                                                                                                                                                                      |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D-01 | pnpm workspaces, no Turborepo                                                                                                                                                                            | Fewer tools in a 10-day window. `pnpm -r` is enough for 3 apps/packages per developer.                                                                                                                         |
-| D-02 | One Next.js app hosts workspace, Super Admin (`/admin`), privacy centre (`/p/[slug]`) and REST API (`/api/v1`). A separate worker app.                                                                   | One deployable for 3 developers. Route groups keep surfaces apart. Workers scale independently.                                                                                                                |
-| D-03 | Shared-schema multi-tenancy. `tenant_id` on every tenant table, composite FKs, PostgreSQL RLS, four DB roles.                                                                                            | The blueprint's database guardrails. Isolation holds even if application code has a bug. Verified by `pnpm db:verify-security`.                                                                                |
-| D-04 | **Authentication: Better Auth 1.7.30** (email + password with verification, reset, TOTP MFA enforced for admins, session revocation). It runs in-process and stores data in our India-region PostgreSQL. | Proven library, not a homemade password flow. Keeps identity data in-region. **Product owner to confirm by 18 Dec.** If a hosted IdP is required instead, only the identity tables and `packages/auth` change. |
-| D-05 | Prisma 7.10.1 with `@prisma/adapter-pg`, multi-file schema (one file per domain)                                                                                                                         | Stable line (Prisma 8 is still RC). Per-domain files reduce merge conflicts.                                                                                                                                   |
-| D-06 | TypeScript **6.0.3** (not 7.x)                                                                                                                                                                           | `typescript-eslint` 8.76 and `eslint-config-next` 16.5 support `<6.1.0`.                                                                                                                                       |
-| D-07 | Local S3: RustFS 1.0.7. Production: managed S3 in an India region.                                                                                                                                       | MinIO no longer publishes community images. RustFS is Apache-2.0 and S3-compatible. The app only uses the AWS SDK.                                                                                             |
-| D-08 | Ledger tamper evidence via DB triggers: per-tenant audit chain, per-subject consent chain, platform chain, plus periodic checkpoints                                                                     | Application bugs cannot skip it. Per-subject chains survive lawful erasure of other subjects.                                                                                                                  |
-| D-09 | Transactional outbox → BullMQ                                                                                                                                                                            | Withdrawal events and webhooks are never lost or sent for rolled-back changes.                                                                                                                                 |
-| D-10 | Field-level AES-256-GCM for personal data columns (`*_enc`), HMAC-SHA-256 lookup hashes (`*_hash`)                                                                                                       | Limits exposure in backups and support. The key version travels inside the ciphertext envelope.                                                                                                                |
-| D-11 | Local host ports below 20000                                                                                                                                                                             | Hyper-V reserves blocks of the Windows dynamic range (49152–65535) unpredictably.                                                                                                                              |
-| D-12 | UUIDv7 primary keys (generated by Prisma)                                                                                                                                                                | Time-ordered for index locality. Not guessable in a useful way, and authorisation never relies on that.                                                                                                        |
+| ID   | Decision                                                                                                                                                                                                 | Rationale                                                                                                                                                                                                                                                   |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-01 | pnpm workspaces, no Turborepo                                                                                                                                                                            | Fewer tools in a 10-day window. `pnpm -r` is enough for 3 apps/packages per developer.                                                                                                                                                                      |
+| D-02 | One Next.js app hosts workspace, Super Admin (`/admin`), privacy centre (`/p/[slug]`) and REST API (`/api/v1`). A separate worker app.                                                                   | One deployable for 3 developers. Route groups keep surfaces apart. Workers scale independently.                                                                                                                                                             |
+| D-03 | Shared-schema multi-tenancy. `tenant_id` on every tenant table, composite FKs, PostgreSQL RLS, four DB roles.                                                                                            | The blueprint's database guardrails. Isolation holds even if application code has a bug. Verified by `pnpm db:verify-security`.                                                                                                                             |
+| D-04 | **Authentication: Better Auth 1.7.30** (email + password with verification, reset, TOTP MFA enforced for admins, session revocation). It runs in-process and stores data in our India-region PostgreSQL. | Proven library, not a homemade password flow. Keeps identity data in-region. Recorded in `docs/adr/0001-auth-better-auth.md`. **Pending product owner sign-off.** If a hosted IdP is required instead, only the identity tables and `packages/auth` change. |
+| D-05 | Prisma 7.10.1 with `@prisma/adapter-pg`, multi-file schema (one file per domain)                                                                                                                         | Stable line (Prisma 8 is still RC). Per-domain files reduce merge conflicts.                                                                                                                                                                                |
+| D-06 | TypeScript **6.0.3** (not 7.x)                                                                                                                                                                           | `typescript-eslint` 8.76 and `eslint-config-next` 16.5 support `<6.1.0`.                                                                                                                                                                                    |
+| D-07 | Local S3: RustFS 1.0.7. Production: managed S3 in an India region.                                                                                                                                       | MinIO no longer publishes community images. RustFS is Apache-2.0 and S3-compatible. The app only uses the AWS SDK.                                                                                                                                          |
+| D-08 | Ledger tamper evidence via DB triggers: per-tenant audit chain, per-subject consent chain, platform chain, plus periodic checkpoints                                                                     | Application bugs cannot skip it. Per-subject chains survive lawful erasure of other subjects.                                                                                                                                                               |
+| D-09 | Transactional outbox → BullMQ                                                                                                                                                                            | Withdrawal events and webhooks are never lost or sent for rolled-back changes.                                                                                                                                                                              |
+| D-10 | Field-level AES-256-GCM for personal data columns (`*_enc`), HMAC-SHA-256 lookup hashes (`*_hash`)                                                                                                       | Limits exposure in backups and support. The key version travels inside the ciphertext envelope.                                                                                                                                                             |
+| D-11 | Local host ports below 20000                                                                                                                                                                             | Hyper-V reserves blocks of the Windows dynamic range (49152–65535) unpredictably.                                                                                                                                                                           |
+| D-12 | UUIDv7 primary keys (generated by Prisma)                                                                                                                                                                | Time-ordered for index locality. Not guessable in a useful way, and authorisation never relies on that.                                                                                                                                                     |
 
 ---
 
@@ -173,7 +174,8 @@ response.
    the request body. Membership, role and scopes are loaded server-side.
 3. The RBAC guard checks the permission for the route, the target object's tenant and the scope.
    Admin routes also need an MFA-verified session.
-4. The service runs inside `withTenant(tenantId, userId, tx => …)`, which sets
+4. The service runs inside `withTenant(ctx.db, tx => …)`. The context is minted by `@dpdp/auth`
+   from the verified credential (plain objects are rejected). It sets
    `app.tenant_id`/`app.user_id` with `set_config(..., true)` for that transaction only.
    This is safe with pooled connections.
 5. State changes write an `audit_events` row and, where needed, an `outbox_events` row in the
@@ -256,25 +258,28 @@ Installed and verified in the foundation (`pnpm install`, typecheck, lint, migra
 | eslint / @eslint/js / typescript-eslint / eslint-config-prettier | 10.17.0 / 10.0.1 / 8.76.0 / 10.2.0 |
 | prettier                                                         | 3.10.3                             |
 | tsx / dotenv / @types/node                                       | 4.23.16 / 18.0.10 / 26.6.12        |
+| better-auth                                                      | 1.7.30                             |
+| zod                                                              | 4.6.7                              |
+| ioredis                                                          | 6.2.0                              |
+| nodemailer / @types/nodemailer                                   | 10.6.7 / 8.0.2                     |
+| vitest / vite                                                    | 5.1.2 / 8.4.4                      |
 
 Selected for later steps. Peer ranges were checked against the npm registry on 17 Dec 2026.
 Each is pinned when its step installs it:
 
-| Package                                                         | Version                                     | Step |
-| --------------------------------------------------------------- | ------------------------------------------- | ---- |
-| next / eslint-config-next                                       | 16.5.3 / 16.5.3                             | 7    |
-| react / react-dom                                               | 19.3.1                                      | 7    |
-| @types/react / @types/react-dom                                 | 19.3.4 / 19.3.0                             | 7    |
-| tailwindcss / @tailwindcss/postcss                              | 4.3.5                                       | 7    |
-| shadcn (CLI)                                                    | 4.24.1                                      | 7    |
-| lucide-react / class-variance-authority / clsx / tailwind-merge | 1.94.0 / 0.7.1 / 2.1.1 / 3.7.3              | 7    |
-| better-auth                                                     | 1.7.30 (peers: prisma ^7, next ^16, zod ^4) | 6    |
-| zod                                                             | 4.6.7                                       | 6, 8 |
-| bullmq / ioredis                                                | 6.7.15 / 6.2.0                              | 6    |
-| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1192.0                                    | 6    |
-| pino                                                            | 10.4.0                                      | 6    |
-| vitest / @vitest/coverage-v8                                    | 5.1.2                                       | 10   |
-| @playwright/test                                                | 1.66.0                                      | 10   |
+| Package                                                         | Version                        | Step  |
+| --------------------------------------------------------------- | ------------------------------ | ----- |
+| next / eslint-config-next                                       | 16.5.3 / 16.5.3                | 7     |
+| react / react-dom                                               | 19.3.1                         | 7     |
+| @types/react / @types/react-dom                                 | 19.3.4 / 19.3.0                | 7     |
+| tailwindcss / @tailwindcss/postcss                              | 4.3.5                          | 7     |
+| shadcn (CLI)                                                    | 4.24.1                         | 7     |
+| lucide-react / class-variance-authority / clsx / tailwind-merge | 1.94.0 / 0.7.1 / 2.1.1 / 3.7.3 | 7     |
+| bullmq                                                          | 6.7.15                         | jobs  |
+| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1192.0                       | files |
+| pino                                                            | 10.4.0                         | 7     |
+| @vitest/coverage-v8                                             | 5.1.2                          | 10    |
+| @playwright/test                                                | 1.66.0                         | 10    |
 
 Docker images: `postgres:18.7-alpine3.25`, `redis:8.6.10-alpine3.23`, `rustfs/rustfs:1.0.7`,
 `axllent/mailpit:v1.35.1`, `amazon/aws-cli:2.32.5`, `clamav/clamav:1.5.5` (profile `scan`).
@@ -301,18 +306,18 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 | Gate                                              | Implementation                                                                                        | Status                                        |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                      | DB layer done and verified. Guards in Step 6. |
-| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13. Playwright T02 later.                                                | DB layer done                                 |
+| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                      | Done for Step 6 routes and job helper (tests) |
+| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.          | DB + Step 6 routes done                       |
 | Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants`                                             | DB layer done                                 |
-| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                            | Step 6                                        |
-| Encryption                                        | TLS in transit. Managed encryption at rest. AES-256-GCM field encryption. KMS for keys in production. | Schema ready. Helpers in Step 6.              |
-| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute, 30 min idle, TOTP required for admin roles                                 | Step 6                                        |
-| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)            | Steps 6–8                                     |
+| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                            | Not started (evidence/file step)              |
+| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production. | Helpers + tests done. KMS adapter pending.    |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute, 30 min idle, TOTP per session for client admins and platform staff         | Done (T03 Vitest)                             |
+| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)            | Auth limits + origin check done. CSP Step 7.  |
 | Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                      | Step 8 (D2)                                   |
-| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                       | Step 6                                        |
+| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                       | Not started (evidence/file step)              |
 | Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                | Done and verified (B8–B12, B17)               |
 | Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                | Done and verified                             |
-| No raw PII in logs/AI                             | pino redaction, lookup hashes, policy in CLAUDE.md                                                    | Step 6                                        |
+| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                              | Hashes + audit guard done. pino in Step 7.    |
 | Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI. | Done locally. CI in Step 11.                  |
 | Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                    | Runbook in Step 12                            |
 | Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                          | P2                                            |

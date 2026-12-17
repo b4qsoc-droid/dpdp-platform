@@ -203,6 +203,22 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
 
   const authOnTenantData = await priv('dpdp_auth', 'consent_events', 'SELECT');
   check('S8 auth role has no access to tenant business data', !authOnTenantData);
+
+  // Migration 0005: "own rows" policies must not widen a tenant context.
+  const userScope = await owner.query<{ policyname: string; qual: string }>(
+    `SELECT policyname, qual FROM pg_policies
+      WHERE schemaname = 'public'
+        AND ((tablename = 'memberships' AND policyname = 'own_memberships')
+          OR (tablename = 'tenants' AND policyname = 'tenant_self_select'))`,
+  );
+  const widening = userScope.rows
+    .filter((r) => !/app_current_tenant\(\) IS NULL/.test(r.qual))
+    .map((r) => r.policyname);
+  check(
+    'S9 user-scope policies apply only without a tenant context',
+    userScope.rows.length === 2 && widening.length === 0,
+    widening.join(', ') || `found ${userScope.rows.length}/2 policies`,
+  );
 }
 
 async function behaviouralChecks(

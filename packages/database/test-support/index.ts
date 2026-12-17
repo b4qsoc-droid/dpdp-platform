@@ -1,0 +1,17 @@
+/** @dpdp/database/test-support: test-only helpers. Blocked by ESLint outside test code. */
+export {
+  loadRootEnv,
+  prepareTestDatabase,
+  testDatabaseUrls,
+  type TestDatabaseUrls,
+} from './database.js';
+export {
+  createOwnerClient,
+  seedApplication,
+  seedMembership,
+  seedPlatformStaff,
+  seedSubscription,
+  seedTenant,
+  seedUser,
+  type OwnerClient,
+} from './seed.js';

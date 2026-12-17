@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared PostgreSQL schema, migrations, tenant isolation and Prisma client. Owner: Developer 1.",
+  "description": "Shared PostgreSQL schema, migrations, RLS tenant context helpers and audit writers. No raw Prisma client is exported. Owner: Developer 1.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./internal": "./src/internal.ts",
+    "./test-support": "./test-support/index.ts"
   },
   "scripts": {
     "db:validate": "prisma validate",
@@ -16,7 +18,8 @@
     "db:status": "prisma migrate status",
     "db:studio": "prisma studio",
     "db:verify-security": "tsx scripts/verify-security.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -29,6 +32,8 @@
     "dotenv": "18.0.10",
     "prisma": "7.10.1",
     "tsx": "4.23.16",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

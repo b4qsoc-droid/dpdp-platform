@@ -1,0 +1,49 @@
+export { createAuth, type Auth } from './auth.js';
+export type {
+  ApiKeyRequestContext,
+  AuthzContext,
+  PlatformRequestContext,
+  PublicRequestContext,
+  RequestContext,
+  SessionInfo,
+  SessionRequestContext,
+  SiteKeyRequestContext,
+  TenantRequestContext,
+} from './context.js';
+export { loadAuthEnv, type AuthEnv } from './env.js';
+export { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
+export {
+  createRouter,
+  defineRoute,
+  type HttpMethod,
+  type JsonResult,
+  type Permission,
+  type RouteDefinition,
+  type Router,
+} from './http.js';
+export { SmtpMailer, type MailMessage, type Mailer } from './mailer.js';
+export { RedisRateLimiter, type RateLimitResult, type RateLimitRule } from './rate-limit.js';
+export {
+  ACTIONS,
+  MFA_REQUIRED_ROLES,
+  MODULES,
+  ROLE_GRANTS,
+  can,
+  canPlatform,
+  type Action,
+  type Decision,
+  type ModuleKey,
+  type PlatformAction,
+  type Resource,
+} from './rbac.js';
+export {
+  clientIp,
+  resolveApiKeyContext,
+  resolvePlatformContext,
+  resolveSession,
+  resolveSiteKeyContext,
+  resolveTenantContext,
+  type ResolverDeps,
+} from './resolve.js';
+export { createRoutes } from './routes.js';
+export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';

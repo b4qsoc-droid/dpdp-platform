@@ -26,5 +26,73 @@ export default tseslint.config(
     files: ['**/scripts/**', '**/prisma/**'],
     rules: { 'no-console': 'off' },
   },
+
+  // ---- Database access boundaries (CLAUDE.md rule 5) -------------------------------
+  // App code reaches Postgres only through @dpdp/database helpers (withTenant & co).
+  {
+    files: ['**/*.{ts,tsx,mts,mjs,js}'],
+    ignores: ['packages/database/**', 'packages/auth/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: false }),
+      ],
+    },
+  },
+  {
+    files: ['packages/auth/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: true, allowTestSupport: false }),
+      ],
+    },
+  },
+  {
+    files: ['packages/database/src/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: true, allowTestSupport: false, allowPrisma: true }),
+      ],
+    },
+  },
   prettier,
 );
+
+/** Builds the no-restricted-imports options for a zone. */
+function restrictedDbImports({ allowInternal, allowTestSupport, allowPrisma = false }) {
+  const paths = [];
+  if (!allowInternal) {
+    paths.push({
+      name: '@dpdp/database/internal',
+      message:
+        'Only packages/auth may mint contexts or use role-bound clients. Use withTenant/withUser/withTenantJob.',
+    });
+  }
+  if (!allowTestSupport) {
+    paths.push({
+      name: '@dpdp/database/test-support',
+      message: 'Test helpers are for test files only.',
+    });
+  }
+  if (!allowPrisma) {
+    for (const name of ['@prisma/client', '@prisma/adapter-pg', 'pg']) {
+      paths.push({
+        name,
+        message: 'No raw database clients outside packages/database. Use @dpdp/database helpers.',
+      });
+    }
+  }
+  return {
+    paths,
+    patterns: allowPrisma
+      ? []
+      : [
+          {
+            group: ['**/generated/prisma', '**/generated/prisma/**'],
+            message: 'Import types and enums from @dpdp/database.',
+          },
+        ],
+  };
+}

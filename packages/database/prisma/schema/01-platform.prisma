@@ -29,15 +29,23 @@ model User {
 }
 
 model Session {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  token     String   @unique
-  expiresAt DateTime @map("expires_at")
-  ipAddress String?  @map("ip_address")
-  userAgent String?  @map("user_agent")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token          String    @unique
+  expiresAt      DateTime  @map("expires_at")
+  ipAddress      String?   @map("ip_address")
+  userAgent      String?   @map("user_agent")
+  /// Tenant selected for this session. Set only by the server after verifying an ACTIVE
+  /// membership (PUT /api/v1/session/tenant), and re-verified on every request.
+  /// Better Auth additionalField with input:false, so clients cannot set it.
+  activeTenantId String?   @map("active_tenant_id") @db.Uuid
+  /// Set by the auth server only when this session passed a TOTP/backup-code check
+  /// (sign-in challenge, enrolment or step-up). Admin actions require it.
+  /// "MFA enrolled" alone is not enough.
+  mfaVerifiedAt  DateTime? @map("mfa_verified_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
   @@index([userId])
   @@map("sessions")
@@ -77,11 +85,15 @@ model Verification {
 }
 
 model TwoFactor {
-  id          String @id @default(uuid(7)) @db.Uuid
-  userId      String @map("user_id") @db.Uuid
-  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  secret      String
-  backupCodes String @map("backup_codes")
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Encrypted by Better Auth with BETTER_AUTH_SECRET.
+  secret                  String
+  backupCodes             String    @map("backup_codes")
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until")
 
   @@index([userId])
   @@map("two_factors")

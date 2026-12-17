@@ -1,0 +1,243 @@
+/**
+ * Credential -> context resolution. The tenant is derived ONLY from:
+ *   - the session's selected tenant, re-checked against an ACTIVE membership on every request;
+ *   - an API key (prefix lookup + constant-time secret check);
+ *   - a site key, plus an Origin that is a VERIFIED domain of that application.
+ * Never from the request body, path or query.
+ */
+import { parseApiKey, verifyApiKeySecret, type LookupHasher } from '@dpdp/crypto';
+import {
+  findActivePlatformStaff,
+  isVerifiedApplicationDomain,
+  loadActiveMembership,
+  mintPlatformContext,
+  mintTenantContext,
+  resolveApiKeyPrefix,
+  resolveSiteKey,
+} from '@dpdp/database/internal';
+import type { Auth } from './auth.js';
+import type {
+  ApiKeyRequestContext,
+  PlatformRequestContext,
+  SessionInfo,
+  SiteKeyRequestContext,
+  TenantRequestContext,
+} from './context.js';
+import type { AuthEnv } from './env.js';
+import { HttpError, forbidden, unauthenticated } from './errors.js';
+
+export interface ResolverDeps {
+  auth: Auth;
+  env: AuthEnv;
+  hasher: LookupHasher;
+}
+
+export interface ResolvedSession {
+  session: SessionInfo;
+  /** Refreshed session cookie (sliding idle timeout); forward it on the response. */
+  setCookie: string[];
+}
+
+/** First address of X-Forwarded-For. Production must run behind a proxy that overwrites it. */
+export function clientIp(request: Request): string | null {
+  const forwarded = request.headers.get('x-forwarded-for');
+  const first = forwarded?.split(',')[0]?.trim();
+  return first ? first : null;
+}
+
+function requestHashes(request: Request, hasher: LookupHasher) {
+  const ip = clientIp(request);
+  const ua = request.headers.get('user-agent');
+  return {
+    ipHash: ip ? hasher.hash('ip', ip) : null,
+    userAgentHash: ua ? hasher.hash('user_agent', ua) : null,
+  };
+}
+
+/** Validates the session cookie and applies the absolute session lifetime. */
+export async function resolveSession(
+  { auth, env }: ResolverDeps,
+  request: Request,
+): Promise<ResolvedSession | null> {
+  const { headers, response } = await auth.api.getSession({
+    headers: request.headers,
+    returnHeaders: true,
+  });
+  if (!response) return null;
+  const { session, user } = response;
+  const createdAt = new Date(session.createdAt);
+  if (Date.now() - createdAt.getTime() > env.SESSION_MAX_AGE_SECONDS * 1000) {
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.deleteSession(session.token);
+    return null;
+  }
+  const mfaVerifiedAt = (session as { mfaVerifiedAt?: Date | string | null }).mfaVerifiedAt ?? null;
+  const activeTenantId = (session as { activeTenantId?: string | null }).activeTenantId ?? null;
+  const twoFactorEnabled = Boolean(
+    (user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled,
+  );
+  return {
+    session: Object.freeze({
+      userId: user.id,
+      sessionId: session.id,
+      sessionToken: session.token,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      twoFactorEnabled,
+      mfa: twoFactorEnabled && mfaVerifiedAt !== null,
+      activeTenantId,
+      createdAt,
+      expiresAt: new Date(session.expiresAt),
+    }),
+    setCookie: headers.getSetCookie(),
+  };
+}
+
+export async function resolveTenantContext(
+  { hasher }: ResolverDeps,
+  session: SessionInfo,
+  request: Request,
+  requestId: string,
+): Promise<TenantRequestContext> {
+  if (!session.activeTenantId) {
+    throw new HttpError(
+      409,
+      'tenant_not_selected',
+      'Select a workspace first (PUT /api/v1/session/tenant)',
+    );
+  }
+  const membership = await loadActiveMembership(session.userId, session.activeTenantId);
+  if (!membership)
+    throw forbidden(
+      'no_active_membership',
+      'You are not an active member of the selected workspace',
+    );
+  const db = mintTenantContext({
+    tenantId: membership.tenantId,
+    userId: session.userId,
+    actorType: 'USER',
+    actorId: session.userId,
+    source: 'session',
+    requestId,
+    ...requestHashes(request, hasher),
+  });
+  return Object.freeze({
+    kind: 'tenant',
+    requestId,
+    session,
+    db,
+    tenantId: membership.tenantId,
+    userId: session.userId,
+    membershipId: membership.membershipId,
+    role: membership.role,
+    scopes: Object.freeze(membership.scopes),
+    tenantStatus: membership.tenantStatus,
+    entitlements: new Set(membership.entitlements),
+    mfa: session.mfa,
+  });
+}
+
+export async function resolvePlatformContext(
+  { hasher }: ResolverDeps,
+  session: SessionInfo,
+  request: Request,
+  requestId: string,
+): Promise<PlatformRequestContext> {
+  const staff = await findActivePlatformStaff(session.userId);
+  if (!staff) throw forbidden('not_platform_staff', 'Platform operator access only');
+  const platform = mintPlatformContext({
+    userId: session.userId,
+    staffId: staff.staffId,
+    role: staff.role,
+    requestId,
+    ipHash: requestHashes(request, hasher).ipHash,
+  });
+  return Object.freeze({
+    kind: 'platform',
+    requestId,
+    session,
+    platform,
+    staffRole: staff.role,
+    mfa: session.mfa,
+  });
+}
+
+/** Authorization: Bearer dpdp_<env>_<prefix>_<secret>  (or X-API-Key). */
+export async function resolveApiKeyContext(
+  { hasher }: ResolverDeps,
+  request: Request,
+  requestId: string,
+): Promise<ApiKeyRequestContext> {
+  const header = request.headers.get('authorization');
+  const raw = header?.startsWith('Bearer ')
+    ? header.slice(7).trim()
+    : request.headers.get('x-api-key')?.trim();
+  const parsed = raw ? parseApiKey(raw) : null;
+  if (!parsed) throw unauthenticated('A valid API key is required');
+  const key = await resolveApiKeyPrefix(parsed.prefix);
+  // Same error for unknown, wrong secret, revoked and expired keys.
+  const invalid = unauthenticated('A valid API key is required');
+  if (!key) throw invalid;
+  if (!verifyApiKeySecret(parsed.secret, key.secretHash, hasher)) throw invalid;
+  if (key.revokedAt || (key.expiresAt && key.expiresAt.getTime() <= Date.now())) throw invalid;
+  if (key.tenantStatus === 'CLOSED') throw invalid;
+  const db = mintTenantContext({
+    tenantId: key.tenantId,
+    userId: null,
+    actorType: 'API_KEY',
+    actorId: key.apiKeyId,
+    source: 'api_key',
+    requestId,
+    ...requestHashes(request, hasher),
+  });
+  return Object.freeze({
+    kind: 'api_key',
+    requestId,
+    db,
+    tenantId: key.tenantId,
+    apiKeyId: key.apiKeyId,
+    applicationId: key.applicationId,
+    scopes: new Set(key.scopes),
+    tenantStatus: key.tenantStatus,
+  });
+}
+
+/** X-Site-Key header plus an Origin that is a VERIFIED domain of the same application. */
+export async function resolveSiteKeyContext(
+  { hasher }: ResolverDeps,
+  request: Request,
+  requestId: string,
+): Promise<SiteKeyRequestContext> {
+  const siteKey = request.headers.get('x-site-key');
+  if (!siteKey) throw unauthenticated('A site key is required');
+  const app = await resolveSiteKey(siteKey);
+  if (!app || app.applicationStatus !== 'ACTIVE' || app.tenantStatus === 'CLOSED') {
+    throw unauthenticated('Unknown or disabled site key');
+  }
+  const origin = request.headers.get('origin');
+  const hostname = origin && URL.canParse(origin) ? new URL(origin).hostname : null;
+  if (
+    !hostname ||
+    !(await isVerifiedApplicationDomain(app.tenantId, app.applicationId, hostname))
+  ) {
+    throw forbidden('origin_not_verified', 'Origin is not a verified domain for this site key');
+  }
+  const db = mintTenantContext({
+    tenantId: app.tenantId,
+    userId: null,
+    actorType: 'WEB_SDK',
+    actorId: app.applicationId,
+    source: 'site_key',
+    requestId,
+    ...requestHashes(request, hasher),
+  });
+  return Object.freeze({
+    kind: 'site_key',
+    requestId,
+    db,
+    tenantId: app.tenantId,
+    applicationId: app.applicationId,
+    origin: origin!,
+    tenantStatus: app.tenantStatus,
+  });
+}

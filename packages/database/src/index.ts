@@ -1,21 +1,45 @@
 /**
- * @dpdp/database: shared Prisma client and types.
+ * @dpdp/database: public API for application code.
  *
- * Step 6 adds the tenant-context helpers. Until then:
- * - never query tenant tables without setting app.tenant_id in the same transaction
- *   (row-level security returns zero rows otherwise);
- * - use DATABASE_URL (dpdp_app) for tenant workloads, DATABASE_AUTH_URL for the auth
- *   library, and DATABASE_PLATFORM_URL for the Super Admin console only.
+ * There is deliberately no PrismaClient export. All access goes through:
+ *   withTenant(ctx, db => …)      tenant workloads (RLS: app.tenant_id + app.user_id)
+ *   withUser(ctx, db => …)        user's own memberships / tenant switcher
+ *   withTenantJob(payload, …)     background workers (tenantId from the job payload)
+ *   withPlatform(ctx, db => …)    Super Admin console (dpdp_platform role, no tenant data)
+ *
+ * Contexts are minted only by @dpdp/auth (session, API key, site key) or by withTenantJob.
  */
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from './generated/prisma/client.js';
+export {
+  TenantContextError,
+  isUuid,
+  type ContextSource,
+  type PlatformContext,
+  type TenantContext,
+  type UserContext,
+} from './context.js';
+export {
+  TenantJobError,
+  tenantJobPayload,
+  withPlatform,
+  withTenant,
+  withTenantJob,
+  withUser,
+  type PlatformDb,
+  type TenantDb,
+  type TenantJobPayload,
+  type TransactionOptions,
+  type UserDb,
+} from './scoped.js';
+export {
+  AuditMetadataError,
+  assertSafeAuditMetadata,
+  writeAuditEvent,
+  writePlatformAuditEvent,
+  type AuditEventInput,
+  type AuditMetadata,
+  type AuditMetadataValue,
+} from './audit.js';
 
-export * from './generated/prisma/client.js';
-
-/** Creates a Prisma client bound to one database role's connection string. */
-export function createPrismaClient(connectionString: string): PrismaClient {
-  if (!connectionString) {
-    throw new Error('createPrismaClient: connectionString is required');
-  }
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-}
+// Enums (runtime values) and type-only model/input types.
+export * from './generated/prisma/enums.js';
+export type { Prisma } from './generated/prisma/client.js';

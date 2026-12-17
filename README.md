@@ -4,9 +4,10 @@ A multi-tenant privacy-management SaaS that helps Data Fiduciaries implement the
 Data Protection Act, 2023 and DPDP Rules, 2025. It covers guided onboarding, notices, consent,
 rights requests, data inventory and RoPA, evidence-based readiness, and governance workflows.
 
-> **Status: foundation stage.** The shared schema, tenant isolation and local infrastructure are
-> in place and verified (`pnpm db:verify-security`). No product module is implemented yet. The
-> platform makes no claim of statutory certification. See `docs/ARCHITECTURE.md` for scope.
+> **Status: foundation stage.** The shared schema, tenant isolation, local infrastructure and the
+> auth/tenant-context/encryption/RBAC foundations (`packages/auth`, `packages/database`,
+> `packages/crypto`) are in place and tested. There is no web UI yet and no product module is
+> implemented. The platform makes no claim of statutory certification. See `docs/ARCHITECTURE.md`.
 
 ## Prerequisites (Windows)
 
@@ -28,7 +29,7 @@ pnpm setup:env            # creates .env with random local secrets (never commit
 pnpm infra:up             # starts Postgres 18, Redis 8, RustFS (S3) and Mailpit
 pnpm db:deploy            # applies migrations
 pnpm db:generate          # generates the Prisma client
-pnpm db:verify-security   # expect: "27/27 checks passed."
+pnpm db:verify-security   # expect: "28/28 checks passed."
 ```
 
 Local services (bound to 127.0.0.1 only):
@@ -55,6 +56,10 @@ pnpm --filter @dpdp/database exec prisma migrate dev --name <short_name>   # new
 pnpm db:status         # migration status
 pnpm lint; pnpm typecheck; pnpm test; pnpm format:check
 ```
+
+`pnpm test` needs `pnpm infra:up` running. The database and auth suites create throwaway
+databases (`dpdp_test_database`, `dpdp_test_auth`), use Redis db 1 and send synthetic emails to
+Mailpit. They never touch the `dpdp` development database.
 
 > PowerShell 5.1 prints pnpm's progress output as red `NativeCommandError` text. That is not a
 > failure. To see whether a command really failed, check `$LASTEXITCODE` (0 = success).

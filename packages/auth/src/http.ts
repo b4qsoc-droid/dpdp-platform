@@ -1,0 +1,301 @@
+/**
+ * Framework-agnostic route layer on Web Request/Response (works as Next.js App Router route
+ * handlers in Step 7). Every route declares how it authenticates; tenant, API-key and
+ * site-key routes must also declare the permission they need. Undeclared = refused.
+ */
+import { randomUUID } from 'node:crypto';
+import { AuditMetadataError, TenantContextError } from '@dpdp/database';
+import type { z } from 'zod';
+import type {
+  ApiKeyRequestContext,
+  PlatformRequestContext,
+  PublicRequestContext,
+  SessionRequestContext,
+  SiteKeyRequestContext,
+  TenantRequestContext,
+} from './context.js';
+import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
+import { can, canPlatform, type Action, type ModuleKey, type PlatformAction } from './rbac.js';
+import {
+  resolveApiKeyContext,
+  resolvePlatformContext,
+  resolveSession,
+  resolveSiteKeyContext,
+  resolveTenantContext,
+  type ResolverDeps,
+} from './resolve.js';
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface JsonResult {
+  status?: number;
+  body: unknown;
+}
+
+interface HandlerArgs<C, B> {
+  ctx: C;
+  params: Readonly<Record<string, string>>;
+  body: B;
+  request: Request;
+}
+
+interface BaseRoute<C, S extends z.ZodType | undefined> {
+  method: HttpMethod;
+  /** e.g. "/api/v1/tenant/members/:membershipId/revoke". Must not carry a tenant id. */
+  path: string;
+  body?: S;
+  handler: (
+    args: HandlerArgs<C, S extends z.ZodType ? z.infer<S> : undefined>,
+  ) => Promise<JsonResult>;
+}
+
+export interface Permission {
+  action: Action;
+  module: ModuleKey;
+}
+
+export type RouteDefinition =
+  | (BaseRoute<PublicRequestContext, z.ZodType | undefined> & { auth: 'public' })
+  | (BaseRoute<SessionRequestContext, z.ZodType | undefined> & { auth: 'session' })
+  | (BaseRoute<TenantRequestContext, z.ZodType | undefined> & {
+      auth: 'tenant';
+      permission: Permission;
+    })
+  | (BaseRoute<PlatformRequestContext, z.ZodType | undefined> & {
+      auth: 'platform';
+      platformPermission: PlatformAction;
+    })
+  | (BaseRoute<ApiKeyRequestContext, z.ZodType | undefined> & {
+      auth: 'api_key';
+      permission: Permission;
+    })
+  | (BaseRoute<SiteKeyRequestContext, z.ZodType | undefined> & {
+      auth: 'site_key';
+      permission: Permission;
+    });
+
+type AuthMode = RouteDefinition['auth'];
+
+const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
+
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<PublicRequestContext, S> & { auth: 'public' },
+): RouteDefinition;
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<SessionRequestContext, S> & { auth: 'session' },
+): RouteDefinition;
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<TenantRequestContext, S> & { auth: 'tenant'; permission: Permission },
+): RouteDefinition;
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<PlatformRequestContext, S> & {
+    auth: 'platform';
+    platformPermission: PlatformAction;
+  },
+): RouteDefinition;
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<ApiKeyRequestContext, S> & { auth: 'api_key'; permission: Permission },
+): RouteDefinition;
+export function defineRoute<S extends z.ZodType | undefined = undefined>(
+  route: BaseRoute<SiteKeyRequestContext, S> & { auth: 'site_key'; permission: Permission },
+): RouteDefinition;
+export function defineRoute(route: RouteDefinition): RouteDefinition {
+  const needsPermission: AuthMode[] = ['tenant', 'api_key', 'site_key'];
+  if (needsPermission.includes(route.auth) && !('permission' in route && route.permission)) {
+    throw new Error(
+      `Route ${route.method} ${route.path}: ${route.auth} routes must declare a permission`,
+    );
+  }
+  if (route.auth === 'platform' && !route.platformPermission) {
+    throw new Error(
+      `Route ${route.method} ${route.path}: platform routes must declare a platformPermission`,
+    );
+  }
+  if (TENANT_IN_PATH.test(route.path)) {
+    throw new Error(
+      `Route ${route.method} ${route.path}: the tenant must come from the credential, not the path`,
+    );
+  }
+  return route;
+}
+
+interface CompiledRoute {
+  route: RouteDefinition;
+  pattern: RegExp;
+  names: string[];
+}
+
+function compile(route: RouteDefinition): CompiledRoute {
+  const names: string[] = [];
+  const source = route.path
+    .split('/')
+    .map((segment) => {
+      if (segment.startsWith(':')) {
+        names.push(segment.slice(1));
+        return '([^/]+)';
+      }
+      return segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .join('/');
+  return { route, pattern: new RegExp(`^${source}$`), names };
+}
+
+const COOKIE_AUTH: AuthMode[] = ['session', 'tenant', 'platform'];
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function json(
+  status: number,
+  body: unknown,
+  requestId: string,
+  setCookie: string[] = [],
+): Response {
+  const headers = new Headers({
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-request-id': requestId,
+  });
+  for (const c of setCookie) headers.append('set-cookie', c);
+  return new Response(
+    JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    { status, headers },
+  );
+}
+
+function errorResponse(error: HttpError, requestId: string): Response {
+  return json(
+    error.status,
+    { error: { code: error.code, message: error.message, requestId } },
+    requestId,
+  );
+}
+
+export interface Router {
+  handle(request: Request): Promise<Response>;
+}
+
+export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinition[]): Router {
+  const compiled = routes.map(compile);
+  const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
+
+  async function dispatch(request: Request, requestId: string): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
+      return deps.auth.handler(request);
+    }
+
+    let match: { c: CompiledRoute; values: string[] } | null = null;
+    let pathMatched = false;
+    for (const c of compiled) {
+      const m = c.pattern.exec(url.pathname);
+      if (!m) continue;
+      pathMatched = true;
+      if (c.route.method === request.method) {
+        match = { c, values: m.slice(1) };
+        break;
+      }
+    }
+    if (!match) {
+      return pathMatched
+        ? errorResponse(new HttpError(405, 'method_not_allowed', 'Method not allowed'), requestId)
+        : errorResponse(notFound(), requestId);
+    }
+    const { route, names } = match.c;
+    const params = Object.freeze(
+      Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(match!.values[i] ?? '')])),
+    );
+
+    // CSRF: cookie-authenticated state changes must come from our own origin.
+    if (COOKIE_AUTH.includes(route.auth) && !SAFE_METHODS.has(request.method)) {
+      if (request.headers.get('origin') !== appOrigin)
+        throw forbidden('invalid_origin', 'Cross-site request refused');
+    }
+
+    let body: unknown = undefined;
+    if (route.body) {
+      let raw: unknown;
+      try {
+        raw = await request.json();
+      } catch {
+        throw new HttpError(400, 'invalid_body', 'Request body must be JSON');
+      }
+      const parsed = route.body.safeParse(raw);
+      if (!parsed.success)
+        throw new HttpError(400, 'invalid_body', 'Request body failed validation');
+      body = parsed.data;
+    }
+
+    let setCookie: string[] = [];
+    let result: JsonResult;
+    const call = <C>(ctx: C) =>
+      (route.handler as (a: HandlerArgs<C, unknown>) => Promise<JsonResult>)({
+        ctx,
+        params,
+        body,
+        request,
+      });
+
+    switch (route.auth) {
+      case 'public':
+        result = await call<PublicRequestContext>({ kind: 'public', requestId });
+        break;
+      case 'session':
+      case 'tenant':
+      case 'platform': {
+        const resolved = await resolveSession(deps, request);
+        if (!resolved) throw unauthenticated();
+        setCookie = resolved.setCookie;
+        if (route.auth === 'session') {
+          result = await call<SessionRequestContext>({
+            kind: 'session',
+            requestId,
+            session: resolved.session,
+          });
+        } else if (route.auth === 'tenant') {
+          const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
+          const decision = can(ctx, route.permission.action, { module: route.permission.module });
+          if (!decision.allowed) throw forbidden(decision.reason);
+          result = await call(ctx);
+        } else {
+          const ctx = await resolvePlatformContext(deps, resolved.session, request, requestId);
+          const decision = canPlatform(ctx, route.platformPermission);
+          if (!decision.allowed) throw forbidden(decision.reason);
+          result = await call(ctx);
+        }
+        break;
+      }
+      case 'api_key': {
+        const ctx = await resolveApiKeyContext(deps, request, requestId);
+        const decision = can(ctx, route.permission.action, { module: route.permission.module });
+        if (!decision.allowed) throw forbidden(decision.reason);
+        result = await call(ctx);
+        break;
+      }
+      case 'site_key': {
+        const ctx = await resolveSiteKeyContext(deps, request, requestId);
+        const decision = can(ctx, route.permission.action, { module: route.permission.module });
+        if (!decision.allowed) throw forbidden(decision.reason);
+        result = await call(ctx);
+        break;
+      }
+    }
+    return json(result.status ?? 200, result.body, requestId, setCookie);
+  }
+
+  return {
+    async handle(request: Request): Promise<Response> {
+      const requestId = randomUUID();
+      try {
+        return await dispatch(request, requestId);
+      } catch (error) {
+        if (error instanceof HttpError) return errorResponse(error, requestId);
+        // Log the error class and request id only: messages can contain query values.
+        const kind =
+          error instanceof TenantContextError || error instanceof AuditMetadataError
+            ? error.name
+            : 'UnhandledError';
+        console.error(`[${requestId}] ${kind}`, error instanceof Error ? error.name : typeof error);
+        return errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId);
+      }
+    },
+  };
+}

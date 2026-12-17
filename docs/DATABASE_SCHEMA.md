@@ -1,13 +1,13 @@
 # Database schema: shared design for all modules
 
-| Field      | Value                                                                                         |
-| ---------- | --------------------------------------------------------------------------------------------- |
-| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                             |
-| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                        |
-| Migrations | `20261217073047_init` (tables) · `20261217073225_security_rls` (RLS, roles, triggers, checks) |
-| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                     |
-| Verified   | `pnpm db:verify-security` → 27/27 checks pass (17 Dec 2026, local Docker)                     |
-| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                |
+| Field      | Value                                                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                   |
+| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                              |
+| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` |
+| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                           |
+| Verified   | `pnpm db:verify-security` → 28/28 checks pass (17 Dec 2026, local Docker)                                                                           |
+| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                      |
 
 The ER diagram is in `docs/ER_DIAGRAM.md` (Step 9).
 
@@ -63,8 +63,9 @@ task, membership scopes. They have no separate engines, as the blueprint require
 
 Three independent layers. Each one alone blocks cross-tenant access.
 
-1. **Application authorisation** (Step 6). Every route, object and job checks membership, role
-   and scope server-side.
+1. **Application authorisation** (`@dpdp/auth`). Every route declares its auth mode and
+   permission; `can(ctx, action, resource)` checks membership, role, scope, MFA, entitlement and
+   tenant status server-side. Deny by default.
 2. **Row-level security.** `app_apply_tenant_rls()` enables RLS on every table with `tenant_id`
    and creates `tenant_isolation`:
    `USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant())`
@@ -77,18 +78,23 @@ Three independent layers. Each one alone blocks cross-tenant access.
    No context means zero rows and rejected writes (fail closed). Because the setting is
    transaction-local, it is safe with connection pools and in workers.
 
+   Application code never writes this SQL. It calls `withTenant(ctx, db => …)` (or `withUser`,
+   `withTenantJob`, `withPlatform`) from `@dpdp/database`, which accepts only contexts minted by
+   `@dpdp/auth` from a verified session membership, API key or site key, or by `withTenantJob`
+   from a job payload. The package exports no `PrismaClient`.
+
 3. **Composite foreign keys.** A row in tenant B cannot reference tenant A's row even through a
    privileged role.
 
 Additional policies:
 
-| Table               | Policy                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `memberships`       | `own_memberships`: a user can list their own memberships across tenants (tenant switcher)                                                                                                                                 |
-| `tenants`           | select current tenant or tenants with an active membership. Insert/update only the current tenant (provisioning sets the context to the new id). A trigger stops `dpdp_app` changing SUSPENDED/OFFBOARDING/CLOSED status. |
-| `users`             | `dpdp_app` sees self + users with a membership in the current tenant                                                                                                                                                      |
-| `terms_acceptances` | `dpdp_app` sees/creates only the current user's rows                                                                                                                                                                      |
-| platform tables     | `dpdp_platform` policies on `tenants`, `subscriptions`, `entitlement_overrides`, `support_access_grants`, `invitations` (rw) and `usage_counters`, `tenant_profiles` (read)                                               |
+| Table               | Policy                                                                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `memberships`       | `own_memberships`: with **no** tenant context (`withUser`), a user can list their own memberships across tenants (tenant switcher). Migration `…_rls_user_scope_policies` stops it widening a tenant context.                                       |
+| `tenants`           | select current tenant, or (no tenant context only) tenants with an active membership. Insert/update only the current tenant (provisioning sets the context to the new id). A trigger stops `dpdp_app` changing SUSPENDED/OFFBOARDING/CLOSED status. |
+| `users`             | `dpdp_app` sees self + users with a membership in the current tenant                                                                                                                                                                                |
+| `terms_acceptances` | `dpdp_app` sees/creates only the current user's rows                                                                                                                                                                                                |
+| platform tables     | `dpdp_platform` policies on `tenants`, `subscriptions`, `entitlement_overrides`, `support_access_grants`, `invitations` (rw) and `usage_counters`, `tenant_profiles` (read)                                                                         |
 
 ### Pre-authentication resolvers (`SECURITY DEFINER`, minimal columns, `EXECUTE` for `dpdp_app` only)
 
@@ -123,7 +129,7 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 | ----------------------- | --------------------- | ------------------------------------------------------- | ------------------------------------------- |
 | `audit_events`          | per tenant            | `trg_audit_events_chain` (advisory lock per tenant)     | `app_verify_audit_chain(tenant)`            |
 | `consent_events`        | per (tenant, subject) | `trg_consent_events_chain` + `trg_consent_events_state` | `app_verify_consent_chain(tenant, subject)` |
-| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | (Step 6)                                    |
+| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | not yet (planned with the operator console) |
 
 - `hash = SHA-256(prev_hash | seq | canonical fields | timestamps)`. The genesis `prev_hash` is 64
   zeros. The same SQL function computes the hash for the trigger and for the verifier.
@@ -134,7 +140,14 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
   `ledger_checkpoints.notes` and `audit_events`. As the blueprint says: _do not promise
   immutability forever where erasure applies._
 - `ledger_checkpoints` hold periodic root hashes. Export them to external storage for
-  independent anchoring (Step 6 job).
+  independent anchoring (worker job, not yet built).
+- **Hash inputs are erasure-safe by design:** the hash functions read only ids, enum values,
+  timestamps, pseudonymous hashes (`ip_hash`, `user_agent_hash`), `consent_events.idempotency_key`
+  and the audit `metadata` JSON. A test (`packages/database/test/audit-ledger.test.ts`) pins this
+  column allowlist, so adding a column to a hash fails CI and forces a privacy review.
+  `writeAuditEvent`/`writePlatformAuditEvent` reject metadata that is nested, free text, an
+  email, or a long digit run. Two inputs remain caller-controlled: audit `metadata` (guarded) and
+  the consent `idempotency_key` (must be validated or hashed by the consent API, D2).
 - The verifiers run with the caller's privileges, so a tenant can only verify its own ledger (B13).
 
 ### Consent invariants enforced in the database
@@ -200,7 +213,13 @@ pnpm db:verify-security; pnpm db:generate
 - Data Principal identifiers are pseudonymous (`subjects.ref_hash`). Contact details for
   requests, grievances and nominations are encrypted columns.
 - `metadata`/`payload` JSON columns (audit, outbox, job runs, notifications) must carry ids and
-  status only. Code review and log redaction tests enforce this.
+  status only. For audit rows the writer enforces this (see §5); elsewhere code review does.
+- `sessions.ip_address` / `user_agent` hold raw values (Better Auth). They live only in identity
+  tables readable by `dpdp_auth`, and sessions are deleted on expiry/sign-out. Audit rows store
+  HMACs instead.
+- `sessions.active_tenant_id` and `sessions.mfa_verified_at` are written only by the server
+  (`input: false` in Better Auth): the selected tenant after an ACTIVE-membership check, and the
+  time this session passed a TOTP/backup-code check.
 - Retention of the platform's own records (`notifications`, `idempotency_records`,
   `webhook_deliveries`, `job_runs`) follows the service retention schedule (Step 12 runbook).
   Scheduled purges use the worker and are audited.

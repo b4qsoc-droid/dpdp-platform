@@ -1,0 +1,172 @@
+/**
+ * Better Auth configuration (ADR 0001). No homemade password, token or session code:
+ * hashing, reset tokens, verification tokens, session tokens and TOTP all come from Better Auth.
+ *
+ * What we add on top:
+ * - Redis rate limiting (per IP via Better Auth, per email via a before-hook);
+ * - trusted devices disabled, so MFA is asked at every sign-in;
+ * - sessions.mfa_verified_at, set only after a successful TOTP/backup-code check, which
+ *   admin authorisation requires (enrolment alone is not enough);
+ * - additional session fields that clients cannot write (input: false).
+ */
+import type { LookupHasher } from '@dpdp/crypto';
+import { getClient } from '@dpdp/database/internal';
+import { betterAuth } from 'better-auth';
+import { prismaAdapter } from 'better-auth/adapters/prisma';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { twoFactor } from 'better-auth/plugins/two-factor';
+import type { AuthEnv } from './env.js';
+import type { Mailer } from './mailer.js';
+import type { RedisRateLimiter } from './rate-limit.js';
+
+export interface CreateAuthDeps {
+  env: AuthEnv;
+  mailer: Mailer;
+  limiter: RedisRateLimiter;
+  hasher: LookupHasher;
+}
+
+/** Endpoints that complete a second-factor check and so mark the resulting session MFA-verified. */
+const MFA_VERIFY_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code']);
+const TRUST_DEVICE_PATHS = new Set([
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+  '/two-factor/verify-otp',
+]);
+
+/** Per-email limits, on top of Better Auth's per-IP limits. */
+const PER_EMAIL_RULES: Record<string, { window: number; max: number }> = {
+  '/sign-in/email': { window: 15 * 60, max: 10 },
+  '/request-password-reset': { window: 60 * 60, max: 3 },
+  '/send-verification-email': { window: 60 * 60, max: 3 },
+  '/sign-up/email': { window: 60 * 60, max: 3 },
+};
+
+export function createAuth({ env, mailer, limiter, hasher }: CreateAuthDeps) {
+  const appOrigin = new URL(env.APP_BASE_URL).origin;
+  const authPerMinute = env.RATE_LIMIT_AUTH_PER_MINUTE;
+
+  return betterAuth({
+    appName: 'DPDP Platform',
+    baseURL: env.BETTER_AUTH_URL,
+    basePath: '/api/auth',
+    secret: env.BETTER_AUTH_SECRET,
+    trustedOrigins: [appOrigin],
+    telemetry: { enabled: false },
+    database: prismaAdapter(getClient('auth'), { provider: 'postgresql' }),
+
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+      autoSignIn: false,
+      revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      sendResetPassword: async ({ user, token }) => {
+        const link = `${env.APP_BASE_URL}/reset-password?token=${encodeURIComponent(token)}`;
+        await mailer.send({
+          to: user.email,
+          subject: 'Reset your DPDP Platform password',
+          text: `A password reset was requested for your account.\n\nReset link (valid for 1 hour): ${link}\n\nIf you did not ask for this, ignore this email.`,
+        });
+      },
+    },
+
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: false,
+      expiresIn: 24 * 60 * 60,
+      sendVerificationEmail: async ({ user, url }) => {
+        await mailer.send({
+          to: user.email,
+          subject: 'Verify your email for DPDP Platform',
+          text: `Confirm your email address to finish creating your account.\n\nVerification link (valid for 24 hours): ${url}`,
+        });
+      },
+    },
+
+    session: {
+      // Idle timeout: the session slides forward when used (at most every 5 minutes).
+      // The absolute 8 h limit is enforced in session.ts.
+      expiresIn: env.SESSION_IDLE_TIMEOUT_SECONDS,
+      updateAge: Math.min(300, Math.floor(env.SESSION_IDLE_TIMEOUT_SECONDS / 2)),
+      // No cookie cache: every request reads the session row, so revocation is immediate.
+      cookieCache: { enabled: false },
+      additionalFields: {
+        activeTenantId: { type: 'string', required: false, input: false },
+        mfaVerifiedAt: { type: 'date', required: false, input: false },
+      },
+    },
+
+    advanced: {
+      cookiePrefix: 'dpdp',
+      useSecureCookies: env.NODE_ENV === 'production',
+      defaultCookieAttributes: { httpOnly: true, sameSite: 'lax' },
+      database: { generateId: 'uuid' },
+      // Production must sit behind a proxy that overwrites this header (see SECURITY.md).
+      ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
+    },
+
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 100,
+      customStorage: limiter,
+      customRules: {
+        '/sign-in/email': { window: 60, max: authPerMinute },
+        '/sign-up/email': { window: 60, max: 5 },
+        '/request-password-reset': { window: 60, max: 5 },
+        '/reset-password': { window: 60, max: 5 },
+        '/send-verification-email': { window: 60, max: 5 },
+        '/two-factor/verify-totp': { window: 60, max: 10 },
+        '/two-factor/verify-backup-code': { window: 60, max: 5 },
+      },
+    },
+
+    plugins: [
+      twoFactor({
+        issuer: 'DPDP Platform',
+        skipVerificationOnEnable: false,
+        accountLockout: { enabled: true, maxFailedAttempts: 5, durationSeconds: 15 * 60 },
+      }),
+    ],
+
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (TRUST_DEVICE_PATHS.has(ctx.path) && body.trustDevice) {
+          throw new APIError('BAD_REQUEST', {
+            code: 'TRUST_DEVICE_DISABLED',
+            message: 'Trusted devices are disabled: a second factor is required at every sign-in.',
+          });
+        }
+        const rule = PER_EMAIL_RULES[ctx.path];
+        if (rule && typeof body.email === 'string') {
+          const result = await limiter.consume(
+            `email:${ctx.path}:${hasher.hashEmail(body.email)}`,
+            rule,
+          );
+          if (!result.allowed) {
+            throw new APIError('TOO_MANY_REQUESTS', {
+              code: 'RATE_LIMITED',
+              message: 'Too many attempts. Try again later.',
+            });
+          }
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (!MFA_VERIFY_PATHS.has(ctx.path)) return;
+        if (ctx.context.returned instanceof Error) return;
+        // Sign-in challenge and enrolment create a new session; a step-up check keeps the current one.
+        const token = ctx.context.newSession?.session.token ?? ctx.context.session?.session.token;
+        if (token) {
+          await ctx.context.internalAdapter.updateSession(token, { mfaVerifiedAt: new Date() });
+        }
+      }),
+    },
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
