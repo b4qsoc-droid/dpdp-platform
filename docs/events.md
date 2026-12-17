@@ -93,7 +93,7 @@ events drive workers and notifications.
 | `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)                             | null          | `invitation_id`, `role`, `expires_at`                                                                                                                            | no      |
 | `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated                      | null          | `invitation_id`, `membership_id`, `role`                                                                                                                         | no      |
 | `invitation.revoked`             | 1   | D1    | An invitation is revoked by an admin or replaced by a newer one                     | null          | `invitation_id`, `role`, `reason` (`REVOKED_BY_ADMIN` \| `REPLACED`)                                                                                             | no      |
-| `tenant.suspended`               | 1   | D1    | Super Admin suspends a workspace                                                    | null          | `tenant_id`, `previous_status`                                                                                                                                   | no      |
+| `tenant.suspended`               | 1   | D1    | Super Admin suspends a workspace                                                    | null          | `tenant_id`, `previous_status`, `reason_category`                                                                                                                | no      |
 | `tenant.reactivated`             | 1   | D1    | Super Admin reactivates a suspended workspace                                       | null          | `tenant_id`, `restored_status`                                                                                                                                   | no      |
 | `subscription.changed`           | 1   | D1    | Super Admin activates a plan, extends a trial, sets/removes an entitlement override | null          | `change` (`PLAN_ACTIVATED` \| `TRIAL_EXTENDED` \| `OVERRIDE_SET` \| `OVERRIDE_REMOVED`), `subscription_id`, `plan_id`, `feature_key` (null where not applicable) | no      |
 | `support_access.requested`       | 1   | D1    | Platform staff request time-bound access to a workspace                             | null          | `grant_id`, `requested_duration_minutes`                                                                                                                         | no      |
@@ -102,7 +102,8 @@ events drive workers and notifications.
 | `support_access.revoked`         | 1   | D1    | A client admin revokes a live grant                                                 | null          | `grant_id`                                                                                                                                                       | no      |
 
 The M01/M03 events (`tenant.suspended`, `tenant.reactivated`, `subscription.changed`, `support_access.*`)
-are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason, a plan
+are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason (only its
+`reason_category`, a fixed enum), a plan
 note, an override reason, the staff member's reason text or any name. When platform staff cause the
 event (suspend, reactivate, subscription change, support request) the actor is `PLATFORM_STAFF` and the
 row is written through `app_platform_outbox()`; when a tenant admin decides a support request the actor
@@ -155,17 +156,23 @@ Built in M33. Start it with `pnpm worker:start` (needs Postgres, Redis and, for 
 
 ## 7. Who is notified (M33)
 
-| Event                                          | Recipients                           | Channels      | Template                   |
-| ---------------------------------------------- | ------------------------------------ | ------------- | -------------------------- |
-| `tenant.created`                               | the creator                          | IN_APP, EMAIL | `workspace_ready`          |
-| `invitation.created`                           | CLIENT_ADMINs other than the inviter | IN_APP        | `invitation_issued`        |
-| `support_access.requested`                     | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_access_requested` |
-| `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`  |
-| trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`             |
-| support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`  |
+| Event                                          | Recipients                           | Channels      | Template                         |
+| ---------------------------------------------- | ------------------------------------ | ------------- | -------------------------------- |
+| `tenant.created`                               | the creator                          | IN_APP, EMAIL | `workspace_ready`                |
+| `invitation.created`                           | CLIENT_ADMINs other than the inviter | IN_APP        | `invitation_issued`              |
+| `support_access.requested`                     | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_access_requested`       |
+| `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`        |
+| `tenant.suspended`                             | CLIENT_ADMINs                        | IN_APP, EMAIL | `workspace_suspended_<category>` |
+| `tenant.reactivated`                           | CLIENT_ADMINs                        | IN_APP, EMAIL | `workspace_reactivated`          |
+| trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`                   |
+| support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`        |
 
 The invitee's own email is not sent from the worker: the single-use token is only known to the request
 that creates the invitation, which sends it (M02). Other events produce no notification.
+
+A suspension notice names only the operator's `reason_category` (BILLING, SECURITY, COMPLIANCE,
+CUSTOMER_REQUEST or OTHER) through one fixed template per category; the free-text reason is never in the
+event, the notification or the email. A suspended workspace's members can still read their inbox.
 
 Email content is fixed per template: no workspace name, no person's name or address, no reason text. Links
 point only at `APP_BASE_URL`. The recipient address is read at send time through

@@ -254,6 +254,28 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
     outboxWrong.join(', '),
   );
 
+  // SDK CORS preflight: one boolean function, executable by the application role only.
+  const hostnameFn = await owner.query<{
+    app: boolean;
+    auth: boolean;
+    platform: boolean;
+    definer: boolean;
+    ret: string;
+  }>(
+    `SELECT has_function_privilege('dpdp_app', 'app_hostname_is_verified(text)', 'EXECUTE') AS app,
+            has_function_privilege('dpdp_auth', 'app_hostname_is_verified(text)', 'EXECUTE') AS auth,
+            has_function_privilege('dpdp_platform', 'app_hostname_is_verified(text)', 'EXECUTE') AS platform,
+            p.prosecdef AS definer,
+            pg_get_function_result(p.oid) AS ret
+       FROM pg_proc p WHERE p.proname = 'app_hostname_is_verified'`,
+  );
+  const hf = hostnameFn.rows[0];
+  check(
+    'S13 the SDK hostname check returns a boolean, is SECURITY DEFINER and is executable by dpdp_app only',
+    hf !== undefined && hf.app && !hf.auth && !hf.platform && hf.definer && hf.ret === 'boolean',
+    JSON.stringify(hf),
+  );
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies

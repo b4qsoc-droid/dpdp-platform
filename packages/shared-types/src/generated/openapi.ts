@@ -1532,9 +1532,16 @@ export interface components {
             /** @description The 20 most recent support access grants. */
             support_access: components["schemas"]["PlatformSupportGrant"][];
         };
+        /**
+         * @description Why a workspace was suspended, as a fixed category. This is the only part of a suspension that reaches the workspace's members (notification, event); the operator's free-text `reason` never does.
+         * @enum {string}
+         */
+        SuspensionCategory: "BILLING" | "SECURITY" | "COMPLIANCE" | "CUSTOMER_REQUEST" | "OTHER";
         SuspendTenantRequest: {
-            /** @description No personal data. */
+            /** @description No personal data. Kept on the tenant row for staff; never sent to members. */
             reason: string;
+            /** @default OTHER */
+            reason_category: components["schemas"]["SuspensionCategory"];
         };
         SetSubscriptionRequest: {
             /** @constant */
@@ -1954,6 +1961,7 @@ export interface components {
             /** Format: uuid */
             tenant_id: string;
             previous_status: components["schemas"]["TenantStatus"];
+            reason_category: components["schemas"]["SuspensionCategory"];
         };
         TenantReactivatedData: {
             /** Format: uuid */

@@ -15,6 +15,7 @@ import type {
   SiteKeyRequestContext,
   TenantRequestContext,
 } from './context.js';
+import { applyCors, answerPreflight, type CorsState } from './cors.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 import {
   can,
@@ -264,10 +265,26 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   const compiled = routes.map(compile);
   const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
 
-  async function dispatch(request: Request, requestId: string): Promise<Response> {
+  async function dispatch(request: Request, requestId: string, cors: CorsState): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
       return deps.auth.handler(request);
+    }
+
+    // CORS preflight: only the public SDK routes answer it (see cors.ts); anything else falls through
+    // to the 404/405 below and gets no CORS headers.
+    if (request.method === 'OPTIONS') {
+      const sdk = compiled.filter(
+        (c) => c.route.auth === 'site_key' && c.pattern.test(url.pathname),
+      );
+      if (sdk.length > 0) {
+        cors.vary = true;
+        return answerPreflight(
+          request,
+          sdk.map((c) => c.route.method),
+          requestId,
+        );
+      }
     }
 
     let match: { c: CompiledRoute; values: string[] } | null = null;
@@ -287,6 +304,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         : errorResponse(notFound(), requestId);
     }
     const { route, names } = match.c;
+    cors.vary = route.auth === 'site_key';
     const params = Object.freeze(
       Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(match!.values[i] ?? '')])),
     );
@@ -361,6 +379,8 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
       case 'site_key': {
         const ctx = await resolveSiteKeyContext(deps, request, requestId);
+        // The Origin was just verified against this site key's application: only now may it be echoed.
+        cors.allowOrigin = ctx.origin;
         const decision = can(ctx, route.permission.action, resourceOf(route.permission));
         if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
@@ -373,17 +393,21 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   return {
     async handle(request: Request): Promise<Response> {
       const requestId = randomUUID();
+      const cors: CorsState = { vary: false, allowOrigin: null };
       try {
-        return await dispatch(request, requestId);
+        return applyCors(await dispatch(request, requestId, cors), cors);
       } catch (error) {
-        if (error instanceof HttpError) return errorResponse(error, requestId);
+        if (error instanceof HttpError) return applyCors(errorResponse(error, requestId), cors);
         // Log the error class and request id only: messages can contain query values.
         const kind =
           error instanceof TenantContextError || error instanceof AuditMetadataError
             ? error.name
             : 'UnhandledError';
         console.error(`[${requestId}] ${kind}`, error instanceof Error ? error.name : typeof error);
-        return errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId);
+        return applyCors(
+          errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId),
+          cors,
+        );
       }
     },
   };

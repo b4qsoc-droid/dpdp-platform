@@ -527,12 +527,25 @@ components:
           type: array
           description: The 20 most recent support access grants.
           items: { $ref: '#/components/schemas/PlatformSupportGrant' }
+    SuspensionCategory:
+      type: string
+      enum: [BILLING, SECURITY, COMPLIANCE, CUSTOMER_REQUEST, OTHER]
+      description: >
+        Why a workspace was suspended, as a fixed category. This is the only part of a suspension that
+        reaches the workspace's members (notification, event); the operator's free-text `reason` never does.
     SuspendTenantRequest:
       type: object
       additionalProperties: false
       required: [reason]
       properties:
-        reason: { type: string, minLength: 5, maxLength: 500, description: No personal data. }
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: No personal data. Kept on the tenant row for staff; never sent to members.
+        reason_category:
+          allOf: [{ $ref: '#/components/schemas/SuspensionCategory' }]
+          default: OTHER
     SetSubscriptionRequest:
       oneOf:
         - type: object
@@ -1087,10 +1100,11 @@ components:
         reason: { type: string, enum: [REVOKED_BY_ADMIN, REPLACED] }
     TenantSuspendedData:
       type: object
-      required: [tenant_id, previous_status]
+      required: [tenant_id, previous_status, reason_category]
       properties:
         tenant_id: { type: string, format: uuid }
         previous_status: { $ref: '#/components/schemas/TenantStatus' }
+        reason_category: { $ref: '#/components/schemas/SuspensionCategory' }
     TenantReactivatedData:
       type: object
       required: [tenant_id, restored_status]

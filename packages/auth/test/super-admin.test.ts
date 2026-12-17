@@ -496,7 +496,11 @@ describe('suspend and reactivate', () => {
     // Audit: the action, the previous status and the reason LENGTH, never the reason text.
     const [event] = await platformAudit(suspended.requestId);
     expect(event).toMatchObject({ action: 'tenant.suspended', tenantRef: tenant.tenantId });
-    expect(event!.metadata).toEqual({ previousStatus: 'ACTIVE', reasonLength: reason.length });
+    expect(event!.metadata).toEqual({
+      previousStatus: 'ACTIVE',
+      reasonCategory: 'OTHER',
+      reasonLength: reason.length,
+    });
     expect(metadataText(event!)).not.toContain('billing');
 
     // Members keep READ access on the routes their role permits; every write is 403 tenant_suspended.
@@ -1600,7 +1604,10 @@ describe('outbox events for M01 and M03', () => {
     const tenant = await newTenant('ob-suspend');
     const reason = 'billing dispute under review';
     const path = `/api/v1/admin/tenants/${tenant.tenantId}`;
-    expect((await call(operator, 'POST', `${path}/suspend`, { reason })).status).toBe(200);
+    expect(
+      (await call(operator, 'POST', `${path}/suspend`, { reason, reason_category: 'BILLING' }))
+        .status,
+    ).toBe(200);
     expect((await call(operator, 'POST', `${path}/reactivate`, { reason })).status).toBe(200);
 
     const [suspended] = await events(tenant.tenantId, 'tenant.suspended');
@@ -1609,7 +1616,7 @@ describe('outbox events for M01 and M03', () => {
     expect(suspended!.envelope).toMatchObject({
       version: 1,
       actor: { type: 'PLATFORM_STAFF', id: operator.userId },
-      data: { tenant_id: tenant.tenantId, previous_status: 'ACTIVE' },
+      data: { tenant_id: tenant.tenantId, previous_status: 'ACTIVE', reason_category: 'BILLING' },
     });
     const [reactivated] = await events(tenant.tenantId, 'tenant.reactivated');
     expect(reactivated!.envelope.data).toEqual({
@@ -1620,6 +1627,27 @@ describe('outbox events for M01 and M03', () => {
       expect(text(e.payload)).not.toContain('billing');
       expect(text(e.payload)).not.toContain(operator.email);
     }
+  });
+
+  it('the suspension category defaults to OTHER, must be one of the fixed values, and is audited', async () => {
+    const tenant = await newTenant('ob-category');
+    const path = `/api/v1/admin/tenants/${tenant.tenantId}/suspend`;
+    for (const bad of ['billing', 'FRAUD', '', 7, null]) {
+      const res = await call(operator, 'POST', path, {
+        reason: 'valid reason text',
+        reason_category: bad,
+      });
+      expect([res.status, code(res)], String(bad)).toEqual([400, 'invalid_body']);
+    }
+    expect(await events(tenant.tenantId, 'tenant.suspended')).toHaveLength(0);
+    const ok = await call(operator, 'POST', path, { reason: 'unpaid invoice 4711' });
+    expect(ok.status).toBe(200);
+    const [event] = await events(tenant.tenantId, 'tenant.suspended');
+    expect(event!.envelope.data.reason_category).toBe('OTHER');
+    expect(text(event!.payload)).not.toContain('4711');
+    const [audit] = await platformAudit(ok.requestId);
+    expect(audit!.metadata).toMatchObject({ reasonCategory: 'OTHER' });
+    expect(metadataText(audit!)).not.toContain('4711');
   });
 
   it('a refused transition emits nothing', async () => {

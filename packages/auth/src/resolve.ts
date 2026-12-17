@@ -27,6 +27,7 @@ import type {
   TenantRequestContext,
 } from './context.js';
 import type { AuthEnv } from './env.js';
+import { parseOrigin } from './cors.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 import { sessionActivity } from './session-policy.js';
 
@@ -312,11 +313,11 @@ export async function resolveSiteKeyContext(
   if (!app || app.applicationStatus !== 'ACTIVE' || app.tenantStatus === 'CLOSED') {
     throw unauthenticated('Unknown or disabled site key');
   }
-  const origin = request.headers.get('origin');
-  const hostname = origin && URL.canParse(origin) ? new URL(origin).hostname : null;
+  // A browser sends exactly `scheme://host[:port]`: anything else (a path, userinfo, "null") is not an Origin.
+  const origin = parseOrigin(request.headers.get('origin'));
   if (
-    !hostname ||
-    !(await isVerifiedApplicationDomain(app.tenantId, app.applicationId, hostname))
+    !origin ||
+    !(await isVerifiedApplicationDomain(app.tenantId, app.applicationId, origin.hostname))
   ) {
     throw forbidden('origin_not_verified', 'Origin is not a verified domain for this site key');
   }
@@ -335,7 +336,7 @@ export async function resolveSiteKeyContext(
     db,
     tenantId: app.tenantId,
     applicationId: app.applicationId,
-    origin: origin!,
+    origin: origin.origin,
     tenantStatus: app.tenantStatus,
     billing: await loadBillingForTenant(app.tenantId),
   });
