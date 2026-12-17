@@ -4,6 +4,7 @@ import { EnvelopeCipher, LocalKeyProvider, LookupHasher } from '@dpdp/crypto';
 import type { Redis } from 'ioredis';
 import { applicationRoutes } from './applications.js';
 import { captureRoutes } from './capture.js';
+import { cookieRoutes } from './cookies.js';
 import { DnsTxtDomainVerifier, type DomainVerifier } from './domain-verifier.js';
 import { importRoutes } from './imports.js';
 import { ledgerRoutes } from './ledger.js';
@@ -23,7 +24,7 @@ export interface ConsentRoutesOptions {
 }
 
 /**
- * M07 Applications and keys, M08 Purposes, M09 Notices, M10 Consent. Mount next to createRoutes()
+ * M07 Applications and keys, M08 Purposes, M09 Notices, M10 Consent, M11 Cookie categories. Mount next to createRoutes()
  * from @dpdp/auth. Every route is authorised server-side; none reads a tenant id from input.
  */
 export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinition[] {
@@ -37,6 +38,7 @@ export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinit
   return [
     ...applicationRoutes({ hasher, verifier: options.verifier ?? new DnsTxtDomainVerifier() }),
     ...purposeRoutes(),
+    ...cookieRoutes(),
     ...noticeRoutes(),
     ...captureRoutes(runtime),
     ...validateRoutes(runtime),

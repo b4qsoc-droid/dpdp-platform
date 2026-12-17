@@ -260,10 +260,16 @@ export function captureRoutes(rt: ConsentRuntime) {
           ofNotice.reduce((a, b) =>
             (a.publishedAt?.getTime() ?? 0) <= (b.publishedAt?.getTime() ?? 0) ? a : b,
           );
+        // Essential categories first, then display order. Only ACTIVE trackers of the types the SDK enforces.
         const categories = await db.cookieCategory.findMany({
           where: { tenantId: ctx.tenantId, applicationId: ctx.applicationId },
-          orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-          include: { trackers: { where: { isActive: true }, orderBy: { id: 'asc' } } },
+          orderBy: [{ isEssential: 'desc' }, { displayOrder: 'asc' }, { id: 'asc' }],
+          include: {
+            trackers: {
+              where: { isActive: true, type: { in: ['COOKIE', 'SCRIPT'] } },
+              orderBy: { id: 'asc' },
+            },
+          },
         });
         return { version, categories };
       });
@@ -280,6 +286,7 @@ export function captureRoutes(rt: ConsentRuntime) {
       const body: Schemas['SdkConfig'] = {
         application_id: ctx.applicationId,
         notice_version_id: version.id,
+        title: version.title,
         locale: version.locale,
         sdk_token: token,
         sdk_token_expires_at: iso(expiresAt),
@@ -288,6 +295,7 @@ export function captureRoutes(rt: ConsentRuntime) {
         cookie_categories: categories.map((c) => ({
           key: c.key,
           name: c.name,
+          description: c.description,
           essential: c.isEssential,
           purpose_id: c.purposeId,
           trackers: c.trackers.map((t) => ({ type: t.type, pattern: t.pattern })),
@@ -300,8 +308,10 @@ export function captureRoutes(rt: ConsentRuntime) {
           )
           .map((p) => ({
             purpose_id: p.purposeVersion.purposeId,
+            purpose_key: p.purposeVersion.purpose.key,
             purpose_version_id: p.purposeVersionId,
             title: p.purposeVersion.name,
+            description: p.purposeVersion.description,
             required: !p.isOptional,
           })),
       };

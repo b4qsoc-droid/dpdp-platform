@@ -389,6 +389,110 @@ components:
         id: { type: string, format: uuid }
         status: { type: string, const: REVOKED }
         revoked_at: { type: string, format: date-time }
+    CookieCategory:
+      type: object
+      required: [id, application_id, key, name, description, essential, purpose_id, display_order, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        key: { type: string, description: 'snake_case, unique per application. Publishers tag scripts with it (data-dpdp-category).' }
+        name: { type: string }
+        description: { type: string }
+        essential:
+          type: boolean
+          description: Essential categories are never blocked and cannot be switched off by the visitor. They carry no purpose.
+        purpose_id:
+          type: [string, 'null']
+          format: uuid
+          description: The consent purpose that controls a non-essential category. Null only for essential categories.
+        display_order: { type: integer }
+        created_at: { type: string, format: date-time }
+    CookieCategoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/CookieCategory' } }
+    CreateCookieCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [key, name, description, essential]
+      properties:
+        key: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$' }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, minLength: 2, maxLength: 1000 }
+        essential: { type: boolean }
+        purpose_id:
+          type: [string, 'null']
+          format: uuid
+          description: Required when `essential` is false. The purpose must be ACTIVE and have an APPROVED version with lawful_ground CONSENT (400 otherwise). Must be absent or null when `essential` is true (400).
+        display_order: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+    UpdateCookieCategoryRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: '`key` and `essential` cannot be changed (that would silently change what is blocked); create a new category instead.'
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, minLength: 2, maxLength: 1000 }
+        purpose_id: { type: [string, 'null'], format: uuid, description: 'Same rules as on create. Refused (400) for an essential category.' }
+        display_order: { type: integer, minimum: 0, maximum: 10000 }
+    Tracker:
+      type: object
+      required: [id, category_id, name, provider, type, pattern, description, is_active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        category_id: { type: string, format: uuid }
+        name: { type: string }
+        provider: { type: [string, 'null'] }
+        type: { $ref: '#/components/schemas/ConfigurableTrackerType' }
+        pattern: { type: string }
+        description: { type: [string, 'null'] }
+        is_active: { type: boolean, description: Only active trackers reach GET /sdk/config. }
+        created_at: { type: string, format: date-time }
+    ConfigurableTrackerType:
+      type: string
+      enum: [COOKIE, SCRIPT]
+      description: |
+        The only tracker types the SDK can enforce. PIXEL, LOCAL_STORAGE and OTHER exist in the
+        database enum but are rejected here: nothing would block them, and the product must not imply otherwise.
+    TrackerPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Tracker' } }
+    CreateTrackerRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type, pattern]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        provider: { type: [string, 'null'], maxLength: 120 }
+        type: { $ref: '#/components/schemas/ConfigurableTrackerType' }
+        pattern:
+          type: string
+          maxLength: 512
+          description: |
+            COOKIE: an exact cookie name, or a prefix ending in a single `*` (for example `_ga*`).
+            Cookie names starting with `dpdp_` are reserved.
+            SCRIPT: `https://host[/path]` or `host[/path]`, matched as a prefix of the script URL's host and path
+            (query and fragment are ignored). No regular expressions, wildcards, query strings or whitespace.
+        description: { type: [string, 'null'], maxLength: 500 }
+        is_active: { type: boolean, default: true }
+    UpdateTrackerRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: '`type` cannot be changed. `pattern` is validated against the tracker''s existing type.'
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        provider: { type: [string, 'null'], maxLength: 120 }
+        pattern: { type: string, maxLength: 512 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        is_active: { type: boolean }
     CreateDataElementRequest:
       type: object
       additionalProperties: false
@@ -612,10 +716,11 @@ components:
     SdkConfig:
       type: object
       description: Published, safe notice and purpose metadata only.
-      required: [application_id, notice_version_id, purposes]
+      required: [application_id, notice_version_id, title, purposes]
       properties:
         application_id: { type: string, format: uuid }
         notice_version_id: { type: string, format: uuid }
+        title: { type: string, description: The notice title shown in the banner. }
         locale: { type: string }
         sdk_token:
           type: string
@@ -628,13 +733,16 @@ components:
           }
         cookie_categories:
           type: array
-          description: Only explicitly configured categories and trackers. Nothing else is ever blocked.
+          description: |
+            Only explicitly configured categories and ACTIVE trackers (COOKIE and SCRIPT). Nothing else is ever blocked.
+            Essential categories come first, then by display order.
           items:
             type: object
             required: [key, name, essential, trackers]
             properties:
               key: { type: string }
               name: { type: string }
+              description: { type: string }
               essential: { type: boolean }
               purpose_id: { type: [string, 'null'], format: uuid }
               trackers:
@@ -649,11 +757,13 @@ components:
           type: array
           items:
             type: object
-            required: [purpose_id, purpose_version_id, title, required]
+            required: [purpose_id, purpose_key, purpose_version_id, title, required]
             properties:
               purpose_id: { type: string, format: uuid }
+              purpose_key: { type: string, description: Stable machine key; the SDK exposes decisions by this key. }
               purpose_version_id: { type: string, format: uuid }
               title: { type: string }
+              description: { type: string }
               required: { type: boolean, description: Optional choices are never preselected. }
     ConsentDecisionInput:
       type: object
@@ -1372,6 +1482,146 @@ paths:
         '200':
           description: OK
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyRevoked' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/cookie-categories:
+    get:
+      operationId: listCookieCategories
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "List the applications cookie categories (by creation order)."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CookieCategoryPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createCookieCategory
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Create a category. A non-essential category needs a CONSENT purpose with an APPROVED version; an essential one must have no purpose."
+      description: |
+        At most 50 categories per application (409 `category_limit`). Audited as `cookie_category.created`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateCookieCategoryRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CookieCategory' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /cookie-categories/{id}:
+    patch:
+      operationId: updateCookieCategory
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: "Change a categorys name, description, purpose or display order."
+      description: |
+        Audited as `cookie_category.updated` (field names only).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateCookieCategoryRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CookieCategory' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cookie-categories/{id}/trackers:
+    get:
+      operationId: listTrackers
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: "List the trackers of a category."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/TrackerPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createTracker
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: "Add a tracker the SDK should block until the category is granted. Only COOKIE and SCRIPT are accepted."
+      description: |
+        At most 200 trackers per category (409 `tracker_limit`). An identical type and pattern in the category is 409 `tracker_exists`.
+        Audited as `tracker.created`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateTrackerRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Tracker' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /trackers/{id}:
+    patch:
+      operationId: updateTracker
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: "Edit a tracker or switch it off with `is_active: false`."
+      description: |
+        Audited as `tracker.updated` (field names, and the new `is_active` value).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UpdateTrackerRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Tracker' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }

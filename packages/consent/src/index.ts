@@ -22,3 +22,4 @@ export {
 } from './sdk-token.js';
 export { decide as decideProcessing } from './validate.js';
 export { CsvError, parseImportCsv, validateImportRows, MAX_IMPORT_ROWS } from './import-csv.js';
+export { validateTrackerPattern, type PatternResult } from './tracker-pattern.js';
