@@ -6,7 +6,7 @@
 import type { Prisma, TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { requireAssessment } from './assessments.js';
-import { pageOf, type PageArgs, type Scope } from './common.js';
+import { SYSTEM_USER_ID, pageOf, type PageArgs, type Scope } from './common.js';
 import { lapsedVerified, sweepExpired } from './controls.js';
 import { notFound } from './errors.js';
 import {
@@ -143,10 +143,16 @@ export async function getReadiness(
   );
 }
 
+export interface SnapshotOptions {
+  /** The outbox event that caused this snapshot (system snapshots), so a retried event stores one only. */
+  triggerEventId?: string;
+}
+
 export async function createSnapshot(
   db: TenantDb,
   scope: Scope,
   assessmentId: string | null,
+  options: SnapshotOptions = {},
 ): Promise<Schemas['Readiness']> {
   const first = await requireAssessment(db, scope.tenantId, assessmentId);
   await sweepExpired(db, scope, first.id);
@@ -161,6 +167,7 @@ export async function createSnapshot(
     },
     na_pending_count: c.naPendingCount,
     label: READINESS_LABEL,
+    ...(options.triggerEventId ? { trigger_event_id: options.triggerEventId } : {}),
   } as unknown as Prisma.InputJsonObject;
   const row = await db.readinessResult.create({
     data: {
@@ -176,7 +183,7 @@ export async function createSnapshot(
       readyForFinalAssessment: c.ready,
       limitations: c.limitations.map((l) => l.message).join('\n'),
       details,
-      computedById: scope.userId,
+      computedById: scope.userId === SYSTEM_USER_ID ? null : scope.userId,
       computedAt: scope.now,
     },
     select: { id: true },

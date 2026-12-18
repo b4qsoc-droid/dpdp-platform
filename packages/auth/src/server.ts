@@ -7,6 +7,10 @@ import { createRouter, type RouteDefinition } from './http.js';
 import { SmtpMailer, type Mailer } from './mailer.js';
 import { RedisRateLimiter } from './rate-limit.js';
 import { createComplianceRoutes } from './compliance-routes.js';
+import { createDashboardRoute } from './dashboard-routes.js';
+import { createReportRoutes } from './report-routes.js';
+import { createEvidenceLinksPort } from '@dpdp/compliance';
+import { createS3Storage, loadStorageConfig, type ObjectStorage } from '@dpdp/storage';
 import { createRoutes } from './routes.js';
 import type { EvidencePort } from '@dpdp/compliance';
 
@@ -31,6 +35,11 @@ export interface AuthServerOptions {
   seedDefaultControls?: SeedDefaultControls;
   /** Where the compliance module asks for accepted evidence. Defaults to the read-only evidence_links adapter. */
   evidencePort?: EvidencePort;
+  /**
+   * Private object storage for report downloads. Defaults to the S3_* environment, resolved on first
+   * use: a server without it still serves everything except report downloads (503 storage_unavailable).
+   */
+  storage?: ObjectStorage;
   /** Clock for the compliance module (tests). */
   now?: () => Date;
   /**
@@ -54,12 +63,18 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
     limiter,
     seedDefaultControls: options.seedDefaultControls ?? seedDefaultControls,
   });
+  const evidence = options.evidencePort ?? createEvidenceLinksPort();
+  const now = options.now ?? (() => new Date());
+  let storage: ObjectStorage | undefined = options.storage;
   const allRoutes = [
     ...routes,
-    ...createComplianceRoutes({
-      ...(options.evidencePort ? { evidence: options.evidencePort } : {}),
-      ...(options.now ? { now: options.now } : {}),
+    ...createComplianceRoutes({ evidence, now }),
+    ...createReportRoutes({
+      evidence,
+      now,
+      storage: () => (storage ??= createS3Storage(loadStorageConfig())),
     }),
+    ...createDashboardRoute({ evidence, now }),
     ...(options.extraRoutes ?? []),
   ];
   const router = createRouter({ auth, env, hasher }, allRoutes);

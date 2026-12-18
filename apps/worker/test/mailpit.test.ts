@@ -4,11 +4,19 @@
  */
 import { SmtpMailer } from '@dpdp/auth';
 import type { OwnerClient } from '@dpdp/database/test-support';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { redisConnection } from '../src/connection.js';
 import { bullPublisher, relayOnce } from '../src/relay.js';
 import { startWorkers } from '../src/workers.js';
-import { emit, newTenant, ownerClient, testEnv, testQueues, waitFor } from './support/helpers.js';
+import {
+  clearPendingOutbox,
+  emit,
+  newTenant,
+  ownerClient,
+  testEnv,
+  testQueues,
+  waitFor,
+} from './support/helpers.js';
 
 const base = () => `http://localhost:${process.env.MAILPIT_UI_HOST_PORT ?? '18025'}`;
 
@@ -27,7 +35,13 @@ let owner: OwnerClient;
 beforeAll(() => {
   owner = ownerClient();
 });
+// One `relayOnce` claims a batch of the oldest pending events. Events other test files left behind
+// would fill that batch and this test's own event would never be sent.
+beforeEach(async () => {
+  await clearPendingOutbox(owner);
+});
 afterAll(async () => {
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

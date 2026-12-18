@@ -239,8 +239,9 @@ The relay claims due `outbox_events` with `FOR UPDATE SKIP LOCKED` through a nar
 adds the BullMQ job and marks the event dispatched in one transaction, so two relays never publish the
 same event and a re-add of the same id is ignored. A failed publish is retried with exponential backoff
 and dead-lettered (`dead_lettered_at`) after `RELAY_MAX_ATTEMPTS`; consumers and deliveries use BullMQ
-attempts with backoff, and exhausted jobs stay in the failed set. The other queues above (`webhooks`,
-`reports`, `files`, `ledger`) are not built yet. Details: `docs/events.md` §6–7.
+attempts with backoff, and exhausted jobs stay in the failed set. `reports` (M34) and `files` (malware scan) are
+built: see `docs/M34-REPORTS-SCAN.md`. The other queues above (`webhooks`, `ledger`) are not built yet.
+Details: `docs/events.md` §6–8.
 
 **D3 governance jobs in `apps/worker` (added by D3, D1 review requested).** Queue `governance`: a
 repeatable nightly fan-out (`GOVERNANCE_CRON`, UTC) lists active tenants (`app_active_tenant_ids()`) and
@@ -472,23 +473,23 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 ## 8. Security architecture (blueprint §16 gates)
 
-| Gate                                              | Implementation                                                                                              | Status                                        |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                            | Done for Step 6 routes and job helper (tests) |
-| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.                | DB + Step 6 routes done                       |
-| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants` (request/approve/revoke, audited in both ledgers) | Done (M01)                                    |
-| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                                  | Not started (evidence/file step)              |
-| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production.       | Helpers + tests done. KMS adapter pending.    |
-| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff       | Done (T03 Vitest)                             |
-| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)                  | Auth limits, origin check, CSP done (web e2e) |
-| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                            | Step 8 (D2)                                   |
-| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                             | Not started (evidence/file step)              |
-| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                      | Done and verified (B8–B12, B17)               |
-| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                      | Done and verified                             |
-| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                                    | Hashes + audit guard done. pino in Step 7.    |
-| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI.       | CI workflow with gitleaks added.              |
-| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                          | Runbook in Step 12                            |
-| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                                | P2                                            |
+| Gate                                              | Implementation                                                                                              | Status                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                            | Done for Step 6 routes and job helper (tests)                                                     |
+| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.                | DB + Step 6 routes done                                                                           |
+| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants` (request/approve/revoke, audited in both ledgers) | Done (M01)                                                                                        |
+| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                                  | Scan queue + ClamAV client built; needs a real daemon before live data (docs/M34-REPORTS-SCAN.md) |
+| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production.       | Helpers + tests done. KMS adapter pending.                                                        |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff       | Done (T03 Vitest)                                                                                 |
+| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)                  | Auth limits, origin check, CSP done (web e2e)                                                     |
+| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                            | Step 8 (D2)                                                                                       |
+| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                             | Not started (evidence/file step)                                                                  |
+| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                      | Done and verified (B8–B12, B17)                                                                   |
+| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                      | Done and verified                                                                                 |
+| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                                    | Hashes + audit guard done. pino in Step 7.                                                        |
+| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI.       | CI workflow with gitleaks added.                                                                  |
+| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                          | Runbook in Step 12                                                                                |
+| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                                | P2                                                                                                |
 
 ---
 

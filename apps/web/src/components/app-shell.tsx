@@ -17,6 +17,7 @@ const NAV: NavItem[] = [
   { href: '/workspace', label: 'Home' },
   { href: '/compliance', label: 'Compliance' },
   { href: '/governance', label: 'Governance', show: governanceReadable },
+  { href: '/reports', label: 'Reports' },
   { href: '/settings/team', label: 'Team' },
   { href: '/settings/subscription', label: 'Plan' },
   { href: '/settings/support-access', label: 'Support access' },

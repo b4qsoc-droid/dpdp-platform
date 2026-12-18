@@ -88,7 +88,9 @@ events drive workers and notifications.
 | `incident.created`               | 1   | D3    | An incident / personal data breach record is opened                                 | null          | `incident_id`, `severity`                                                                                                                                        | no      |
 | `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                                       | null          | `deletion_task_id`, `records_deleted`                                                                                                                            | no      |
 | `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                                   | null          | `membership_id`, `role`                                                                                                                                          | no      |
-| `report.ready`                   | 1   | D1    | An export / report job finishes                                                     | null          | `report_id`, `job_id`                                                                                                                                            | no      |
+| `report.requested`               | 1   | D1    | A report job is requested (the worker starts generating it on this event)           | null          | `report_id`, `report_type` (`READINESS`, `CONTROLS_REGISTER`, `TASKS` or `AUDIT_TRAIL`), `format`                                                                | no      |
+| `report.ready`                   | 1   | D1    | A report job has produced its file (status SUCCEEDED)                               | null          | `report_id`, `job_id`                                                                                                                                            | no      |
+| `evidence.invalidated`           | 1   | D3    | Accepted evidence expired, or an accepted item was rejected                         | null          | `evidence_id`, `reason` (`EXPIRED` or `REJECTED`), `control_ids`                                                                                                 | no      |
 | `tenant.created`                 | 1   | D1    | A workspace is provisioned (`POST /tenants`)                                        | null          | `tenant_id`, `membership_id`, `subscription_id`, `plan_id`, `default_controls_seeded`                                                                            | no      |
 | `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)                             | null          | `invitation_id`, `role`, `expires_at`                                                                                                                            | no      |
 | `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated                      | null          | `invitation_id`, `membership_id`, `role`                                                                                                                         | no      |
@@ -200,3 +202,23 @@ point only at `APP_BASE_URL`. The recipient address is read at send time through
 `app_notification_email()` (active member of the current tenant, or the staff member holding a grant
 there) and is never stored in a job, a delivery row or a log. Delivery history lives on the
 `notifications` row: `status`, `attempts`, `last_error` (code) and `sent_at`.
+
+## 8. Worker consumers added in M34, T10 and the scan queue
+
+The consumer of `outbox-events` does more than notify. Each handler runs in its own tenant transaction and is
+idempotent.
+
+| Event                  | Handler                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report.requested`     | Adds one job to the `reports` queue (job id = report id, so a repeat is ignored). The `reports` worker builds the content in a transaction, renders it (PDF: server-side HTML in headless Chromium with JavaScript off and every network request blocked; CSV: text), uploads it to the private reports bucket, then stores the file record and SHA-256 on `report_snapshots` and emits `report.ready`. A failure stores a machine `error_code` and the status `FAILED`.                              |
+| `evidence.invalidated` | Every named control that is still `VERIFIED` moves to `EXPIRED` (reason `EXPIRED`) or `IN_REVIEW` (reason `REJECTED`) with a `control_status_events` row (actor `SYSTEM`, note `evidence_expired` / `evidence_rejected`) and a `control.status_changed` event. Readiness is then recomputed and stored as a system snapshot for each affected assessment. Controls D3 already moved are left alone and still get the snapshot. A repeated delivery stores no second snapshot (keyed by the event id). |
+
+`file.uploaded` is **not** an event. Uploads are found by a sweep: the `files` queue runs
+`app_pending_file_scans()` every 30 s, lists uploads whose `scan_status` is `PENDING` (or `ERROR` for more
+than 10 minutes) with ids only, scans each object in the quarantine bucket with ClamAV and reports
+`CLEAN`, `INFECTED` or `ERROR` through the `ScanResultRecorder` interface (D3's `recordScanResult`). Nothing a
+request does has to remember to enqueue a scan, so a lost message cannot leave a file unscanned.
+
+Report generation writes these audit actions (ids and enum values only): `report.requested`,
+`report.generated`, `report.failed`, `report.download_link_issued`; the scan queue writes `file.quarantined`
+when a file is infected.

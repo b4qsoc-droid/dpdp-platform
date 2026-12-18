@@ -33,7 +33,8 @@ screens only react to its answers (401, 403, 404, 409, 422, 429 with the error e
 
 ## Limitations (also in the PR)
 
-- **No malware scanner exists.** Uploaded files stay pending scan, so they cannot be approved or downloaded
+- **No malware scanner is active by default.** D1's file-scan worker exists but `FILE_SCANNER` defaults to `off` and
+  the screens' wording assumes that default; it is not checked against a running scanner. Uploaded files stay pending scan, so they cannot be approved or downloaded
   until D1's scanner calls `recordScanResult`. The e2e test marks a file clean through that same service call
   (`markScanClean` in `e2e/governance-helpers.ts`); nothing in the app can do it.
 - **No list of purposes.** D2's purposes API is not served yet, so the RoPA builder takes the purpose **id**

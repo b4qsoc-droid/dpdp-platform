@@ -14,8 +14,10 @@ import {
   GOVERNANCE_DEADLINE_JOB,
   runGovernanceReminders,
 } from './governance-reminders.js';
+import { processFileScanJob, runFileScanSweep, type FileScanDeps } from './files/scan-job.js';
 import { log } from './log.js';
-import { QUEUES, type Queues } from './queues.js';
+import { QUEUES, type FileScanJobData, type Queues } from './queues.js';
+import { processReportJob, type ReportDeps } from './reports.js';
 import { runReminderScan } from './reminders.js';
 
 /**
@@ -47,12 +49,20 @@ function processGovernance(job: Job, env: WorkerEnv, queues: Queues) {
     : processGovernanceJob(job);
 }
 
-/** The four BullMQ workers: event consumer, email delivery, reminder scans, governance jobs. */
+export interface WorkerExtras {
+  /** Present when object storage is configured: starts the `reports` worker. */
+  reports?: ReportDeps;
+  /** Present when FILE_SCANNER is not `off`: starts the `files` worker. */
+  files?: FileScanDeps;
+}
+
+/** The BullMQ workers: events, email delivery, reminders, governance jobs and, when configured, reports and file scans. */
 export function startWorkers(
   env: WorkerEnv,
   connection: ConnectionOptions,
   queues: Queues,
   mailer: Mailer,
+  { reports, files }: WorkerExtras = {},
 ): Worker[] {
   const opts = { connection, prefix: env.WORKER_QUEUE_PREFIX, concurrency: env.WORKER_CONCURRENCY };
   const workers = [
@@ -64,6 +74,25 @@ export function startWorkers(
     }),
     new Worker(QUEUES.governance, (job) => processGovernance(job, env, queues), opts),
   ];
+  if (reports) {
+    // A few at a time: each PDF holds a browser page.
+    workers.push(
+      new Worker(QUEUES.reports, (job) => processReportJob(job, reports), {
+        ...opts,
+        concurrency: Math.min(opts.concurrency, 2),
+      }),
+    );
+  }
+  if (files) {
+    workers.push(
+      new Worker(
+        QUEUES.files,
+        (job) =>
+          job.name === 'sweep' ? runFileScanSweep(env, queues) : processFileScanJob(job, files),
+        opts,
+      ),
+    );
+  }
   for (const w of workers) {
     w.on('failed', (job, err) =>
       log('warn', 'job_failed', {
@@ -76,4 +105,18 @@ export function startWorkers(
     w.on('error', () => log('error', 'worker_error', { queue: w.name, code: 'redis_error' }));
   }
   return workers;
+}
+
+/** The repeatable sweep that finds uploads still waiting for a scan. */
+export async function scheduleFileScanSweep(env: WorkerEnv, queues: Queues): Promise<void> {
+  await queues.files.upsertJobScheduler(
+    'file-scan-sweep',
+    { every: env.FILE_SCAN_INTERVAL_MS },
+    {
+      name: 'sweep',
+      // The sweep carries no payload; the cast only satisfies the queue's per-file job type.
+      data: {} as FileScanJobData,
+      opts: { removeOnComplete: true, removeOnFail: true },
+    },
+  );
 }

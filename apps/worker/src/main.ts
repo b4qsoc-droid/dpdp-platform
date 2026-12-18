@@ -4,6 +4,10 @@
  * Needs Postgres (DATABASE_URL, role dpdp_app), Redis (REDIS_URL) and SMTP (Mailpit locally).
  */
 import { SmtpMailer } from '@dpdp/auth';
+import { createInterimScanRecorder } from './files/recorder.js';
+import { ClamAvScanner } from './files/clamav.js';
+import { createChromiumPdfRenderer } from './pdf.js';
+import { storageFromEnv } from './storage.js';
 import { disconnectDatabase } from '@dpdp/database';
 import { config } from 'dotenv';
 import path from 'node:path';
@@ -16,7 +20,7 @@ import { log } from './log.js';
 import { createQueues } from './queues.js';
 import { scheduleReminders } from './reminders.js';
 import { bullPublisher, startRelay } from './relay.js';
-import { startWorkers } from './workers.js';
+import { scheduleFileScanSweep, startWorkers, type WorkerExtras } from './workers.js';
 
 config({
   path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.env'),
@@ -27,7 +31,34 @@ const env = loadWorkerEnv();
 const connection = redisConnection(env.REDIS_URL);
 const queues = createQueues(env, connection);
 const mailer = new SmtpMailer(env);
-const workers = startWorkers(env, connection, queues, mailer);
+if (env.NODE_ENV === 'production' && env.FILE_SCANNER === 'off') {
+  throw new Error(
+    'FILE_SCANNER=off is not allowed in production: real ClamAV is required before live data',
+  );
+}
+const collaborators: WorkerExtras = {};
+const pdf = createChromiumPdfRenderer({ executablePath: process.env.PDF_CHROMIUM_PATH });
+if (env.S3_ENDPOINT || env.S3_BUCKET_REPORTS) {
+  const storage = storageFromEnv(env);
+  collaborators.reports = { storage, pdf };
+  if (env.FILE_SCANNER === 'clamav') {
+    collaborators.files = {
+      storage,
+      scanner: new ClamAvScanner(env.CLAMAV_HOST, env.CLAMAV_PORT, env.FILE_SCAN_TIMEOUT_MS),
+      // Interim until D3's @dpdp/governance is merged; see files/recorder.ts.
+      recorder: createInterimScanRecorder(),
+    };
+  }
+} else {
+  log('warn', 'object_storage_not_configured', { reports: 'disabled', files: 'disabled' });
+}
+if (env.FILE_SCANNER === 'off') {
+  log('warn', 'file_scanning_disabled', {
+    effect: 'uploads stay PENDING: they cannot be approved or downloaded',
+  });
+}
+const workers = startWorkers(env, connection, queues, mailer, collaborators);
+if (collaborators.files) await scheduleFileScanSweep(env, queues);
 
 await scheduleReminders(env, queues);
 await scheduleGovernanceDeadlineScan(env, queues);
@@ -43,6 +74,7 @@ async function shutdown(signal: string): Promise<void> {
   await relay.stop();
   await Promise.all(workers.map((w) => w.close()));
   await queues.close();
+  await pdf.close();
   mailer.close();
   await disconnectDatabase();
   process.exit(0);
