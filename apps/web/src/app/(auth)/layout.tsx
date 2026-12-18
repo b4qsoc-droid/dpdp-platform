@@ -10,8 +10,9 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <CardContent className="p-6">{children}</CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Work in progress: this build covers sign-up, workspace creation, team invitations and the
-        Super Admin console. Privacy modules are not built yet.
+        Work in progress: this build covers sign-up, workspace creation, team invitations, the
+        readiness assessment, reports and the Super Admin console. The other privacy modules are not
+        built yet.
       </p>
     </main>
   );

@@ -16,6 +16,7 @@
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
+    "@dpdp/storage": "workspace:*",
     "better-auth": "1.7.30",
     "ioredis": "6.2.0",
     "nodemailer": "10.6.7",

@@ -6,6 +6,8 @@ export const MODULES = [
   'privacy_requests',
   'grievances',
   'ropa',
+  'inventory',
+  'retention',
   'vendors',
   'risk',
   'dpia',

@@ -96,8 +96,10 @@ test.describe.serial('onboarding, workspace home, team', () => {
     await expect(admin.getByTestId('trial-end')).toContainText(formatted);
     await expect(admin.getByTestId('member-count')).toHaveText('1');
     await expect(admin.getByTestId('tenant-status')).toHaveText('PROVISIONED');
-    // What is not built says so.
-    await expect(admin.getByText('Not built yet')).toBeVisible();
+    // Nothing is assessed yet, and the page says so instead of showing a score or zeros.
+    await expect(admin.getByTestId('dashboard-readiness-empty')).toContainText('No assessment');
+    await expect(admin.getByTestId('readiness-score')).toHaveCount(0);
+    await expect(admin.getByText('Not built yet')).toHaveCount(0);
 
     // The creation event travels outbox -> relay -> BullMQ -> consumer -> notification.
     await expect

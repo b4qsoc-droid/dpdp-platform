@@ -33,6 +33,35 @@ const schema = z.object({
   DELIVERY_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
   DELIVERY_BACKOFF_MS: z.coerce.number().int().min(1).default(5000),
 
+  /**
+   * Object storage for generated reports and uploaded files. Optional here so the notification-only
+   * tests need none; the reports and files workers refuse to start without it (see storage.ts).
+   */
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().optional(),
+  S3_FORCE_PATH_STYLE: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_BUCKET_EVIDENCE: z.string().optional(),
+  S3_BUCKET_QUARANTINE: z.string().optional(),
+  S3_BUCKET_REPORTS: z.string().optional(),
+  S3_SIGNED_URL_TTL_SECONDS: z.string().optional(),
+
+  /**
+   * Malware scanning of uploads. `off` (default): the files queue is not started and every upload stays
+   * PENDING, which means it can be neither approved nor downloaded. `clamav`: scan with clamd. NODE_ENV=production
+   * refuses `off`: real ClamAV is required before live data.
+   */
+  FILE_SCANNER: z.enum(['off', 'clamav']).default('off'),
+  CLAMAV_HOST: z.string().min(1).default('localhost'),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  /** Sweep for new uploads every this many ms. */
+  FILE_SCAN_INTERVAL_MS: z.coerce.number().int().min(100).default(30_000),
+  FILE_SCAN_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  /** clamd refuses streams above its StreamMaxLength (default 25 MB); uploads are capped at 25 MB. */
+  FILE_SCAN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(120_000),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+
   /** Daily reminder scan, UTC (default 06:00 UTC). */
   REMINDER_CRON: z.string().min(9).default('0 6 * * *'),
 });

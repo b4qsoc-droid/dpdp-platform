@@ -1167,10 +1167,57 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Report history, newest first.
+         * @description The reports of this workspace the caller's role may see. Audit trail exports are listed only for CLIENT_ADMIN and AUDITOR.
+         */
+        get: operations["listReports"];
         put?: never;
-        /** Request an export or report snapshot (asynchronous job). */
+        /**
+         * Request a report (asynchronous job).
+         * @description Returns the job at once (status QUEUED). The worker generates the file and the status becomes SUCCEEDED or FAILED; poll `GET /reports/{id}`. READINESS is a PDF, the others are CSV. An audit trail export (CLIENT_ADMIN or AUDITOR only) needs `from` and `to` (at most 366 days). At most 5 reports of a workspace may be queued or running at once (409 `too_many_reports_in_progress`).
+         */
         post: operations["createReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status of a report and, once generated, a signed short-lived download URL.
+         * @description The URL points at the private reports bucket and is valid for a few minutes (`S3_SIGNED_URL_TTL_SECONDS`). Each URL issued is written to the audit trail. A report the caller's role may not see is 404.
+         */
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Real counts for the workspace home (read-only).
+         * @description Any ACTIVE member may call it; each section is then checked against the caller's own role and the plan (`readiness`, `controls` and `tasks` need the compliance module, `members` and `invitations` need tenant administration). A section the caller may not see, or that has no data (no assessment yet), is null and named in `unavailable`: nothing is filled in. A department owner sees only tasks assigned to and controls owned by them and gets no readiness. Reads keep working while the workspace is suspended or its subscription has expired.
+         */
+        get: operations["getDashboard"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1366,6 +1413,38 @@ export interface webhooks {
         get?: never;
         put?: never;
         post: operations["eventMembershipRevoked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "evidence.invalidated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventEvidenceInvalidated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "report.requested": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventReportRequested"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1773,7 +1852,7 @@ export interface components {
          * @description A plan feature. `module.<module>` switches a module on; `limit.*` carry a numeric cap in `limit`.
          * @enum {string}
          */
-        FeatureKey: "module.tenant_admin" | "module.consent" | "module.notices" | "module.privacy_requests" | "module.grievances" | "module.ropa" | "module.vendors" | "module.risk" | "module.dpia" | "module.incidents" | "module.compliance" | "module.evidence" | "module.audits" | "module.reports" | "module.integrations" | "limit.users" | "limit.applications";
+        FeatureKey: "module.tenant_admin" | "module.consent" | "module.notices" | "module.privacy_requests" | "module.grievances" | "module.ropa" | "module.inventory" | "module.retention" | "module.vendors" | "module.risk" | "module.dpia" | "module.incidents" | "module.compliance" | "module.evidence" | "module.audits" | "module.reports" | "module.integrations" | "limit.users" | "limit.applications";
         /**
          * @description Evaluated at read time. `NONE` means the tenant has no current subscription.
          * @enum {string}
@@ -2243,7 +2322,7 @@ export interface components {
             application_id?: string;
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked" | "assessment.started" | "control.status_changed" | "task.status_changed" | "readiness.snapshot_created";
+        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "evidence.invalidated" | "report.requested" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked" | "assessment.started" | "control.status_changed" | "task.status_changed" | "readiness.snapshot_created";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -2316,6 +2395,21 @@ export interface components {
             /** Format: uuid */
             membership_id: string;
             role: components["schemas"]["MembershipRole"];
+        };
+        EvidenceInvalidatedData: {
+            /** Format: uuid */
+            evidence_id: string;
+            /** @enum {string} */
+            reason: "EXPIRED" | "REJECTED";
+            /** @description Controls the evidence was linked to. Those that were VERIFIED are back in IN_REVIEW. */
+            control_ids: string[];
+        };
+        ReportRequestedData: {
+            /** Format: uuid */
+            report_id: string;
+            report_type: components["schemas"]["ReportKind"];
+            /** @enum {string} */
+            format: "PDF" | "CSV";
         };
         ReportReadyData: {
             /** Format: uuid */
@@ -2446,6 +2540,16 @@ export interface components {
             /** @constant */
             type: "membership.revoked";
             data: components["schemas"]["MembershipRevokedData"];
+        };
+        EvidenceInvalidatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "evidence.invalidated";
+            data: components["schemas"]["EvidenceInvalidatedData"];
+        };
+        ReportRequestedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "report.requested";
+            data: components["schemas"]["ReportRequestedData"];
         };
         ReportReadyEvent: components["schemas"]["EventEnvelopeBase"] & {
             /** @constant */
@@ -2802,6 +2906,161 @@ export interface components {
             created: number;
             /** @description Applicable, unverified controls that already had a generated task (nothing new was made). */
             existing: number;
+        };
+        /**
+         * @description READINESS is a PDF; CONTROLS_REGISTER, TASKS and AUDIT_TRAIL are CSV. AUDIT_TRAIL is for CLIENT_ADMIN and AUDITOR only and needs a date range.
+         * @enum {string}
+         */
+        ReportKind: "READINESS" | "CONTROLS_REGISTER" | "TASKS" | "AUDIT_TRAIL";
+        /** @enum {string} */
+        JobStatus: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
+        Report: {
+            /** Format: uuid */
+            id: string;
+            type: components["schemas"]["ReportKind"];
+            /** @enum {string} */
+            format: "PDF" | "CSV";
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Format: date-time
+             * @description Audit trail only. Inclusive.
+             */
+            from: string | null;
+            /**
+             * Format: date-time
+             * @description Audit trail only. Exclusive.
+             */
+            to: string | null;
+            /** Format: uuid */
+            assessment_id: string | null;
+            /** Format: uuid */
+            requested_by_id: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            generated_at: string | null;
+            /** @description SHA-256 (hex) of the stored file. Set when the job succeeds; it never changes. */
+            sha256: string | null;
+            /** @description Data rows of a CSV report. */
+            row_count: number | null;
+            size_bytes: number | null;
+            file_name: string | null;
+            /** @description What the report does and does not tell the reader. */
+            limitations: string[];
+            /** @description Machine code when the job failed, for example no_assessment or export_too_large. */
+            error_code: string | null;
+        };
+        ReportDownload: {
+            /** @description Signed URL to the private bucket. Short-lived; fetch a new one when it expires. */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+            file_name: string;
+        };
+        ReportDetail: components["schemas"]["Report"] & {
+            /** @description Present only once the report has been generated. */
+            download: null | components["schemas"]["ReportDownload"];
+        };
+        ReportPage: {
+            data: components["schemas"]["Report"][];
+            next_cursor: string | null;
+        };
+        CreateReportRequest: {
+            type: components["schemas"]["ReportKind"];
+            /**
+             * Format: date-time
+             * @description AUDIT_TRAIL only; required there.
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description AUDIT_TRAIL only; required there. At most 366 days after from.
+             */
+            to?: string;
+            /**
+             * Format: uuid
+             * @description READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+             */
+            assessment_id?: string;
+        };
+        /**
+         * @description Why a section has no figures. NO_ASSESSMENT means nothing has been assessed yet, which is not the same as a score of zero.
+         * @enum {string}
+         */
+        DashboardUnavailableReason: "NOT_PERMITTED" | "NOT_IN_PLAN" | "NO_ASSESSMENT";
+        DashboardReadiness: {
+            /** @constant */
+            label: "Readiness score, not a legal opinion";
+            /** Format: uuid */
+            assessment_id: string;
+            catalogue: {
+                framework_code: string;
+                version: string;
+            };
+            /** Format: date-time */
+            computed_at: string;
+            score_percent: number;
+            applicable_count: number;
+            verified_count: number;
+            open_mandatory_count: number;
+            ready_for_final_assessment: boolean;
+            blocker_count: number;
+            /** @description The first mandatory controls that block readiness. The readiness page has the full list. */
+            blockers: {
+                /** Format: uuid */
+                control_id: string;
+                control_code: string;
+                reason: string;
+            }[];
+        };
+        DashboardTasks: {
+            /** @description OPEN */
+            open_count: number;
+            /** @description Open and past their due date. */
+            overdue_count: number;
+            /** @description Open and due within the next 7 days. */
+            due_this_week_count: number;
+        };
+        DashboardControls: {
+            /** Format: uuid */
+            assessment_id: string;
+            total_count: number;
+            not_applicable_approved_count: number;
+            /** @description Controls not approved as not applicable, by effective status. */
+            by_status: {
+                [key: string]: number;
+            };
+        };
+        DashboardSubscription: {
+            status: components["schemas"]["EffectiveSubscriptionStatus"];
+            plan_name: string | null;
+            /** Format: date-time */
+            trial_ends_at: string | null;
+            /** Format: date-time */
+            current_period_end: string | null;
+        };
+        Dashboard: {
+            /** Format: date-time */
+            generated_at: string;
+            readiness: null | components["schemas"]["DashboardReadiness"];
+            tasks: null | components["schemas"]["DashboardTasks"];
+            controls: null | components["schemas"]["DashboardControls"];
+            members: null | {
+                active_count: number;
+            };
+            invitations: null | {
+                pending_count: number;
+            };
+            subscription: null | components["schemas"]["DashboardSubscription"];
+            /** @description For every section that is null, the reason. A section is never filled with a placeholder. */
+            unavailable: {
+                readiness?: components["schemas"]["DashboardUnavailableReason"];
+                tasks?: components["schemas"]["DashboardUnavailableReason"];
+                controls?: components["schemas"]["DashboardUnavailableReason"];
+                members?: components["schemas"]["DashboardUnavailableReason"];
+                invitations?: components["schemas"]["DashboardUnavailableReason"];
+                subscription?: components["schemas"]["DashboardUnavailableReason"];
+            };
         };
         ReadinessBlocker: {
             /** @constant */
@@ -4964,19 +5223,43 @@ export interface operations {
             402: components["responses"]["PaymentRequired"];
         };
     };
+    listReports: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     createReport: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["CreateReportRequest"];
             };
         };
         responses: {
@@ -4986,10 +5269,62 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JobAccepted"];
+                    "application/json": components["schemas"]["Report"];
                 };
             };
-            402: components["responses"]["PaymentRequired"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createWebhook: {
@@ -5250,6 +5585,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MembershipRevokedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventEvidenceInvalidated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceInvalidatedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventReportRequested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequestedEvent"];
             };
         };
         responses: {

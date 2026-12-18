@@ -276,6 +276,48 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
     JSON.stringify(hf),
   );
 
+  // M34 / malware scan: the worker's upload discovery returns ids only and is for dpdp_app only; a
+  // generated report is evidence, so the trigger is installed on the table.
+  const scanFn = await owner.query<{
+    app: boolean;
+    auth: boolean;
+    platform: boolean;
+    pub: boolean;
+    definer: boolean;
+    pinned: boolean;
+    cols: string;
+  }>(
+    `SELECT has_function_privilege('dpdp_app', p.oid, 'EXECUTE') AS app,
+            has_function_privilege('dpdp_auth', p.oid, 'EXECUTE') AS auth,
+            has_function_privilege('dpdp_platform', p.oid, 'EXECUTE') AS platform,
+            has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
+            p.prosecdef AS definer,
+            coalesce(p.proconfig::text LIKE '%search_path=%', false) AS pinned,
+            pg_get_function_result(p.oid) AS cols
+       FROM pg_proc p WHERE p.proname = 'app_pending_file_scans'`,
+  );
+  const sf = scanFn.rows[0];
+  check(
+    'S14 the upload-scan discovery function returns ids only, is SECURITY DEFINER with a pinned search_path and is executable by dpdp_app only',
+    sf !== undefined &&
+      sf.app &&
+      !sf.auth &&
+      !sf.platform &&
+      !sf.pub &&
+      sf.definer &&
+      sf.pinned &&
+      sf.cols === 'TABLE(tenant_id uuid, file_object_id uuid)',
+    JSON.stringify(sf),
+  );
+  const reportGuard = await owner.query<{ n: string }>(
+    `SELECT count(*) AS n FROM pg_trigger
+      WHERE tgrelid = 'report_snapshots'::regclass AND tgname = 'trg_report_snapshots_guard' AND NOT tgisinternal`,
+  );
+  check(
+    'S15 a generated report snapshot is protected from change and deletion by a trigger',
+    Number(reportGuard.rows[0]?.n) === 1,
+  );
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies
