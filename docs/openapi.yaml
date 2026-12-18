@@ -1870,26 +1870,97 @@ components:
       type: object
       description: Planned. Fields are defined by the owning module's PR.
       additionalProperties: true
+    WebhookEventType:
+      type: string
+      description: 'Events a webhook endpoint may subscribe to (the Webhook = yes rows of docs/events.md).'
+      enum:
+        - consent.granted
+        - consent.declined
+        - consent.withdrawn
+        - notice.published
+        - privacy_request.created
+        - privacy_request.status_changed
+        - grievance.created
+        - grievance.status_changed
     WebhookCreate:
       type: object
       additionalProperties: false
       required: [url, event_types]
       properties:
         url:
-          {
-            type: string,
-            format: uri,
-            description: HTTPS only; private and loopback targets are rejected.,
-          }
-        event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
-        application_id: { type: string, format: uuid }
-
+          type: string
+          format: uri
+          maxLength: 2048
+          description: HTTPS only. Hosts that resolve to private, loopback, link-local, carrier-grade NAT, metadata or other non-public addresses are refused, here and again at every delivery.
+        description: { type: string, minLength: 1, maxLength: 200 }
+        event_types:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookEventType' }
+          minItems: 1
+          uniqueItems: true
+        application_id:
+          type: string
+          format: uuid
+          description: Deliver only events of this application. Events without an application (for example `notice.published`) are not delivered to an endpoint with an application.
     WebhookUpdate:
       type: object
       additionalProperties: false
+      minProperties: 1
       properties:
-        event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
+        description: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        event_types:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookEventType' }
+          minItems: 1
+          uniqueItems: true
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+          description: Re-activating an endpoint resets its failure counter.
+    Webhook:
+      type: object
+      required:
+        [
+          id,
+          url,
+          description,
+          event_types,
+          application_id,
+          status,
+          consecutive_failures,
+          previous_secret_valid_until,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        description: { type: [string, 'null'] }
+        event_types: { type: array, items: { $ref: '#/components/schemas/WebhookEventType' } }
+        application_id: { type: [string, 'null'], format: uuid }
         status: { type: string, enum: [ACTIVE, DISABLED] }
+        consecutive_failures: { type: integer }
+        previous_secret_valid_until:
+          type: [string, 'null']
+          format: date-time
+          description: While in the future, deliveries carry a second signature made with the previous secret.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WebhookCreated:
+      allOf:
+        - $ref: '#/components/schemas/Webhook'
+        - type: object
+          required: [signing_secret]
+          properties:
+            signing_secret:
+              type: string
+              description: Shown once. Store it; it cannot be read again.
+    WebhookPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Webhook' } }
+        next_cursor: { type: [string, 'null'] }
     WebhookSecretRotated:
       type: object
       required: [id, signing_secret, previous_secret_valid_until]
@@ -1897,17 +1968,51 @@ components:
         id: { type: string, format: uuid }
         signing_secret:
           { type: string, description: Shown once. Store it; it cannot be read again. }
-        previous_secret_valid_until: { type: string, format: date-time }
+        previous_secret_valid_until:
+          type: string
+          format: date-time
+          description: The old secret keeps signing (alongside the new one) until this time, 24 hours after rotation.
     WebhookDelivery:
       type: object
-      required: [id, event_id, attempt, status, created_at]
+      required:
+        [
+          id,
+          event_id,
+          event_type,
+          attempt,
+          status,
+          response_status,
+          response_excerpt,
+          error,
+          duration_ms,
+          next_attempt_at,
+          delivered_at,
+          created_at,
+        ]
       properties:
         id: { type: string, format: uuid }
-        event_id: { type: string, format: uuid }
-        attempt: { type: integer }
-        status: { type: string, enum: [PENDING, SUCCEEDED, FAILED, DEAD_LETTERED] }
+        event_id:
+          { type: string, format: uuid, description: The `X-DPDP-Event-Id` of the delivery. }
+        event_type: { type: string }
+        attempt:
+          {
+            type: integer,
+            description: 'Attempt number for this event and endpoint. A redelivery continues the numbering.',
+          }
+        status:
+          type: string
+          enum: [PENDING, RETRYING, SUCCEEDED, FAILED, DEAD_LETTERED]
+          description: RETRYING = this attempt failed and a later one is scheduled. FAILED = refused for good (4xx, redirect, blocked address, endpoint disabled). DEAD_LETTERED = every attempt failed.
         response_status: { type: [integer, 'null'] }
+        response_excerpt:
+          {
+            type: [string, 'null'],
+            description: 'First 1 KB of the receiver response, for diagnostics.',
+          }
+        error: { type: [string, 'null'], description: A short machine code, never a message. }
+        duration_ms: { type: [integer, 'null'] }
         next_attempt_at: { type: [string, 'null'], format: date-time }
+        delivered_at: { type: [string, 'null'], format: date-time }
         created_at: { type: string, format: date-time }
     WebhookDeliveryList:
       type: object
@@ -1915,6 +2020,26 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
         next_cursor: { type: [string, 'null'] }
+    WebhookQueued:
+      type: object
+      required: [status, event_id]
+      properties:
+        status: { type: string, const: QUEUED }
+        event_id:
+          type: string
+          format: uuid
+          description: 'The event the receiver will get (header X-DPDP-Event-Id): the new webhook.test event, or the original event for a redelivery.'
+    WebhookEndpointData:
+      type: object
+      required: [endpoint_id]
+      properties:
+        endpoint_id: { type: string, format: uuid }
+    WebhookRedeliveryData:
+      type: object
+      required: [endpoint_id, event_id]
+      properties:
+        endpoint_id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
     # ---- M15 Rights requests and M16 Grievances (D2, implemented) ----
     PrivacyRequestType:
       type: string
@@ -2395,6 +2520,8 @@ components:
         - control.status_changed
         - task.status_changed
         - readiness.snapshot_created
+        - webhook.test
+        - webhook.redelivery_requested
     EventActor:
       type: object
       required: [type, id]
@@ -3607,6 +3734,22 @@ components:
           properties:
             type: { type: string, const: readiness.snapshot_created }
             data: { $ref: '#/components/schemas/ReadinessSnapshotCreatedData' }
+    WebhookTestEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: webhook.test }
+            data: { $ref: '#/components/schemas/WebhookEndpointData' }
+    WebhookRedeliveryRequestedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: webhook.redelivery_requested }
+            data: { $ref: '#/components/schemas/WebhookRedeliveryData' }
 
 paths:
   # ------------------------------------------------------------------ implemented
@@ -6939,121 +7082,158 @@ paths:
     post:
       operationId: createWebhook
       tags: [integrations]
-      x-status: planned
-      x-owner: D1
-      summary: Subscribe an HTTPS endpoint to signed event delivery.
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      summary: Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
       requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } },
-        }
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } }
       responses:
         '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     get:
       operationId: listWebhooks
       tags: [integrations]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
+      summary: List webhook endpoints (never their secrets).
       parameters:
-        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookPage' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/PageInfo' } } },
-          }
   /webhooks/{id}:
+    get:
+      operationId: getWebhook
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Webhook' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       operationId: updateWebhook
       tags: [integrations]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
-      summary: Change subscribed events or disable the endpoint.
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Change the description, the subscribed events or the status (ACTIVE or DISABLED).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookUpdate' } } },
-        }
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookUpdate' } } }
       responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Webhook' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /webhooks/{id}/rotate-secret:
     post:
       operationId: rotateWebhookSecret
       tags: [integrations]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
-      summary: Rotate the signing secret. The old one stays valid for a grace window.
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Rotate the signing secret. The old one keeps signing alongside the new one for 24 hours.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/WebhookSecretRotated' } } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              {
-                application/json: { schema: { $ref: '#/components/schemas/WebhookSecretRotated' } },
-              },
-          }
         '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/test:
+    post:
+      operationId: testWebhook
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Queue a signed `webhook.test` event to this endpoint only. Needs an ACTIVE endpoint.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202':
+          description: Queued
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookQueued' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /webhooks/{id}/deliveries:
     get:
       operationId: listWebhookDeliveries
       tags: [integrations]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
-      summary: Delivery log, including retries and dead-lettered attempts.
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
+      summary: Delivery log, newest first, including retries and dead-lettered attempts. No event payloads.
       parameters:
-        [
-          { name: id, in: path, required: true, schema: { type: string, format: uuid } },
-          { $ref: '#/components/parameters/Cursor' },
-          { $ref: '#/components/parameters/Limit' },
-        ]
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/WebhookDeliveryList' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              {
-                application/json: { schema: { $ref: '#/components/schemas/WebhookDeliveryList' } },
-              },
-          }
         '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/deliveries/{id}/redeliver:
+    post:
+      operationId: redeliverWebhookDelivery
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202':
+          description: Queued
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookQueued' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
 # Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
 webhooks:
@@ -7444,4 +7624,24 @@ webhooks:
                 { schema: { $ref: '#/components/schemas/ReadinessSnapshotCreatedEvent' } },
             },
         }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  webhook.test:
+    post:
+      operationId: eventWebhookTest
+      x-status: implemented
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookTestEvent' } } }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  webhook.redelivery_requested:
+    post:
+      operationId: eventWebhookRedeliveryRequested
+      x-status: implemented
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/WebhookRedeliveryRequestedEvent' } },
+          }
       responses: { '2XX': { description: Accepted by the receiver. } }

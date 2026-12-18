@@ -48,6 +48,8 @@ export const EVENT_TYPES = [
   'control.status_changed',
   'task.status_changed',
   'readiness.snapshot_created',
+  'webhook.test',
+  'webhook.redelivery_requested',
 ] as const satisfies readonly EventType[];
 
 // Compile-time check that EVENT_TYPES covers the whole EventType enum.
@@ -86,6 +88,8 @@ export interface EventByType {
   'control.status_changed': Schemas['ControlStatusChangedEvent'];
   'task.status_changed': Schemas['TaskStatusChangedEvent'];
   'readiness.snapshot_created': Schemas['ReadinessSnapshotCreatedEvent'];
+  'webhook.test': Schemas['WebhookTestEvent'];
+  'webhook.redelivery_requested': Schemas['WebhookRedeliveryRequestedEvent'];
 }
 
 export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
@@ -122,4 +126,6 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'control.status_changed': 1,
   'task.status_changed': 1,
   'readiness.snapshot_created': 1,
+  'webhook.test': 1,
+  'webhook.redelivery_requested': 1,
 });

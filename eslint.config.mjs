@@ -67,6 +67,7 @@ export default tseslint.config(
       'packages/consent/test/**',
       'packages/consent/scripts/seed-test-site.ts',
       'packages/privacy/test/**',
+      'packages/webhooks/test/**',
     ],
     rules: {
       'no-restricted-imports': [
@@ -77,7 +78,11 @@ export default tseslint.config(
   },
   {
     // Test bootstrap only: points the role-bound clients at the throwaway test database.
-    files: ['packages/consent/test/support/setup.ts', 'packages/privacy/test/support/setup.ts'],
+    files: [
+      'packages/consent/test/support/setup.ts',
+      'packages/privacy/test/support/setup.ts',
+      'packages/webhooks/test/support/setup.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',

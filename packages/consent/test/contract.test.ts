@@ -37,7 +37,9 @@ describe('OpenAPI contract (D2 routes)', () => {
         if (
           op?.['x-status'] === 'implemented' &&
           op['x-owner'] === 'D2' &&
-          !op.tags?.includes('privacy')
+          !op.tags?.includes('privacy') &&
+          // Served by @dpdp/webhooks (its own contract test).
+          !op.tags?.includes('integrations')
         ) {
           documented.set(`${method.toUpperCase()} ${path}`, op);
         }

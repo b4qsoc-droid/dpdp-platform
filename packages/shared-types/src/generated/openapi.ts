@@ -2050,9 +2050,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List webhook endpoints (never their secrets). */
         get: operations["listWebhooks"];
         put?: never;
-        /** Subscribe an HTTPS endpoint to signed event delivery. */
+        /** Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once. */
         post: operations["createWebhook"];
         delete?: never;
         options?: never;
@@ -2067,13 +2068,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["getWebhook"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Change subscribed events or disable the endpoint. */
+        /** Change the description, the subscribed events or the status (ACTIVE or DISABLED). */
         patch: operations["updateWebhook"];
         trace?: never;
     };
@@ -2086,8 +2087,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rotate the signing secret. The old one stays valid for a grace window. */
+        /** Rotate the signing secret. The old one keeps signing alongside the new one for 24 hours. */
         post: operations["rotateWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a signed `webhook.test` event to this endpoint only. Needs an ACTIVE endpoint. */
+        post: operations["testWebhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2101,10 +2119,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Delivery log, including retries and dead-lettered attempts. */
+        /** Delivery log, newest first, including retries and dead-lettered attempts. No event payloads. */
         get: operations["listWebhookDeliveries"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/deliveries/{id}/redeliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight. */
+        post: operations["redeliverWebhookDelivery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2587,6 +2622,38 @@ export interface webhooks {
         get?: never;
         put?: never;
         post: operations["eventReadinessSnapshotCreated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "webhook.test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventWebhookTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "webhook.redelivery_requested": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventWebhookRedeliveryRequested"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3843,46 +3910,125 @@ export interface components {
         GenericCreate: {
             [key: string]: unknown;
         };
+        /**
+         * @description Events a webhook endpoint may subscribe to (the Webhook = yes rows of docs/events.md).
+         * @enum {string}
+         */
+        WebhookEventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed";
         WebhookCreate: {
             /**
              * Format: uri
-             * @description HTTPS only; private and loopback targets are rejected.
+             * @description HTTPS only. Hosts that resolve to private, loopback, link-local, carrier-grade NAT, metadata or other non-public addresses are refused, here and again at every delivery.
              */
             url: string;
-            event_types: components["schemas"]["EventType"][];
-            /** Format: uuid */
+            description?: string;
+            event_types: components["schemas"]["WebhookEventType"][];
+            /**
+             * Format: uuid
+             * @description Deliver only events of this application. Events without an application (for example `notice.published`) are not delivered to an endpoint with an application.
+             */
             application_id?: string;
         };
         WebhookUpdate: {
-            event_types?: components["schemas"]["EventType"][];
-            /** @enum {string} */
+            description?: string | null;
+            event_types?: components["schemas"]["WebhookEventType"][];
+            /**
+             * @description Re-activating an endpoint resets its failure counter.
+             * @enum {string}
+             */
             status?: "ACTIVE" | "DISABLED";
+        };
+        Webhook: {
+            /** Format: uuid */
+            id: string;
+            url: string;
+            description: string | null;
+            event_types: components["schemas"]["WebhookEventType"][];
+            /** Format: uuid */
+            application_id: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "DISABLED";
+            consecutive_failures: number;
+            /**
+             * Format: date-time
+             * @description While in the future, deliveries carry a second signature made with the previous secret.
+             */
+            previous_secret_valid_until: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WebhookCreated: components["schemas"]["Webhook"] & {
+            /** @description Shown once. Store it; it cannot be read again. */
+            signing_secret: string;
+        };
+        WebhookPage: {
+            data: components["schemas"]["Webhook"][];
+            next_cursor: string | null;
         };
         WebhookSecretRotated: {
             /** Format: uuid */
             id: string;
             /** @description Shown once. Store it; it cannot be read again. */
             signing_secret: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description The old secret keeps signing (alongside the new one) until this time, 24 hours after rotation.
+             */
             previous_secret_valid_until: string;
         };
         WebhookDelivery: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description The `X-DPDP-Event-Id` of the delivery.
+             */
             event_id: string;
+            event_type: string;
+            /** @description Attempt number for this event and endpoint. A redelivery continues the numbering. */
             attempt: number;
-            /** @enum {string} */
-            status: "PENDING" | "SUCCEEDED" | "FAILED" | "DEAD_LETTERED";
-            response_status?: number | null;
+            /**
+             * @description RETRYING = this attempt failed and a later one is scheduled. FAILED = refused for good (4xx, redirect, blocked address, endpoint disabled). DEAD_LETTERED = every attempt failed.
+             * @enum {string}
+             */
+            status: "PENDING" | "RETRYING" | "SUCCEEDED" | "FAILED" | "DEAD_LETTERED";
+            response_status: number | null;
+            /** @description First 1 KB of the receiver response, for diagnostics. */
+            response_excerpt: string | null;
+            /** @description A short machine code */
+            error: string | null;
+            duration_ms: number | null;
             /** Format: date-time */
-            next_attempt_at?: string | null;
+            next_attempt_at: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
             /** Format: date-time */
             created_at: string;
         };
         WebhookDeliveryList: {
             data: components["schemas"]["WebhookDelivery"][];
             next_cursor: string | null;
+        };
+        WebhookQueued: {
+            /** @constant */
+            status: "QUEUED";
+            /**
+             * Format: uuid
+             * @description The event the receiver will get (header X-DPDP-Event-Id): the new webhook.test event, or the original event for a redelivery.
+             */
+            event_id: string;
+        };
+        WebhookEndpointData: {
+            /** Format: uuid */
+            endpoint_id: string;
+        };
+        WebhookRedeliveryData: {
+            /** Format: uuid */
+            endpoint_id: string;
+            /** Format: uuid */
+            event_id: string;
         };
         /** @enum {string} */
         PrivacyRequestType: "ACCESS" | "CORRECTION" | "COMPLETION" | "UPDATING" | "ERASURE" | "NOMINATION";
@@ -4204,7 +4350,7 @@ export interface components {
             data: components["schemas"]["ErasureApprovedData"];
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "privacy_request.erasure_approved" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "evidence.invalidated" | "report.requested" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked" | "assessment.started" | "control.status_changed" | "task.status_changed" | "readiness.snapshot_created";
+        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "privacy_request.erasure_approved" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "evidence.invalidated" | "report.requested" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked" | "assessment.started" | "control.status_changed" | "task.status_changed" | "readiness.snapshot_created" | "webhook.test" | "webhook.redelivery_requested";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -5061,6 +5207,16 @@ export interface components {
             /** @constant */
             type: "readiness.snapshot_created";
             data: components["schemas"]["ReadinessSnapshotCreatedData"];
+        };
+        WebhookTestEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "webhook.test";
+            data: components["schemas"]["WebhookEndpointData"];
+        };
+        WebhookRedeliveryRequestedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "webhook.redelivery_requested";
+            data: components["schemas"]["WebhookRedeliveryData"];
         };
     };
     responses: {
@@ -8787,22 +8943,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PageInfo"];
+                    "application/json": components["schemas"]["WebhookPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
-            429: components["responses"]["TooManyRequests"];
         };
     };
     createWebhook: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -8818,10 +8970,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["WebhookCreated"];
                 };
             };
-            402: components["responses"]["PaymentRequired"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     updateWebhook: {
@@ -8845,7 +9025,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Webhook"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -8853,7 +9033,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            429: components["responses"]["TooManyRequests"];
         };
     };
     rotateWebhookSecret: {
@@ -8876,12 +9055,35 @@ export interface operations {
                     "application/json": components["schemas"]["WebhookSecretRotated"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookQueued"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            429: components["responses"]["TooManyRequests"];
         };
     };
     listWebhookDeliveries: {
@@ -8912,7 +9114,32 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    redeliverWebhookDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookQueued"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     eventConsentGranted: {
@@ -9563,6 +9790,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReadinessSnapshotCreatedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventWebhookTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookTestEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventWebhookRedeliveryRequested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookRedeliveryRequestedEvent"];
             };
         };
         responses: {
