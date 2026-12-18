@@ -30,6 +30,8 @@ export const EVENT_TYPES = [
   'deletion_task.completed',
   'membership.revoked',
   'report.ready',
+  'evidence.invalidated',
+  'report.requested',
   'tenant.created',
   'invitation.created',
   'invitation.accepted',
@@ -65,6 +67,8 @@ export interface EventByType {
   'deletion_task.completed': Schemas['DeletionTaskCompletedEvent'];
   'membership.revoked': Schemas['MembershipRevokedEvent'];
   'report.ready': Schemas['ReportReadyEvent'];
+  'evidence.invalidated': Schemas['EvidenceInvalidatedEvent'];
+  'report.requested': Schemas['ReportRequestedEvent'];
   'tenant.created': Schemas['TenantCreatedEvent'];
   'invitation.created': Schemas['InvitationCreatedEvent'];
   'invitation.accepted': Schemas['InvitationAcceptedEvent'];
@@ -98,6 +102,8 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'deletion_task.completed': 1,
   'membership.revoked': 1,
   'report.ready': 1,
+  'evidence.invalidated': 1,
+  'report.requested': 1,
   'tenant.created': 1,
   'invitation.created': 1,
   'invitation.accepted': 1,
