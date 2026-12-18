@@ -138,6 +138,35 @@ export async function listReminderCandidates(
   }));
 }
 
+export type CaseDueKind = 'grievance' | 'privacy_request';
+
+export interface CaseDueCandidate {
+  tenantId: string;
+  kind: CaseDueKind;
+  itemId: string;
+  dueAt: Date;
+}
+
+/**
+ * Open grievances and rights requests (with a due date) that are due within `windowDays` or already
+ * overdue and not yet escalated, across all tenants. Ids and dates only: the caller enters each
+ * tenant with withTenantJob to read or change anything.
+ */
+export async function listCaseDueCandidates(
+  now: Date,
+  windowDays: number,
+): Promise<CaseDueCandidate[]> {
+  const rows = await getClient('app').$queryRaw<
+    { tenant_id: string; kind: CaseDueKind; item_id: string; due_at: Date }[]
+  >`SELECT * FROM app_case_due_candidates(${now.toISOString()}::timestamp, ${windowDays}::integer)`;
+  return rows.map((r) => ({
+    tenantId: r.tenant_id,
+    kind: r.kind,
+    itemId: r.item_id,
+    dueAt: r.due_at,
+  }));
+}
+
 /**
  * The recipient's address, read at send time and never stored. Only for an ACTIVE member of the
  * current tenant, or a staff member holding a support grant in it. Null otherwise.

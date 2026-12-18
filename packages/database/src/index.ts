@@ -45,9 +45,12 @@ export {
 export {
   RelayError,
   backoffDelayMs,
+  listCaseDueCandidates,
   listReminderCandidates,
   resolveNotificationEmail,
   runOutboxRelayPass,
+  type CaseDueCandidate,
+  type CaseDueKind,
   type ClaimedOutboxEvent,
   type ReminderCandidate,
   type ReminderKind,

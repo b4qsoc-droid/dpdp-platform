@@ -197,6 +197,9 @@ model PortalVerification {
   /// [{ "ref_type": "CLIENT_REF", "ref_hash": "<hex>" }, ...]: subjects.(ref_type, ref_hash) to look up.
   lookupRefs     Json                       @map("lookup_refs")
   challengeHash  String                     @map("challenge_hash")
+  /// The verified address, encrypted (context <tenantId>:portal_verifications.email_enc). Set only when
+  /// purpose is PRIVACY_REQUEST or GRIEVANCE, because a request must be answerable. Never for MANAGE_CONSENT.
+  emailEnc       Bytes?                     @map("email_enc")
   attempts       Int                        @default(0)
   expiresAt      DateTime                   @map("expires_at")
   verifiedAt     DateTime?                  @map("verified_at")

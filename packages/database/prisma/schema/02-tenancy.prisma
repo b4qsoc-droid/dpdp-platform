@@ -152,6 +152,9 @@ model TenantProfile {
   privacyContactPhone String?  @map("privacy_contact_phone")
   /// Grievance response period in days, published to Data Principals. App enforces max 90 (Rule 14).
   grievanceSlaDays    Int      @default(30) @map("grievance_sla_days")
+  /// Response period for Data Principal rights requests, in days. Deliberately NULL with no default:
+  /// the GRC owner sets it (docs/pr/D2-M15-M16-rights-grievances.md). While NULL, requests have no due_at.
+  rightsResponseDays  Int?     @map("rights_response_days")
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
