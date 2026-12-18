@@ -4,20 +4,33 @@ For the 26 Dec 2026 staging build. Written for the person on call, who may not k
 **Hosting is not decided.** Anything that depends on the provider is marked **TBD: hosting**. Nothing
 here is a promise: figures marked _assumption_ must be confirmed by the owner before anyone relies on them.
 
-Staging holds **synthetic data only**. Never load real personal data into it (see "Known gaps").
+Staging holds **synthetic data only**. Never load real personal data into it.
+
+## Release blockers
+
+These stop the platform from holding **real personal data**, in staging or anywhere else. Each must be resolved and
+signed off before real data is accepted:
+
+1. **KMS-backed key provider.** Real personal data stays **blocked** until the master encryption key comes from a
+   KMS-backed key provider instead of the environment. That work starts once hosting is decided (**TBD: hosting**).
+   Until then the app runs only with `ALLOW_LOCAL_MASTER_KEY=true` (section 10), which is acceptable for synthetic data
+   only. Never set it where real personal data is stored.
+2. **Real agreement text.** The staging reference set's agreements are "STAGING ONLY – NOT LEGAL TEXT". Real terms,
+   privacy notice and DPA come only from the legal owner, loaded as new agreement versions.
+3. **Real malware scanning.** `FILE_SCANNER=clamav` with a healthy ClamAV (the worker already refuses `off` in production).
 
 ## 1. What runs where
 
-| Component         | Image / source                       | Role                                                          | Health                                                       |
-| ----------------- | ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------ |
-| `web`             | `dpdp-web` (`apps/web/Dockerfile`)   | Next.js app and REST API, port 3000                           | `GET /api/health` (live), `GET /api/ready`                   |
-| `worker`          | `dpdp-worker`                        | outbox relay, email, reminders, PDF/CSV reports, malware scan | `GET :8081/health`, `GET :8081/ready` (inside the container) |
-| `migrate`         | `dpdp-migrate`                       | one-shot `prisma migrate deploy` as `dpdp_migrator`           | exit code 0                                                  |
-| `postgres`        | `postgres:18.7`                      | the database                                                  | `pg_isready`                                                 |
-| `redis`           | `redis:8.6.10`                       | queues, rate limits                                           | `PING`                                                       |
-| `objectstore`     | `rustfs/rustfs:1.0.7`                | S3-compatible private buckets                                 | TCP 9000 (**TBD: hosting**: managed S3 later)                |
-| `clamav`          | `clamav/clamav:1.5.5`                | malware scan of uploads                                       | image health check                                           |
-| `ops` (on demand) | `dpdp-ops` (`infrastructure/backup`) | backups, restore, restore drill                               | n/a                                                          |
+| Component         | Image / source                       | Role                                                                                                 | Health                                                       |
+| ----------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `web`             | `dpdp-web` (`apps/web/Dockerfile`)   | Next.js app and REST API, port 3000                                                                  | `GET /api/health` (live), `GET /api/ready`                   |
+| `worker`          | `dpdp-worker`                        | outbox relay, email, reminders, PDF/CSV reports, malware scan                                        | `GET :8081/health`, `GET :8081/ready` (inside the container) |
+| `migrate`         | `dpdp-migrate`                       | one-shot, as `dpdp_migrator`: `prisma migrate deploy`, then the reference data (`seed-reference.ts`) | exit code 0                                                  |
+| `postgres`        | `postgres:18.7`                      | the database                                                                                         | `pg_isready`                                                 |
+| `redis`           | `redis:8.6.10`                       | queues, rate limits                                                                                  | `PING`                                                       |
+| `objectstore`     | `rustfs/rustfs:1.0.7`                | S3-compatible private buckets                                                                        | TCP 9000 (**TBD: hosting**: managed S3 later)                |
+| `clamav`          | `clamav/clamav:1.5.5`                | malware scan of uploads                                                                              | image health check                                           |
+| `ops` (on demand) | `dpdp-ops` (`infrastructure/backup`) | backups, restore, restore drill                                                                      | n/a                                                          |
 
 Compose file: `infrastructure/staging/docker-compose.staging.yml`. Variables: `infrastructure/staging/.env.staging.example`.
 In the commands below `STG` stands for
@@ -41,14 +54,16 @@ for a restore. The web and worker never receive the migrator's password.
    Use an exact tag or digest in `WEB_IMAGE`, `WORKER_IMAGE`, `MIGRATE_IMAGE`, never `latest` (**TBD: hosting**: registry).
 3. Start: `STG up -d`. Order is enforced: datastores healthy, then `migrate` runs and must exit 0, then `web` and `worker`.
 4. Verify (section 3).
-5. Reference data: plans, entitlements and agreement versions are required before anyone can sign up.
-   `pnpm db:seed` refuses `NODE_ENV=production` on purpose (it writes **draft** agreements). Decide with the
-   product and legal owners how staging gets them; do not edit the guard. See "Known gaps".
+5. Reference data is loaded by `migrate` (step 3) from `templates/reference/$REFERENCE_DATA_SET` (`staging`): the plans
+   with their entitlements, and agreement versions whose text is "STAGING ONLY – NOT LEGAL TEXT". It creates no users,
+   tenants or demo data. `STG logs migrate` ends with a line `reference set staging: plans ... created ...`.
+   (`pnpm db:seed` is different: it writes built-in placeholders for local development and refuses production.)
 
 ## 3. Deploy a new version, and verify it
 
 1. Back up first (section 6): `STG --profile ops run --rm ops backup-postgres`.
-2. Build and tag the images (`pnpm release:check` must be green first: lint, types, format, tests, drift, security checks, audit, image builds).
+2. Build and tag the images (`pnpm release:check` must be green first: lint, types, format, tests, drift, security checks, audit, image builds;
+   then `bash infrastructure/staging/smoke-test.sh` starts them and checks `/ready`, which CI also runs).
 3. Set the new tags in `.env.staging`, then migrate: `STG run --rm migrate` (see section 4).
 4. Roll the app: `STG up -d web worker`. Compose recreates only what changed.
 5. Verify:
@@ -71,6 +86,12 @@ orchestrator restart healthy web processes in a loop. Route traffic by `/api/rea
   continue. Do **not** hand-edit `_prisma_migrations`. Restore from the pre-deploy backup if the cause is not obvious, and
   escalate to D1 (schema owner).
 - CI checks that the migrations match the Prisma schema (`pnpm db:drift`); run it locally before you tag a release.
+- After the migrations, `migrate` loads the reference data set (`pnpm db:seed-reference -- --set <name>` locally). It is
+  idempotent and runs in one transaction. Plans listed in the set are **upserted**: a Super Admin edit to the same fields
+  of those plans is overwritten on the next deploy, so change plans in the files. Agreement versions are insert-only: if a
+  version already in the database differs from its file, `migrate` fails with "already exists with different content".
+  Do not edit published text; add a new version (`templates/reference/README.md`). A missing or empty file also fails
+  the run: nothing is invented.
 
 ## 5. Roll back
 
@@ -194,8 +215,9 @@ Common failures:
 ## 10. Known gaps (read before staging is used by anyone)
 
 - **Master encryption key from the environment.** The app refuses this in production unless `ALLOW_LOCAL_MASTER_KEY=true`, which staging sets.
-  Acceptable for synthetic data only. Real personal data needs a KMS-backed key provider (**TBD: hosting**). Do not set the flag anywhere real data lives.
-- **No reference data.** Sign-up needs plans and agreement versions; the seed script refuses production on purpose. Staging needs a decision (section 2, step 5).
+  Acceptable for synthetic data only. Real personal data is blocked until the KMS-backed key provider exists (release blocker 1).
+- **Placeholder plans and staging-only agreement text.** The `staging` reference set's plans and limits are PLACEHOLDER
+  (product owner); its agreements are not legal text (release blocker 2).
 - **ClamAV needs about 3 GB of RAM** and a few minutes to load signatures on first start. The worker will not start until it is healthy.
 - **PDF reports need the Chromium in the worker image** (installed by default; Latin script fonts only, so Indic-script text in a report would not render).
 - **Single host, no high availability, no TLS in these files.** Put a TLS-terminating proxy in front of the web port (**TBD: hosting**).

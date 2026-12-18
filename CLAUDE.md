@@ -79,6 +79,7 @@ pnpm infra:up                # Postgres, Redis, object storage, Mailpit
 pnpm db:deploy               # apply migrations
 pnpm db:generate             # generate Prisma client
 pnpm db:verify-security      # RLS / ledger / privilege verification (must be 100% PASS)
+pnpm db:seed-reference -- --set staging   # upsert plans + agreement versions from templates/reference/<set> (production-safe)
 pnpm db:drift                # migrations vs prisma/schema: must print "No difference detected" (CI runs it)
 pnpm lint; pnpm typecheck; pnpm test
 pnpm release:check          # before cutting a staging build: all gates + dependency audit + builds the 3 images

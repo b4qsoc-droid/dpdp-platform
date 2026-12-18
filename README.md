@@ -146,6 +146,8 @@ scripts (`infrastructure/backup/`) and the runbook are in place. Hosting is not 
 pnpm release:check          # lint, typecheck, format, tests, db:drift, db:verify-security, audit, and the 3 image builds
 pnpm release:images         # only the image builds
 pnpm backup:restore-drill   # restore a backup into a scratch database and run db:verify-security on the copy
+bash infrastructure/staging/smoke-test.sh   # start the built images on the staging stack and check /ready (CI runs it)
+pnpm db:seed-reference -- --set staging      # load plans and agreement versions from templates/reference/staging
 ```
 
 Read `docs/RUNBOOK.md` (deploy, migrate, roll back, rotate secrets, back up and restore, incident first steps,
