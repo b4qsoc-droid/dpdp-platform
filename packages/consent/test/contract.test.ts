@@ -48,15 +48,23 @@ describe('OpenAPI contract (D2 routes)', () => {
     const keys = served.map(
       (r) => `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z_]+)/g, '{$1}')}`,
     );
-    expect([...keys].sort()).toEqual([...documented.keys()].sort());
+    // A route callable with a site key OR a server key is served as two routes (site_key + api_key)
+    // with the same method and path; the router picks one by the X-Site-Key header.
+    expect([...new Set(keys)].sort()).toEqual([...documented.keys()].sort());
     for (const [i, route] of served.entries()) {
       const op = documented.get(keys[i]!)!;
       const schemes = op.security?.flatMap((s) => Object.keys(s)) ?? [];
-      // A route callable with a site key OR a server key is registered as 'public' and authenticates itself.
-      const expectedAuth = schemes.length === 2 ? 'public' : AUTH_BY_SCHEME[schemes[0]!];
-      expect(route.auth, keys[i]).toBe(expectedAuth);
-      if (route.auth === 'public') expect(schemes.sort(), keys[i]).toEqual(['apiKey', 'siteKey']);
-      expect(op['x-permission'], keys[i]).toEqual('permission' in route ? route.permission : null);
+      const sameKey = served.filter((_, j) => keys[j] === keys[i]);
+      const expectedAuths = schemes.map((s) => AUTH_BY_SCHEME[s]!).sort();
+      expect(sameKey.map((r) => r.auth).sort(), keys[i]).toEqual(expectedAuths);
+      expect(route.auth, keys[i]).not.toBe('public');
+      // x-permission documents the server key's permission; a site-key variant may need another
+      // router-level one (withdraw: canWithdrawConsent is the real gate).
+      if (route.auth !== 'site_key' || schemes.length === 1) {
+        // essentialRights is a router flag (stay open while suspended), not part of the documented grant.
+        const { action, module } = 'permission' in route ? route.permission : ({} as never);
+        expect(op['x-permission'], keys[i]).toEqual({ action, module });
+      }
     }
     redis.disconnect();
   });

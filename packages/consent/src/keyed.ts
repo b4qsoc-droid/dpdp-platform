@@ -6,16 +6,12 @@
 import { createHash } from 'node:crypto';
 import {
   HttpError,
-  can,
   defineRoute,
   forbidden,
-  resolveApiKeyContext,
-  resolveSiteKeyContext,
   type ApiKeyRequestContext,
   type Permission,
   type RateLimitRule,
   type RedisRateLimiter,
-  type ResolverDeps,
   type RouteDefinition,
   type SiteKeyRequestContext,
 } from '@dpdp/auth';
@@ -132,13 +128,14 @@ export async function retryOnRace<T>(fn: () => Promise<T>): Promise<T> {
 interface KeyRouteInput<S extends z.ZodType> {
   method: 'POST';
   path: string;
+  /** The server API key's permission (this is what docs/openapi.yaml `x-permission` documents). */
   permission: Permission;
-  /** Consent withdrawal stays available while a tenant is suspended or offboarding. */
-  essentialRights?: boolean;
-  /** The handler authorises itself (withdraw: canWithdrawConsent); the router-level can() is skipped. */
-  authorizeInHandler?: boolean;
+  /**
+   * The permission the router checks for a SITE key, when it differs (withdraw: site keys hold no
+   * `update consent` grant; canWithdrawConsent in the handler is the real gate). Defaults to `permission`.
+   */
+  sitePermission?: Permission;
   body: S;
-  hasher: LookupHasher;
   handler: (args: {
     ctx: KeyContext;
     body: z.infer<S>;
@@ -147,37 +144,37 @@ interface KeyRouteInput<S extends z.ZodType> {
 }
 
 /**
- * A route callable with EITHER an X-Site-Key (plus verified Origin) OR a server API key.
- * @dpdp/auth's defineRoute has one auth mode per route, so this registers a 'public' route and
- * authenticates inside, with the same resolvers and the same can() check the router uses.
- * The permission is exposed on the route for the OpenAPI contract test.
- * (D1 question: add a native 'site_or_api_key' mode to the router.)
+ * A route callable with EITHER an X-Site-Key (plus verified Origin) OR a server API key: two
+ * RouteDefinitions with the same method, path and handler. The router picks the site-key one when
+ * the request carries X-Site-Key and the API-key one otherwise (see createRouter), so the SDK
+ * variant is a normal `site_key` route and gets D1's CORS handling; server callers are unchanged.
  */
-export function defineKeyRoute<S extends z.ZodType>(input: KeyRouteInput<S>): RouteDefinition {
-  const deps = { hasher: input.hasher } as unknown as ResolverDeps;
-  const route = defineRoute({
-    method: input.method,
-    path: input.path,
-    auth: 'public',
-    body: input.body,
-    handler: async ({ ctx: base, body, request }) => {
-      const hasSite = request.headers.has('x-site-key');
-      const hasApi = request.headers.has('authorization') || request.headers.has('x-api-key');
-      if (hasSite && hasApi) {
+export function defineKeyRoute<S extends z.ZodType>(input: KeyRouteInput<S>): RouteDefinition[] {
+  const run = async (ctx: KeyContext, body: unknown, request: Request) => {
+    // Both credentials at once is a client bug, not a fallback.
+    if (request.headers.has('authorization') || request.headers.has('x-api-key')) {
+      if (ctx.kind === 'site_key') {
         throw new HttpError(400, 'ambiguous_credentials', 'Send either a site key or an API key');
       }
-      const ctx: KeyContext = hasSite
-        ? await resolveSiteKeyContext(deps, request, base.requestId)
-        : await resolveApiKeyContext(deps, request, base.requestId);
-      if (!input.authorizeInHandler) {
-        const decision = can(ctx, input.permission.action, {
-          module: input.permission.module,
-          ...(input.essentialRights ? { essentialRights: true } : {}),
-        });
-        if (!decision.allowed) throw forbidden(decision.reason);
-      }
-      return input.handler({ ctx, body: body as z.infer<S>, request });
-    },
-  });
-  return Object.assign(route, { permission: input.permission }) as RouteDefinition;
+    }
+    return input.handler({ ctx, body: body as z.infer<S>, request });
+  };
+  return [
+    defineRoute({
+      method: input.method,
+      path: input.path,
+      auth: 'site_key',
+      permission: input.sitePermission ?? input.permission,
+      body: input.body,
+      handler: ({ ctx, body, request }) => run(ctx, body, request),
+    }),
+    defineRoute({
+      method: input.method,
+      path: input.path,
+      auth: 'api_key',
+      permission: input.permission,
+      body: input.body,
+      handler: ({ ctx, body, request }) => run(ctx, body, request),
+    }),
+  ];
 }

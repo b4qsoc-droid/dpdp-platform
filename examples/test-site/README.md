@@ -53,9 +53,10 @@ data-src="...">`. The SDK turns them into real scripts only after that category'
 - The dev server sends `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src
 'self'; img-src 'self'; connect-src http://localhost:4011`. The page has no inline script or style,
   so it also demonstrates that the SDK works under a strict CSP. Add `?csp=off` to compare.
-- The API on :4011 is the real `/api/v1` router. `apps/web` does not exist yet, and the router has no
-  CORS handling, so `dev:test-site` adds a **development-only** CORS shim for `localhost` origins on the
-  three site-key routes. Production needs a real answer (see the PR's questions for D1).
+- The API on :4011 is the real `/api/v1` router, composed like `apps/web` (`createAuthServer` plus the consent
+  routes). Its CORS handling is D1's (`packages/auth/src/cors.ts`): only an Origin that is a verified domain of
+  the site key's application is answered. The seed verifies `localhost`; open the site as
+  <http://127.0.0.1:4010/> (not verified) and the browser blocks the SDK, so no banner appears.
 
 To point the page at another stack, change `data-site-key` and `data-api-base` in `index.html`, make
 sure the page's host is a VERIFIED domain of that application, and allow the API in the CSP.

@@ -1397,3 +1397,56 @@ describe('GET /sdk/config locales', () => {
     expect((await sdkConfig(undefined, 'en-in')).body.notice_version_id).toBe(english);
   });
 });
+
+describe('CORS on the SDK routes (served by @dpdp/auth, D1)', () => {
+  const raw = (path: string, init: RequestInit) =>
+    server.handle(new Request(`http://localhost:3000/api/v1${path}`, init));
+  const preflight = (path: string, method: string, requestHeaders: string, origin: string) =>
+    raw(path, {
+      method: 'OPTIONS',
+      headers: {
+        origin,
+        'access-control-request-method': method,
+        'access-control-request-headers': requestHeaders,
+      },
+    });
+
+  it('answers the preflight of both POST routes and of GET /sdk/config with X-Subject-Ref', async () => {
+    for (const [path, method, headers] of [
+      ['/consent/events', 'POST', 'content-type, x-site-key, idempotency-key'],
+      ['/consent/withdraw', 'POST', 'content-type, x-site-key, idempotency-key'],
+      ['/sdk/config', 'GET', 'x-site-key, x-subject-ref'],
+    ] as const) {
+      const res = await preflight(path, method, headers, SITE);
+      expect(res.status, path).toBe(204);
+      expect(res.headers.get('access-control-allow-origin'), path).toBe(SITE);
+      expect(res.headers.get('access-control-allow-methods'), path).toBe(method);
+    }
+  });
+
+  it('gives an unverified origin no CORS headers, on the preflight and on the call', async () => {
+    const evil = 'https://evil.example.test';
+    const pre = await preflight('/consent/events', 'POST', 'content-type, x-site-key', evil);
+    expect(pre.headers.get('access-control-allow-origin')).toBeNull();
+    const res = await raw('/sdk/config', { headers: { origin: evil, 'x-site-key': app.siteKey } });
+    expect(res.status).toBe(403);
+    expect(res.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('echoes a verified origin on the real call and leaves server-key calls without CORS', async () => {
+    const withSite = await raw('/sdk/config', {
+      headers: { origin: SITE, 'x-site-key': app.siteKey, 'x-subject-ref': 'cors-subject-1' },
+    });
+    expect(withSite.status).toBe(200);
+    expect(withSite.headers.get('access-control-allow-origin')).toBe(SITE);
+    expect(withSite.headers.get('vary')).toBe('Origin');
+    // The same path with a server key is the api_key variant: it works and never gets CORS.
+    const withKey = await raw('/consent/events', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${serverKey}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(withKey.status).toBe(400);
+    expect(withKey.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});

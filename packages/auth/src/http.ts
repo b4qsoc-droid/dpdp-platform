@@ -306,17 +306,19 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
     }
 
-    let match: { c: CompiledRoute; values: string[] } | null = null;
+    const matches: { c: CompiledRoute; values: string[] }[] = [];
     let pathMatched = false;
     for (const c of compiled) {
       const m = c.pattern.exec(url.pathname);
       if (!m) continue;
       pathMatched = true;
-      if (c.route.method === request.method) {
-        match = { c, values: m.slice(1) };
-        break;
-      }
+      if (c.route.method === request.method) matches.push({ c, values: m.slice(1) });
     }
+    // One method+path may be declared twice, once as a site_key route (browser SDK, gets CORS) and
+    // once as an api_key route (server). X-Site-Key picks the SDK variant; otherwise the first other one.
+    const wantsSite = request.headers.has('x-site-key');
+    const match =
+      matches.find((x) => (x.c.route.auth === 'site_key') === wantsSite) ?? matches[0] ?? null;
     if (!match) {
       return pathMatched
         ? errorResponse(new HttpError(405, 'method_not_allowed', 'Method not allowed'), requestId)

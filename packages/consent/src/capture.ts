@@ -339,7 +339,6 @@ export function captureRoutes(rt: ConsentRuntime) {
     path: '/api/v1/consent/events',
     permission: { action: 'create', module: 'consent' },
     body: eventBody,
-    hasher,
     handler: async ({ ctx, body, request }) => {
       const idemKey = requireIdempotencyKey(request);
       const applicationId = applicationOf(ctx);
@@ -535,11 +534,10 @@ export function captureRoutes(rt: ConsentRuntime) {
   const withdraw = defineKeyRoute({
     method: 'POST',
     path: '/api/v1/consent/withdraw',
-    permission: { action: 'update', module: 'consent' },
-    essentialRights: true,
-    authorizeInHandler: true,
+    permission: { action: 'update', module: 'consent', essentialRights: true },
+    // Site keys hold no update grant; canWithdrawConsent below is the real gate for them.
+    sitePermission: { action: 'create', module: 'consent', essentialRights: true },
     body: withdrawBody,
-    hasher,
     handler: async ({ ctx, body, request }) => {
       const idemKey = requireIdempotencyKey(request);
       const applicationId = applicationOf(ctx);
@@ -653,5 +651,5 @@ export function captureRoutes(rt: ConsentRuntime) {
     },
   });
 
-  return [sdkConfig, events, withdraw];
+  return [sdkConfig, ...events, ...withdraw];
 }

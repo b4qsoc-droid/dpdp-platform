@@ -181,3 +181,31 @@ test('accept all: both scripts run and both purposes are allowed', async ({ page
   }
   expect(csp).toEqual([]);
 });
+
+test('a site on an unverified origin gets no CORS headers and the SDK shows nothing', async ({
+  page,
+}) => {
+  // Same site key and API, but opened as 127.0.0.1: only "localhost" is a verified domain.
+  const origin = 'http://127.0.0.1:4010';
+  const responses: { url: string; acao: string | null }[] = [];
+  const failed: string[] = [];
+  page.on('response', (r) => {
+    if (r.url().startsWith(API))
+      responses.push({ url: r.url(), acao: r.headers()['access-control-allow-origin'] ?? null });
+  });
+  page.on('requestfailed', (r) => failed.push(r.url()));
+  await page.goto(`${origin}/`);
+  await page.waitForTimeout(1000);
+  await expect(banner(page)).toHaveCount(0);
+  expect(await flag(page, '__analyticsLoaded')).toBeUndefined();
+  expect(await flag(page, '__pixelLoaded')).toBeUndefined();
+  // Whatever the API answered carried no Access-Control-Allow-Origin, so the browser refused it.
+  expect(responses.every((r) => r.acao === null)).toBe(true);
+  expect(responses.length + failed.length).toBeGreaterThan(0);
+  // And the API itself, asked directly, agrees: no CORS for this Origin.
+  const direct = await fetch(`${API}/sdk/config`, {
+    headers: { origin, 'x-site-key': 'sk_testsite_example_0001' },
+  });
+  expect(direct.status).toBe(403);
+  expect(direct.headers.get('access-control-allow-origin')).toBeNull();
+});

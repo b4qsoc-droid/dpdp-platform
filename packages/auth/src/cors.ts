@@ -16,7 +16,12 @@
 import { isVerifiedSdkHostname } from '@dpdp/database/internal';
 
 /** Request headers the SDK may send. Anything else in a preflight is refused. */
-export const SDK_ALLOWED_HEADERS = ['content-type', 'x-site-key', 'idempotency-key'] as const;
+export const SDK_ALLOWED_HEADERS = [
+  'content-type',
+  'x-site-key',
+  'idempotency-key',
+  'x-subject-ref',
+] as const;
 /** Response headers the SDK may read (the request id helps support; retry-after drives backoff). */
 export const SDK_EXPOSED_HEADERS = ['x-request-id', 'retry-after'] as const;
 const PREFLIGHT_MAX_AGE_SECONDS = 600;
