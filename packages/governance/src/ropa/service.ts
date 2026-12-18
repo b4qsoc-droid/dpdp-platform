@@ -559,15 +559,18 @@ export const ROPA_EXPORT_HEADER = [
   'approved_at',
 ] as const;
 
-const EXPORT_MAX_ROWS = 5000;
+export const ROPA_EXPORT_MAX_ROWS = 5000;
 
 /**
  * Exports the register as CSV text. Names only: no owner emails, no personal data. Cells that
  * could run as a spreadsheet formula are neutralised (csv-out.ts). One audit event with a count.
+ * A register larger than `maxRows` is refused (422) instead of being cut off: a silently partial
+ * register export would look complete.
  */
 export async function exportRopaCsv(
   db: TenantDb,
   ctx: TenantContext,
+  maxRows: number = ROPA_EXPORT_MAX_ROWS,
 ): Promise<{ file_name: string; content_type: string; csv: string; row_count: number }> {
   const rows = await db.processingActivity.findMany({
     select: {
@@ -589,8 +592,15 @@ export async function exportRopaCsv(
       approvedAt: true,
     },
     orderBy: { id: 'asc' },
-    take: EXPORT_MAX_ROWS,
+    take: maxRows + 1,
   });
+  if (rows.length > maxRows) {
+    throw new GovernanceError(
+      'validation_failed',
+      `The register has more than ${maxRows} records and is too large to export in one file.`,
+      { limit: maxRows, code: 'export_too_large' },
+    );
+  }
   const csv = toCsv([
     [...ROPA_EXPORT_HEADER],
     ...rows.map((r) => [

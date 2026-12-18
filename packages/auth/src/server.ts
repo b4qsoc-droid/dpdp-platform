@@ -33,6 +33,11 @@ export interface AuthServerOptions {
   evidencePort?: EvidencePort;
   /** Clock for the compliance module (tests). */
   now?: () => Date;
+  /**
+   * Routes of other modules (D3 governance), built by the app that mounts them. They go through the
+   * same router: session, tenant, MFA, entitlement and permission checks apply to them unchanged.
+   */
+  extraRoutes?: readonly RouteDefinition[];
 }
 
 export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
@@ -55,6 +60,7 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
       ...(options.evidencePort ? { evidence: options.evidencePort } : {}),
       ...(options.now ? { now: options.now } : {}),
     }),
+    ...(options.extraRoutes ?? []),
   ];
   const router = createRouter({ auth, env, hasher }, allRoutes);
   return {

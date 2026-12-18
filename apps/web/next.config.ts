@@ -14,6 +14,7 @@ const config: NextConfig = {
     '@dpdp/auth',
     '@dpdp/crypto',
     '@dpdp/database',
+    '@dpdp/governance',
     '@dpdp/shared-types',
     '@dpdp/ui',
   ],

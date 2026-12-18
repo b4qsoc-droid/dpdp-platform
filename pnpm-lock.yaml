@@ -215,6 +215,9 @@ importers:
       '@dpdp/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

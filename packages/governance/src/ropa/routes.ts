@@ -78,9 +78,13 @@ export function createRopaRoutes(): RouteDefinition[] {
     path: '/api/v1/ropa/export',
     auth: 'tenant',
     permission: { action: 'export', module: MODULE },
-    handler: async ({ ctx }) => ({
-      body: await withTenant(ctx.db, (db) => exportRopaCsv(db, ctx.db)),
-    }),
+    handler: async ({ ctx }) => {
+      try {
+        return { body: await withTenant(ctx.db, (db) => exportRopaCsv(db, ctx.db)) };
+      } catch (error) {
+        return problemResult(error, ctx.requestId);
+      }
+    },
   });
 
   const read = defineRoute({

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@dpdp/auth": "workspace:*",
+    "@dpdp/governance": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "@dpdp/ui": "workspace:*",
     "@next/env": "16.5.3",

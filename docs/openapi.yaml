@@ -5868,6 +5868,7 @@ paths:
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' } # more than 5000 records: details.code export_too_large; nothing is cut off
   /ropa/{id}:
     get:
       operationId: getRopa

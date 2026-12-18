@@ -451,6 +451,38 @@ describe('M20 RoPA CSV export', () => {
     expect(outA.csv).not.toContain('export_test');
   });
 
+  it('refuses a register larger than the limit with a 422 instead of cutting it off', async () => {
+    const t = await createTestTenant(owner);
+    const ctx = await tenantContextFor(t.tenantId);
+    const actor = { userId: t.adminUserId };
+    const purpose = (
+      await owner.purpose.create({ data: { tenantId: t.tenantId, key: 'export_limit' } })
+    ).id;
+    const asset = await withTenant(ctx, (db) =>
+      createDataAsset(db, ctx, actor, { name: 'Limit system', asset_type: 'OTHER' }),
+    );
+    for (const name of ['Limit one', 'Limit two']) {
+      await withTenant(ctx, (db) =>
+        createRopa(
+          db,
+          ctx,
+          actor,
+          ropaInput({ name, purpose_id: purpose, data_asset_ids: [asset.id] }),
+        ),
+      );
+    }
+    const refused = await withTenant(ctx, (db) => exportRopaCsv(db, ctx, 1)).catch(
+      (e: unknown) => e,
+    );
+    expect(refused).toMatchObject({
+      code: 'validation_failed',
+      details: { limit: 1, code: 'export_too_large' },
+    });
+    // At the limit it still works, and nothing is audited for the refused attempt.
+    const ok = await withTenant(ctx, (db) => exportRopaCsv(db, ctx, 2));
+    expect(ok.row_count).toBe(2);
+  });
+
   it('toCsv quotes and neutralises correctly', () => {
     expect(toCsv([['a', '=1+1', '+x', '-y', '@z', 'p,q', 'line\nbreak', null, true]])).toBe(
       'a,\'=1+1,\'+x,\'-y,\'@z,"p,q","line\nbreak",,true\r\n',
