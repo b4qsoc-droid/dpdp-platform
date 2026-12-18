@@ -42,6 +42,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | `apps/worker`           | BullMQ workers: outbox, notifications, webhooks, retention       | D1        |
 | `packages/database`     | Prisma schema, migrations, RLS, `withTenant` & audit writers     | D1        |
 | `packages/auth`         | Better Auth, sessions, MFA, tenant resolution, RBAC, routes      | D1        |
+| `packages/storage`      | Object storage port (S3 + in-memory fake), signed URLs           | D1        |
 | `packages/crypto`       | Envelope encryption, lookup HMACs, API key format                | D1        |
 | `packages/shared-types` | Types generated from `docs/openapi.yaml`, events, pagination     | D1        |
 | `packages/ui`           | Design system (shadcn/ui based)                                  | D1        |
