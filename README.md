@@ -136,10 +136,25 @@ pnpm --filter @dpdp/shared-types generate   # regenerate API types after editing
 docker run --rm -v "${PWD}:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo   # secret scan
 ```
 
+## Staging build and operations
+
+Provider-neutral Docker images (`apps/web/Dockerfile`, `apps/worker/Dockerfile`, `packages/database/Dockerfile`
+for the migration job), a staging Compose file (`infrastructure/staging/`), encrypted backup and restore
+scripts (`infrastructure/backup/`) and the runbook are in place. Hosting is not decided.
+
+```powershell
+pnpm release:check          # lint, typecheck, format, tests, db:drift, db:verify-security, audit, and the 3 image builds
+pnpm release:images         # only the image builds
+pnpm backup:restore-drill   # restore a backup into a scratch database and run db:verify-security on the copy
+```
+
+Read `docs/RUNBOOK.md` (deploy, migrate, roll back, rotate secrets, back up and restore, incident first steps,
+where the logs are). Copy `infrastructure/staging/.env.staging.example` for the staging variables.
+
 CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main`:
-frozen-lockfile install, lint, typecheck, format check, a stale-types check, `prisma migrate
+frozen-lockfile install, a dependency audit (`pnpm audit`, fails on high or critical), lint, typecheck, format check, a stale-types check, `prisma migrate
 deploy` on a fresh PostgreSQL, a schema drift check (`pnpm db:drift`), `db:verify-security`, all tests (with
-Postgres, Redis and Mailpit service containers), the Playwright end-to-end suite (production build of `apps/web` plus the worker) and a gitleaks scan of the full history. Secrets
+Postgres, Redis and Mailpit service containers), the Playwright end-to-end suite (production build of `apps/web` plus the worker) a Trivy scan of the three Docker images and the Dockerfiles (fails on high or critical findings that have a fix), and a gitleaks scan of the full history. Secrets
 in CI are random per run; no repository secrets are needed.
 
 `pnpm test` needs `pnpm infra:up` running. The database and auth suites create throwaway

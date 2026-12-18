@@ -1,0 +1,210 @@
+# Runbook: deploy, migrate, roll back, rotate, back up, respond
+
+For the 26 Dec 2026 staging build. Written for the person on call, who may not know the codebase.
+**Hosting is not decided.** Anything that depends on the provider is marked **TBD: hosting**. Nothing
+here is a promise: figures marked _assumption_ must be confirmed by the owner before anyone relies on them.
+
+Staging holds **synthetic data only**. Never load real personal data into it (see "Known gaps").
+
+## 1. What runs where
+
+| Component         | Image / source                       | Role                                                          | Health                                                       |
+| ----------------- | ------------------------------------ | ------------------------------------------------------------- | ------------------------------------------------------------ |
+| `web`             | `dpdp-web` (`apps/web/Dockerfile`)   | Next.js app and REST API, port 3000                           | `GET /api/health` (live), `GET /api/ready`                   |
+| `worker`          | `dpdp-worker`                        | outbox relay, email, reminders, PDF/CSV reports, malware scan | `GET :8081/health`, `GET :8081/ready` (inside the container) |
+| `migrate`         | `dpdp-migrate`                       | one-shot `prisma migrate deploy` as `dpdp_migrator`           | exit code 0                                                  |
+| `postgres`        | `postgres:18.7`                      | the database                                                  | `pg_isready`                                                 |
+| `redis`           | `redis:8.6.10`                       | queues, rate limits                                           | `PING`                                                       |
+| `objectstore`     | `rustfs/rustfs:1.0.7`                | S3-compatible private buckets                                 | TCP 9000 (**TBD: hosting**: managed S3 later)                |
+| `clamav`          | `clamav/clamav:1.5.5`                | malware scan of uploads                                       | image health check                                           |
+| `ops` (on demand) | `dpdp-ops` (`infrastructure/backup`) | backups, restore, restore drill                               | n/a                                                          |
+
+Compose file: `infrastructure/staging/docker-compose.staging.yml`. Variables: `infrastructure/staging/.env.staging.example`.
+In the commands below `STG` stands for
+`docker compose -f infrastructure/staging/docker-compose.staging.yml --env-file .env.staging`.
+
+Database roles (least privilege): `dpdp_migrator` owns the schema and runs migrations (not a superuser,
+cannot create roles or databases, does not bypass row-level security); `dpdp_app` (web and worker),
+`dpdp_auth` (web, identity tables) and `dpdp_platform` (web, Super Admin) are the runtime roles. The
+bootstrap superuser (`POSTGRES_ADMIN_USER`) is used only by the init script and to create scratch databases
+for a restore. The web and worker never receive the migrator's password.
+
+## 2. First deploy
+
+1. Create the env file: `infrastructure/staging/generate-env.sh .env.staging` (random secrets), or copy
+   `.env.staging.example` and fill every empty value from your secret manager (**TBD: hosting**). Set
+   `APP_BASE_URL`, `PUBLIC_BASE_URL`, `BETTER_AUTH_URL` (all the public origin), `S3_ENDPOINT` (must be
+   reachable by the containers **and** by users' browsers: report downloads are signed links to it) and
+   the `SMTP_*` values. Generate a backup key pair on a trusted machine: `age-keygen -o backup-key.txt`;
+   put the **public** key in `BACKUP_AGE_RECIPIENT` and keep the private key off the staging host.
+2. Build the images: `pnpm release:images` (or the three `docker build` commands in `scripts/release-check.mjs`).
+   Use an exact tag or digest in `WEB_IMAGE`, `WORKER_IMAGE`, `MIGRATE_IMAGE`, never `latest` (**TBD: hosting**: registry).
+3. Start: `STG up -d`. Order is enforced: datastores healthy, then `migrate` runs and must exit 0, then `web` and `worker`.
+4. Verify (section 3).
+5. Reference data: plans, entitlements and agreement versions are required before anyone can sign up.
+   `pnpm db:seed` refuses `NODE_ENV=production` on purpose (it writes **draft** agreements). Decide with the
+   product and legal owners how staging gets them; do not edit the guard. See "Known gaps".
+
+## 3. Deploy a new version, and verify it
+
+1. Back up first (section 6): `STG --profile ops run --rm ops backup-postgres`.
+2. Build and tag the images (`pnpm release:check` must be green first: lint, types, format, tests, drift, security checks, audit, image builds).
+3. Set the new tags in `.env.staging`, then migrate: `STG run --rm migrate` (see section 4).
+4. Roll the app: `STG up -d web worker`. Compose recreates only what changed.
+5. Verify:
+   - `curl -fsS http://<host>:<port>/api/health` returns `{"status":"ok"}` (the process is alive).
+   - `curl -fsS http://<host>:<port>/api/ready` returns `status: ready` with `database`, `redis`, `object_store` all `ok`.
+     A `503` names the failed dependency (`failed`) and nothing else.
+   - `STG ps`: `web` and `worker` are `healthy`; `migrate` and `objectstore-init` are `Exited (0)`.
+   - `STG logs --since 5m web worker`: no `level":"error"` lines you cannot explain.
+
+`/api/health` never checks a dependency, on purpose: a Redis or database outage must not make an
+orchestrator restart healthy web processes in a loop. Route traffic by `/api/ready`; restart by `/api/health`.
+
+## 4. Migrate
+
+- Migrations are applied **only** by the `migrate` service (`prisma migrate deploy` as `dpdp_migrator`), before the new app starts.
+- Run on its own: `STG run --rm migrate`. It prints each migration it applies and "All migrations have been successfully applied".
+- Never edit a migration that has been applied anywhere. Fix forward with a new migration.
+- If `migrate` fails: the app is **not** started (compose waits for success). Read the output (`STG logs migrate`).
+  A failed migration runs in a transaction and is rolled back by Postgres; Prisma then records it as failed and refuses to
+  continue. Do **not** hand-edit `_prisma_migrations`. Restore from the pre-deploy backup if the cause is not obvious, and
+  escalate to D1 (schema owner).
+- CI checks that the migrations match the Prisma schema (`pnpm db:drift`); run it locally before you tag a release.
+
+## 5. Roll back
+
+| What went wrong                                                       | Action                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New web/worker image misbehaves, **no** schema change in this release | Put the previous tags in `.env.staging`, `STG up -d web worker`. Verify as in section 3.                                                                                                                                                   |
+| New image misbehaves **and** this release migrated the schema         | Migrations are forward-only. Either ship a fix-forward release, or restore the pre-deploy backup into a fresh database and point the app at it (section 6) with the previous images. Restoring loses everything written after that backup. |
+| Bad data change                                                       | Do not edit rows by hand. Audit rows are hash-chained and cannot be erased. Restore, or fix forward with a reviewed migration.                                                                                                             |
+
+Every release that includes a migration must say, in its description, whether the previous app version still works against the new schema
+(prefer additive changes: add the column, deploy, then use it, then remove the old one in a later release).
+
+## 6. Backup and restore
+
+Backups are **encrypted to a public key** (`age`): the staging host can create them but cannot read them. The plaintext dump is never
+written to disk. Each file has a `.sha256`. **The private key is the only way to read a backup: store it where the owner decides
+(TBD: hosting / key custody) and test that it opens a backup.**
+
+```
+STG --profile ops run --rm ops backup-postgres        # postgres-<db>-<UTC time>.dump.age
+STG --profile ops run --rm ops backup-objectstore     # one objectstore-<bucket>-<UTC time>.tar.age per bucket
+```
+
+Files land in the `backups` volume (`/backups` in the ops container). **Copy them off the host** (**TBD: hosting**: where to). Set
+`BACKUP_KEEP=14` in the ops environment to keep only the newest 14 Postgres backups.
+
+Restore Postgres into a **new** database (it never overwrites one). Mount the private key for this command only:
+
+```
+STG --profile ops run --rm -v /secure/path/backup-key.txt:/run/age-identity:ro ops \
+    restore-postgres /backups/postgres-dpdp-<time>.dump.age dpdp_restored
+```
+
+Then, to switch the app to it, stop `web` and `worker`, change the database name in the three runtime URLs (in the compose file
+these use `POSTGRES_DB`; set it to `dpdp_restored`), start them, and verify (section 3). Restoring into a brand-new Postgres cluster:
+start `postgres` first so the init script creates the roles, then restore.
+
+Restore objects: `... ops restore-objectstore /backups/objectstore-<bucket>-<time>.tar.age [target-bucket]` (copies objects in;
+deletes nothing).
+
+### The restore drill (run it before a release, and after any change to backups)
+
+`pnpm backup:restore-drill` (development stack) or
+`DRILL_PROFILE=staging ENV_FILE=.env.staging bash infrastructure/backup/restore-drill.sh`:
+
+1. backs up the live database exactly as production backups are made, with a throwaway key;
+2. restores it into a scratch database and compares migrations, tables and every table's row count;
+3. runs `db:verify-security` (row-level security, ledgers, privileges, triggers) **against the restored copy** with the real runtime roles;
+4. drops the scratch database, always.
+
+It proves the dump is restorable and the restored copy still enforces tenant isolation. It does **not** prove that the **real** private key
+opens real backups, that off-host copies exist, or how long a restore takes at production size. Note: when the drill runs as the
+non-superuser `dpdp_migrator` (staging), the two tamper-detection checks that need a superuser are skipped (43 checks run, not 45); the
+development drill runs all 45.
+
+### RPO and RTO: assumptions, to be confirmed by the owner
+
+- **RPO** (data you can lose): equals the interval between backups. _Assumption:_ one backup a day, so up to 24 h. There is no WAL
+  archiving, so no point-in-time recovery. A shorter RPO needs a schedule or WAL archiving (**TBD: hosting**).
+- **RTO** (time to be back): _Assumption:_ 2 to 4 hours, manual: provision a host, restore Postgres and objects, point the app at them,
+  verify. Not measured at production size: the drill was timed only on a near-empty database (a 0.5 MB dump: seconds). Re-measure with
+  realistic volumes before quoting a number to anyone.
+- Backups are the only copy of this data's history; the object store itself has no versioning or replication here (**TBD: hosting**).
+
+## 7. Rotate secrets
+
+Rotate after any suspected exposure, when someone with access leaves, and on a schedule the owner sets (**TBD**). Never paste a
+secret into chat, a ticket or a commit. Edit `.env.staging` (or the secret manager), then recreate the services named.
+
+| Secret                                         | How                                                                                                                                                                                                                         | Effect                                                                                                                                |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `DPDP_APP_DB_PASSWORD`, `_AUTH_`, `_PLATFORM_` | `ALTER ROLE dpdp_app PASSWORD '...'` as the bootstrap admin (read it from stdin, not the command line), update the env file, `STG up -d web worker`                                                                         | Short reconnect.                                                                                                                      |
+| `DPDP_MIGRATOR_DB_PASSWORD`                    | `ALTER ROLE dpdp_migrator PASSWORD '...'`, update the env file. Used only by `migrate` and `ops`.                                                                                                                           | None at runtime.                                                                                                                      |
+| `POSTGRES_ADMIN_PASSWORD`                      | `ALTER ROLE <admin> PASSWORD '...'`, update the env file.                                                                                                                                                                   | None at runtime.                                                                                                                      |
+| `REDIS_PASSWORD`                               | Update the env file, `STG up -d redis web worker`.                                                                                                                                                                          | Queues pause briefly; jobs persist (append-only file).                                                                                |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`    | Create the new key in the object store, update the env file, `STG up -d web worker`, then revoke the old key.                                                                                                               | Signed links issued before the change stop working.                                                                                   |
+| `BETTER_AUTH_SECRET`                           | Update the env file, `STG up -d web`.                                                                                                                                                                                       | **Every session ends**: users sign in again.                                                                                          |
+| `ENCRYPTION_MASTER_KEY_V<n>`                   | Add `ENCRYPTION_MASTER_KEY_V<n+1>`, set `ENCRYPTION_ACTIVE_KEY_VERSION=<n+1>`, deploy, **re-wrap** existing envelopes, only then retire the old key. Never delete a key that data still uses: that data becomes unreadable. | New writes use the new key. `rewrap()` exists in `@dpdp/crypto`, but no job re-wraps stored data yet: do not rotate until one exists. |
+| `LOOKUP_HMAC_KEY`                              | **Do not rotate without a plan.** Lookup hashes (subject refs, emails, IPs) are keyed by it; a new key breaks every existing lookup until all hashes are recomputed.                                                        | Needs a migration.                                                                                                                    |
+| `SMTP_PASSWORD`                                | Update the env file, `STG up -d web worker`.                                                                                                                                                                                | Mail retries then resumes.                                                                                                            |
+| Backup key pair                                | `age-keygen` a new pair, put the new public key in `BACKUP_AGE_RECIPIENT`. **Keep the old private key**: it still opens old backups.                                                                                        | New backups use the new key.                                                                                                          |
+
+## 8. Where the logs are
+
+- Every service writes **one JSON object per line to stdout/stderr**: nothing is written to files inside the containers. Read them with
+  `STG logs --since 15m web` (or `worker`). Docker keeps the last 5 files of 20 MB per container; **retention and shipping to a log
+  store are TBD: hosting**.
+- Fields: `t` (UTC time), `level`, `service` (`web` or `worker`), `event`, and, when there is one, `request_id`. The web logs one
+  `http_request` line per API request (`method`, `route` template, `status`, `duration_ms`); the worker logs jobs by id and code.
+- **Correlate by request id.** Every API response carries `x-request-id`, and every error body has `error.request_id`. Give a user's
+  request id to the on-call: `STG logs web | grep <request_id>`.
+- **Redaction.** Personal data, tokens, cookies, `Authorization`, API and site keys and S3 credentials are removed from log fields by key
+  name and by value shape; error messages are never logged, only the error class and code. This is defence in depth, not a licence to log
+  them: log ids, codes and counts. The test is `packages/logging/test/redaction.test.ts`.
+- Audit trail (who did what in the product) is in the database (`audit_events`, hash-chained), not in the logs. Do not use logs as evidence of user activity.
+
+## 9. Incident: first steps
+
+1. **Stay calm, write down the time and what you saw.** Start an incident note (who, when, symptom). Do not delete anything.
+2. **Is it up?** `curl /api/health`, `curl /api/ready`, `STG ps`. Read `failed` in the `/api/ready` body: it names the dependency.
+3. **Look before you change.** `STG logs --since 30m web worker`, filter on `"level":"error"`. Note `request_id`s.
+4. **Contain if data may be exposed or wrong:** stop the affected service (`STG stop web`), do not restart repeatedly, do not wipe volumes.
+   **Suspected personal-data exposure or cross-tenant access is a potential personal-data breach: tell the privacy/legal owner immediately.
+   The statutory duties and timings are theirs to decide, not engineering's.** Keep the logs, the audit rows and the backups untouched.
+5. **Restore service** with the smallest step that works: previous image (section 5), then a backup restore (section 6) if data is damaged.
+6. **Afterwards:** rotate any secret that may have been exposed (section 7), write down the cause and the fix, add a test.
+
+Common failures:
+
+| Symptom                                  | Likely cause and first action                                                                                         |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `/api/ready` 503, `failed: ["database"]` | Postgres down, role password wrong or changed, or connection limit. `STG ps postgres`, `STG logs postgres`.           |
+| `failed: ["redis"]`                      | Redis down or password mismatch. `STG logs redis`. Queues resume when it returns; nothing is lost (append-only file). |
+| `failed: ["object_store"]`               | Store down, keys wrong, or a bucket missing. `STG logs objectstore objectstore-init`.                                 |
+| `failed: ["configuration"]`              | The web could not start with its environment. Names of the bad variables are in `STG logs web` (never values).        |
+| Reports stay `QUEUED`                    | Worker down or its `reports` queue not started (object store not configured). `STG logs worker`.                      |
+| Uploads stay `PENDING`                   | ClamAV not healthy or `FILE_SCANNER=off`. By design nothing is released until a scan says CLEAN.                      |
+| Emails not arriving                      | `SMTP_*` wrong or provider down. The worker retries with backoff; `STG logs worker` shows `job_failed` with a code.   |
+| `migrate` fails                          | Section 4.                                                                                                            |
+
+## 10. Known gaps (read before staging is used by anyone)
+
+- **Master encryption key from the environment.** The app refuses this in production unless `ALLOW_LOCAL_MASTER_KEY=true`, which staging sets.
+  Acceptable for synthetic data only. Real personal data needs a KMS-backed key provider (**TBD: hosting**). Do not set the flag anywhere real data lives.
+- **No reference data.** Sign-up needs plans and agreement versions; the seed script refuses production on purpose. Staging needs a decision (section 2, step 5).
+- **ClamAV needs about 3 GB of RAM** and a few minutes to load signatures on first start. The worker will not start until it is healthy.
+- **PDF reports need the Chromium in the worker image** (installed by default; Latin script fonts only, so Indic-script text in a report would not render).
+- **Single host, no high availability, no TLS in these files.** Put a TLS-terminating proxy in front of the web port (**TBD: hosting**).
+- **No WAL archiving, no object versioning:** see RPO above.
+- **No metrics or alerting.** Health endpoints and logs only (**TBD: hosting**).
+- **Image sizes** are reported by `docker images`; the worker image is large because of Chromium (build with `--build-arg WITH_CHROMIUM=false` for a smaller image without PDF reports).
+
+## 11. Provider-specific items (all TBD: hosting)
+
+Container registry and image promotion; secret manager; TLS and domain; managed S3 replacing RustFS (and its endpoint, region, keys);
+managed Postgres or self-hosted volumes and snapshots; off-host backup storage and its retention; KMS for the master key; email
+provider; log shipping and retention; metrics and alerting; scheduling of backups and of the restore drill.
