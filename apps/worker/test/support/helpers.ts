@@ -145,6 +145,22 @@ export async function emit(
   return row.id;
 }
 
+/**
+ * Marks every pending outbox event dispatched, so the next `relayOnce` starts from an empty queue.
+ * Test files run one after another against one shared database, and several of them leave events
+ * behind that nothing relays (a test that calls `processEvent` directly, `report.ready`, ...). The
+ * relay claims the oldest events first, so leftovers can crowd a later file's events out of its batch.
+ * This is an ordinary owner-role update of `dispatched_at`; no trigger, policy or constraint is
+ * bypassed. Dead-lettered events are left alone: the relay never claims them.
+ */
+export async function clearPendingOutbox(owner: OwnerClient): Promise<number> {
+  const { count } = await owner.outboxEvent.updateMany({
+    where: { dispatchedAt: null, deadLetteredAt: null },
+    data: { dispatchedAt: new Date() },
+  });
+  return count;
+}
+
 export async function waitFor<T>(
   probe: () => Promise<T | null | undefined | false>,
   what: string,
@@ -191,4 +207,123 @@ export function captureLogs(): { lines: string[]; stop: () => void } {
   const lines: string[] = [];
   const stop = setLogSink((l) => lines.push(l));
   return { lines, stop };
+}
+
+export interface SeededAssessment {
+  assessmentId: string;
+  catalogueLabel: string;
+  controls: { id: string; code: string }[];
+}
+
+/**
+ * A synthetic APPROVED catalogue version, an assessment and one control per given status, all inserted as
+ * the owner role (the engine's own API is covered by the auth tests). Titles are placeholders; the first
+ * control's title starts with `=` to prove that exports neutralise spreadsheet formulas.
+ */
+export async function seedAssessment(
+  owner: OwnerClient,
+  tenantId: string,
+  userId: string,
+  statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED' | 'EXPIRED')[],
+): Promise<SeededAssessment> {
+  const s = randomBytes(3).toString('hex');
+  const framework = await owner.regulatoryFramework.create({
+    data: { code: `TEST-FW-${s}`, name: 'Synthetic framework' },
+  });
+  const version = await owner.catalogueVersion.create({
+    data: {
+      frameworkId: framework.id,
+      version: `0.0.${s}`,
+      status: 'DRAFT',
+      legalSourceNote: 'Synthetic test data. Not a legal source.',
+    },
+  });
+  const controls: SeededAssessment['controls'] = [];
+  const definitions: string[] = [];
+  for (const [i] of statuses.entries()) {
+    const code = `TEST-CTL-${i + 1}`;
+    const definition = await owner.controlDefinition.create({
+      data: {
+        catalogueVersionId: version.id,
+        code,
+        title:
+          i === 0 ? '=HYPERLINK("http://example.invalid","click")' : `Synthetic control ${i + 1}`,
+        description: 'Synthetic.',
+        category: 'TEST_CATEGORY',
+        evidenceCriteria: [],
+        isMandatory: true,
+        sortOrder: i,
+      },
+    });
+    definitions.push(definition.id);
+  }
+  await owner.catalogueVersion.update({
+    where: { id: version.id },
+    data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
+  });
+  const assessment = await owner.assessment.create({
+    data: {
+      tenantId,
+      catalogueVersionId: version.id,
+      type: 'DPDP_READINESS',
+      status: 'IN_PROGRESS',
+      title: 'Synthetic assessment',
+      startedById: userId,
+    },
+  });
+  for (const [i, status] of statuses.entries()) {
+    const control = await owner.control.create({
+      data: {
+        tenantId,
+        assessmentId: assessment.id,
+        controlDefinitionId: definitions[i]!,
+        applicability: 'APPLICABLE',
+        status,
+        ...(status === 'VERIFIED' ? { verifiedAt: new Date() } : {}),
+      },
+    });
+    controls.push({ id: control.id, code: `TEST-CTL-${i + 1}` });
+  }
+  return {
+    assessmentId: assessment.id,
+    catalogueLabel: `${framework.code} version ${version.version}`,
+    controls,
+  };
+}
+
+/** A QUEUED report snapshot, as POST /reports would have recorded it. */
+export async function queueReport(
+  owner: OwnerClient,
+  tenantId: string,
+  requestedById: string,
+  type: 'READINESS' | 'CONTROL_MATRIX' | 'TASK_REGISTER' | 'AUDIT_LOG',
+  parameters: Record<string, string | null> = {},
+): Promise<string> {
+  const row = await owner.reportSnapshot.create({
+    data: {
+      tenantId,
+      reportType: type,
+      format: type === 'READINESS' ? 'PDF' : 'CSV',
+      status: 'QUEUED',
+      parameters,
+      requestedById,
+    },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+/** The job argument BullMQ would hand to a processor. */
+export function fakeJob<T extends { tenantId: string }>(
+  data: T,
+  id: string,
+  attemptsMade = 0,
+  attempts = 3,
+) {
+  return {
+    data: { requestId: null, triggeredBy: null, ...data },
+    id,
+    attemptsMade,
+    opts: { attempts },
+  };
 }

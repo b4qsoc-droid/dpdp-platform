@@ -329,6 +329,8 @@ components:
         - module.privacy_requests
         - module.grievances
         - module.ropa
+        - module.inventory
+        - module.retention
         - module.vendors
         - module.risk
         - module.dpia
@@ -2376,6 +2378,8 @@ components:
         - deletion_task.completed
         - membership.revoked
         - report.ready
+        - evidence.invalidated
+        - report.requested
         - tenant.created
         - invitation.created
         - invitation.accepted
@@ -2461,6 +2465,23 @@ components:
       properties:
         membership_id: { type: string, format: uuid }
         role: { $ref: '#/components/schemas/MembershipRole' }
+    EvidenceInvalidatedData:
+      type: object
+      required: [evidence_id, reason, control_ids]
+      properties:
+        evidence_id: { type: string, format: uuid }
+        reason: { type: string, enum: [EXPIRED, REJECTED] }
+        control_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: Controls the evidence was linked to. Those that were VERIFIED are back in IN_REVIEW.
+    ReportRequestedData:
+      type: object
+      required: [report_id, report_type, format]
+      properties:
+        report_id: { type: string, format: uuid }
+        report_type: { $ref: '#/components/schemas/ReportKind' }
+        format: { type: string, enum: [PDF, CSV] }
     ReportReadyData:
       type: object
       required: [report_id, job_id]
@@ -2629,6 +2650,22 @@ components:
           properties:
             type: { type: string, const: membership.revoked }
             data: { $ref: '#/components/schemas/MembershipRevokedData' }
+    EvidenceInvalidatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: evidence.invalidated }
+            data: { $ref: '#/components/schemas/EvidenceInvalidatedData' }
+    ReportRequestedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: report.requested }
+            data: { $ref: '#/components/schemas/ReportRequestedData' }
     ReportReadyEvent:
       allOf:
         - $ref: '#/components/schemas/EventEnvelopeBase'
@@ -3187,6 +3224,221 @@ components:
           type: integer
           minimum: 0
           description: Applicable, unverified controls that already had a generated task (nothing new was made).
+    ReportKind:
+      type: string
+      enum: [READINESS, CONTROLS_REGISTER, TASKS, AUDIT_TRAIL]
+      description: >
+        READINESS is a PDF; CONTROLS_REGISTER, TASKS and AUDIT_TRAIL are CSV. AUDIT_TRAIL is for
+        CLIENT_ADMIN and AUDITOR only and needs a date range.
+    JobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED]
+    Report:
+      type: object
+      required:
+        - id
+        - type
+        - format
+        - status
+        - from
+        - to
+        - assessment_id
+        - requested_by_id
+        - requested_at
+        - generated_at
+        - sha256
+        - row_count
+        - size_bytes
+        - file_name
+        - limitations
+        - error_code
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/ReportKind' }
+        format: { type: string, enum: [PDF, CSV] }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        from:
+          { type: [string, 'null'], format: date-time, description: Audit trail only. Inclusive. }
+        to: { type: [string, 'null'], format: date-time, description: Audit trail only. Exclusive. }
+        assessment_id: { type: [string, 'null'], format: uuid }
+        requested_by_id: { type: string, format: uuid }
+        requested_at: { type: string, format: date-time }
+        generated_at: { type: [string, 'null'], format: date-time }
+        sha256:
+          type: [string, 'null']
+          description: SHA-256 (hex) of the stored file. Set when the job succeeds; it never changes.
+        row_count: { type: [integer, 'null'], description: Data rows of a CSV report. }
+        size_bytes: { type: [integer, 'null'] }
+        file_name: { type: [string, 'null'] }
+        limitations:
+          type: array
+          items: { type: string }
+          description: What the report does and does not tell the reader.
+        error_code:
+          type: [string, 'null']
+          description: Machine code when the job failed, for example no_assessment or export_too_large.
+    ReportDownload:
+      type: object
+      required: [url, expires_at, file_name]
+      properties:
+        url:
+          {
+            type: string,
+            description: Signed URL to the private bucket. Short-lived; fetch a new one when it expires.,
+          }
+        expires_at: { type: string, format: date-time }
+        file_name: { type: string }
+    ReportDetail:
+      allOf:
+        - $ref: '#/components/schemas/Report'
+        - type: object
+          required: [download]
+          properties:
+            download:
+              oneOf:
+                - { type: 'null' }
+                - { $ref: '#/components/schemas/ReportDownload' }
+              description: Present only once the report has been generated.
+    ReportPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Report' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateReportRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { $ref: '#/components/schemas/ReportKind' }
+        from: { type: string, format: date-time, description: AUDIT_TRAIL only; required there. }
+        to:
+          {
+            type: string,
+            format: date-time,
+            description: AUDIT_TRAIL only; required there. At most 366 days after from.,
+          }
+        assessment_id:
+          type: string
+          format: uuid
+          description: READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+    DashboardUnavailableReason:
+      type: string
+      enum: [NOT_PERMITTED, NOT_IN_PLAN, NO_ASSESSMENT]
+      description: >
+        Why a section has no figures. NO_ASSESSMENT means nothing has been assessed yet, which is not the
+        same as a score of zero.
+    DashboardReadiness:
+      type: object
+      required:
+        - label
+        - assessment_id
+        - catalogue
+        - computed_at
+        - score_percent
+        - applicable_count
+        - verified_count
+        - open_mandatory_count
+        - ready_for_final_assessment
+        - blocker_count
+        - blockers
+      properties:
+        label:
+          type: string
+          const: Readiness score, not a legal opinion
+        assessment_id: { type: string, format: uuid }
+        catalogue:
+          type: object
+          required: [framework_code, version]
+          properties:
+            framework_code: { type: string }
+            version: { type: string }
+        computed_at: { type: string, format: date-time }
+        score_percent: { type: number, minimum: 0, maximum: 100 }
+        applicable_count: { type: integer, minimum: 0 }
+        verified_count: { type: integer, minimum: 0 }
+        open_mandatory_count: { type: integer, minimum: 0 }
+        ready_for_final_assessment: { type: boolean }
+        blocker_count: { type: integer, minimum: 0 }
+        blockers:
+          type: array
+          description: The first mandatory controls that block readiness. The readiness page has the full list.
+          items:
+            type: object
+            required: [control_id, control_code, reason]
+            properties:
+              control_id: { type: string, format: uuid }
+              control_code: { type: string }
+              reason: { type: string }
+    DashboardTasks:
+      type: object
+      required: [open_count, overdue_count, due_this_week_count]
+      properties:
+        open_count: { type: integer, minimum: 0, description: OPEN, IN_PROGRESS and BLOCKED. }
+        overdue_count: { type: integer, minimum: 0, description: Open and past their due date. }
+        due_this_week_count:
+          { type: integer, minimum: 0, description: Open and due within the next 7 days. }
+    DashboardControls:
+      type: object
+      required: [assessment_id, total_count, not_applicable_approved_count, by_status]
+      properties:
+        assessment_id: { type: string, format: uuid }
+        total_count: { type: integer, minimum: 0 }
+        not_applicable_approved_count: { type: integer, minimum: 0 }
+        by_status:
+          type: object
+          description: Controls not approved as not applicable, by effective status.
+          additionalProperties: { type: integer, minimum: 0 }
+    DashboardSubscription:
+      type: object
+      required: [status, plan_name, trial_ends_at, current_period_end]
+      properties:
+        status: { $ref: '#/components/schemas/EffectiveSubscriptionStatus' }
+        plan_name: { type: [string, 'null'] }
+        trial_ends_at: { type: [string, 'null'], format: date-time }
+        current_period_end: { type: [string, 'null'], format: date-time }
+    Dashboard:
+      type: object
+      required:
+        - generated_at
+        - readiness
+        - tasks
+        - controls
+        - members
+        - invitations
+        - subscription
+        - unavailable
+      properties:
+        generated_at: { type: string, format: date-time }
+        readiness:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DashboardReadiness' }]
+        tasks: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DashboardTasks' }] }
+        controls: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DashboardControls' }] }
+        members:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [active_count]
+              properties: { active_count: { type: integer, minimum: 0 } }
+        invitations:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [pending_count]
+              properties: { pending_count: { type: integer, minimum: 0 } }
+        subscription:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DashboardSubscription' }]
+        unavailable:
+          type: object
+          description: >
+            For every section that is null, the reason. A section is never filled with a placeholder.
+          properties:
+            readiness: { $ref: '#/components/schemas/DashboardUnavailableReason' }
+            tasks: { $ref: '#/components/schemas/DashboardUnavailableReason' }
+            controls: { $ref: '#/components/schemas/DashboardUnavailableReason' }
+            members: { $ref: '#/components/schemas/DashboardUnavailableReason' }
+            invitations: { $ref: '#/components/schemas/DashboardUnavailableReason' }
+            subscription: { $ref: '#/components/schemas/DashboardUnavailableReason' }
     ReadinessBlocker:
       oneOf:
         - type: object
@@ -6584,26 +6836,105 @@ paths:
           }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /reports:
+    get:
+      operationId: listReports
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: reports }
+      summary: Report history, newest first.
+      description: >
+        The reports of this workspace the caller's role may see. Audit trail exports are listed only for
+        CLIENT_ADMIN and AUDITOR.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ReportPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createReport
       tags: [compliance]
-      x-status: planned
-      x-owner: D1
-      summary: Request an export or report snapshot (asynchronous job).
+      x-status: implemented
+      x-permission: { action: export, module: reports }
+      summary: Request a report (asynchronous job).
+      description: >
+        Returns the job at once (status QUEUED). The worker generates the file and the status becomes
+        SUCCEEDED or FAILED; poll `GET /reports/{id}`. READINESS is a PDF, the others are CSV. An audit
+        trail export (CLIENT_ADMIN or AUDITOR only) needs `from` and `to` (at most 366 days). At most 5
+        reports of a workspace may be queued or running at once (409 `too_many_reports_in_progress`).
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CreateReportRequest' } } },
         }
       responses:
         '202':
           {
             description: Accepted,
-            content: { application/json: { schema: { $ref: '#/components/schemas/JobAccepted' } } },
+            content: { application/json: { schema: { $ref: '#/components/schemas/Report' } } },
           }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /reports/{id}:
+    get:
+      operationId: getReport
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: reports }
+      summary: Status of a report and, once generated, a signed short-lived download URL.
+      description: >
+        The URL points at the private reports bucket and is valid for a few minutes
+        (`S3_SIGNED_URL_TTL_SECONDS`). Each URL issued is written to the audit trail. A report the
+        caller's role may not see is 404.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ReportDetail' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin, ownData: true }
+      summary: Real counts for the workspace home (read-only).
+      description: >
+        Any ACTIVE member may call it; each section is then checked against the caller's own role and the
+        plan (`readiness`, `controls` and `tasks` need the compliance module, `members` and
+        `invitations` need tenant administration). A section the caller may not see, or that has no data
+        (no assessment yet), is null and named in `unavailable`: nothing is filled in. A department owner
+        sees only tasks assigned to and controls owned by them and gets no readiness. Reads keep working
+        while the workspace is suspended or its subscription has expired.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Dashboard' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /webhooks:
     post:
       operationId: createWebhook
@@ -6877,6 +7208,31 @@ webhooks:
             {
               application/json: { schema: { $ref: '#/components/schemas/MembershipRevokedEvent' } },
             },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  evidence.invalidated:
+    post:
+      operationId: eventEvidenceInvalidated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/EvidenceInvalidatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  report.requested:
+    post:
+      operationId: eventReportRequested
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ReportRequestedEvent' } } },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
   report.ready:

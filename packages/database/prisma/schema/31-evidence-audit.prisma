@@ -296,6 +296,7 @@ enum ReportType {
   EVIDENCE_TRACKER
   CONTROL_MATRIX
   AUDIT_LOG
+  TASK_REGISTER
 }
 
 enum ReportFormat {
@@ -319,13 +320,19 @@ model ReportSnapshot {
   fileObject    FileObject?  @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
   jobRunId      String?      @map("job_run_id") @db.Uuid
   jobRun        JobRun?      @relation(fields: [tenantId, jobRunId], references: [tenantId, id], onDelete: Restrict)
+  /// SHA-256 (hex) of the stored file, set when the job succeeds. The content hash of the snapshot.
   sha256        String?
   limitations   String?
+  /// Machine code of why the job failed (never a message).
+  errorCode     String?      @map("error_code")
+  /// Data rows in a CSV report (null for PDF).
+  rowCount      Int?         @map("row_count")
   requestedById String       @map("requested_by_id") @db.Uuid
   generatedAt   DateTime?    @map("generated_at")
   expiresAt     DateTime?    @map("expires_at")
   createdAt     DateTime     @default(now()) @map("created_at")
 
   @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
   @@map("report_snapshots")
 }

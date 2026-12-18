@@ -21,6 +21,7 @@
     "db:migrate": "pnpm --filter @dpdp/database run db:migrate",
     "db:deploy": "pnpm --filter @dpdp/database run db:deploy",
     "db:status": "pnpm --filter @dpdp/database run db:status",
+    "db:drift": "pnpm --filter @dpdp/database run db:drift",
     "db:studio": "pnpm --filter @dpdp/database run db:studio",
     "db:verify-security": "pnpm --filter @dpdp/database run db:verify-security",
     "db:seed": "pnpm --filter @dpdp/database run db:seed",

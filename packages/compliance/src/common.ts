@@ -6,7 +6,9 @@ export type ComplianceEventType =
   | 'assessment.started'
   | 'control.status_changed'
   | 'task.status_changed'
-  | 'readiness.snapshot_created';
+  | 'readiness.snapshot_created'
+  | 'report.requested'
+  | 'report.ready';
 
 export interface ComplianceEventInput<T extends ComplianceEventType = ComplianceEventType> {
   type: T;
@@ -30,6 +32,12 @@ export interface Scope {
   evidence: EvidencePort;
   now: Date;
 }
+
+/**
+ * The acting user of system work (jobs: evidence invalidation, report generation). It never reaches a
+ * column: writers that record a person map it to null (see createSnapshot).
+ */
+export const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 
 export type Json = Prisma.InputJsonValue;
 

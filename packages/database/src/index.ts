@@ -42,6 +42,7 @@ export {
   type RawBilling,
   type TenantBilling,
 } from './billing.js';
+export { listPendingFileScans, type PendingFileScan } from './file-scans.js';
 export {
   RelayError,
   backoffDelayMs,

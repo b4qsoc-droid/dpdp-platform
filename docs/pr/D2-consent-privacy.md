@@ -80,11 +80,12 @@ lapsed (`essentialRights`); a CLOSED tenant is refused.
 
 ## Verification (run on this branch after the merge)
 
-- `pnpm install --frozen-lockfile`, `pnpm --filter @dpdp/shared-types generate` (no diff), `pnpm lint`, `pnpm typecheck`, `pnpm format:check`
-  clean. `pnpm db:deploy`, `prisma migrate diff --exit-code` no difference, `pnpm db:verify-security` **43/43** PASS.
-- `pnpm test` per package: crypto 24, shared-types 4, web-sdk 42, database 105, compliance 34, worker 35, consent 128, privacy 55,
-  auth 253. **Auth was not clean on the full run:** `super-admin.test.ts` "activating revives an expired tenant" failed once
-  (500 vs 200, the known plan-code flake); re-running that file alone passed 38/38. No D1 test was changed.
+- After merging `origin/develop` (D1 PR #5 and #6) on 18 Dec: `pnpm install`, `pnpm --filter @dpdp/shared-types generate`,
+  `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean. `pnpm db:deploy`, `pnpm db:drift` (exit 0, no difference),
+  `pnpm db:verify-security` **45/45** PASS.
+- `pnpm test` per package: crypto 24, shared-types 4, storage 8, web-sdk 42, database 105, compliance 46, auth 283,
+  worker 71 (2 skipped, D1's), consent 128, privacy 55 (**766 passed**). No flake this run; no D1 test was changed.
+- Playwright: D1's `pnpm e2e` 29/29 after the merge.
 - Playwright SDK (`DPDP_E2E=1 npx playwright test`, test site on the real composition): **4/4**: the three original tests plus
   "a site on an unverified origin (127.0.0.1) gets no CORS headers and the SDK shows nothing".
 - New consent tests: preflight of both POST routes and of `GET /sdk/config` with `X-Subject-Ref` is answered for a verified origin;

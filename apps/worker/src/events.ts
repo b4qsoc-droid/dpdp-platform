@@ -3,13 +3,21 @@
  * email deliveries. Runs inside withTenantJob, so every query is under the event's tenant. It is
  * idempotent: a retry or a second delivery of the same event creates no second notification.
  */
+import { applyEvidenceInvalidation, type EvidencePort } from '@dpdp/compliance';
 import { isUuid, withTenantJob, type TenantContext, type TenantDb } from '@dpdp/database';
 import type { Job } from 'bullmq';
 import type { WorkerEnv } from './env.js';
 import { PermanentJobError, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
 import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
-import { QUEUES, deliveryJobOptions, type EventJobData, type Queues } from './queues.js';
+import {
+  QUEUES,
+  deliveryJobOptions,
+  reportJobOptions,
+  type EventJobData,
+  type Queues,
+} from './queues.js';
+import { jobScope } from './scope.js';
 import { SUSPENSION_LABELS, suspensionTemplateKey, type SuspensionCategory } from './templates.js';
 
 interface StoredEvent {
@@ -152,15 +160,70 @@ async function pendingExternalEmails(
   return rows.map((r) => r.id);
 }
 
+/** Test seams: the evidence port and the clock the state-changing handlers use. */
+export interface EventDeps {
+  evidence?: EvidencePort;
+  now?: () => Date;
+}
+
 export interface EventOutcome {
   created: number;
   deliveriesQueued: number;
+  /** Report jobs added to the `reports` queue (event `report.requested`). */
+  reportsQueued?: number;
+  /** Controls moved out of VERIFIED (event `evidence.invalidated`). */
+  controlsMoved?: number;
+}
+
+/**
+ * Handlers that change state instead of (or as well as) notifying. Each runs in the event's tenant
+ * transaction and is idempotent.
+ */
+async function applyEvent(
+  db: TenantDb,
+  ctx: TenantContext,
+  event: StoredEvent,
+  deps: EventDeps,
+): Promise<{ reportId?: string; controlsMoved?: number }> {
+  const data = field(event.payload, 'data');
+  switch (event.eventType) {
+    case 'report.requested': {
+      const reportId = field(data, 'report_id');
+      return isUuid(reportId) ? { reportId } : {};
+    }
+    case 'evidence.invalidated': {
+      const evidenceId = field(data, 'evidence_id');
+      const reason = field(data, 'reason');
+      const controlIds = field(data, 'control_ids');
+      if (
+        !isUuid(evidenceId) ||
+        (reason !== 'EXPIRED' && reason !== 'REJECTED') ||
+        !Array.isArray(controlIds)
+      ) {
+        throw new PermanentJobError('invalid_event');
+      }
+      const outcome = await applyEvidenceInvalidation(
+        db,
+        jobScope(ctx, (deps.now ?? (() => new Date()))(), deps.evidence),
+        {
+          eventId: event.id,
+          evidenceId,
+          reason,
+          controlIds: controlIds.filter((id): id is string => isUuid(id)),
+        },
+      );
+      return { controlsMoved: outcome.moved };
+    }
+    default:
+      return {};
+  }
 }
 
 export async function processEvent(
   job: Pick<Job<EventJobData>, 'data' | 'id' | 'attemptsMade' | 'opts'>,
   env: WorkerEnv,
   queues: Queues,
+  deps: EventDeps = {},
 ): Promise<EventOutcome> {
   const payload = {
     tenantId: job.data.tenantId,
@@ -186,6 +249,7 @@ export async function processEvent(
         select: { id: true, eventType: true, payload: true },
       });
       if (!event) throw new PermanentJobError('event_not_found');
+      const applied = await applyEvent(db, ctx, event, deps);
       const specs = await specsFor(db, ctx, event);
       const result = await createNotifications(db, ctx, specs);
       // A response to a Data Principal was queued by the request in the same transaction as this event
@@ -194,6 +258,7 @@ export async function processEvent(
       return {
         ...result,
         pendingEmailIds: [...new Set([...result.pendingEmailIds, ...external])],
+        ...applied,
       };
     });
     // After the commit. If this fails, the job is retried: the rows exist, still QUEUED, so they are
@@ -205,6 +270,15 @@ export async function processEvent(
         deliveryJobOptions(env, id),
       );
     }
+    // Also after the commit: the report job is added once the request's row is certain to exist. A retry
+    // adds the same job id again, which BullMQ ignores.
+    if (result.reportId) {
+      await queues.reports.add(
+        'generate-report',
+        { ...payload, reportId: result.reportId },
+        reportJobOptions(env, result.reportId),
+      );
+    }
     await recordJobRun(payload, {
       queue: QUEUES.events,
       jobName: 'outbox-event',
@@ -213,7 +287,12 @@ export async function processEvent(
       attempts,
       summary: { ...summary, created: result.created },
     });
-    return { created: result.created, deliveriesQueued: result.pendingEmailIds.length };
+    return {
+      created: result.created,
+      deliveriesQueued: result.pendingEmailIds.length,
+      ...(result.reportId ? { reportsQueued: 1 } : {}),
+      ...(result.controlsMoved !== undefined ? { controlsMoved: result.controlsMoved } : {}),
+    };
   } catch (err) {
     const safe = toSafeError(err);
     const permanent = safe instanceof PermanentJobError;

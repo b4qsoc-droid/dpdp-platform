@@ -422,3 +422,79 @@ describe('can(): platform operator', () => {
     });
   });
 });
+
+describe('can(): inventory, retention and findings (D3 module keys)', () => {
+  it('has the two new module keys, and every module still needs its entitlement', () => {
+    expect(MODULES).toEqual(expect.arrayContaining(['inventory', 'retention']));
+    const noPlan = tenantCtx('CLIENT_ADMIN', { entitlements: [] });
+    expect(can(noPlan, 'read', { module: 'inventory' })).toEqual({
+      allowed: false,
+      reason: 'module_not_entitled',
+    });
+    expect(can(noPlan, 'read', { module: 'retention' })).toEqual({
+      allowed: false,
+      reason: 'module_not_entitled',
+    });
+  });
+
+  it('role grants for inventory and retention', () => {
+    for (const module of ['inventory', 'retention'] as const) {
+      expect(can(tenantCtx('CLIENT_ADMIN'), 'delete', { module })).toEqual({ allowed: true });
+      expect(can(tenantCtx('PRIVACY_OFFICER'), 'approve', { module })).toEqual({ allowed: true });
+      expect(can(tenantCtx('CONSULTANT'), 'update', { module })).toEqual({ allowed: true });
+      expect(can(tenantCtx('CONSULTANT'), 'approve', { module })).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+      const auditor = tenantCtx('AUDITOR', { scopes: [{ type: 'AUDIT', value: randomUUID() }] });
+      expect(can(auditor, 'export', { module })).toEqual({ allowed: true });
+      expect(can(auditor, 'update', { module })).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+    }
+  });
+
+  it('a department owner works on inventory they own but has no retention access', () => {
+    const owner = tenantCtx('DEPARTMENT_OWNER');
+    expect(can(owner, 'update', { module: 'inventory', ownerUserId: owner.userId })).toEqual({
+      allowed: true,
+    });
+    expect(can(owner, 'update', { module: 'inventory', ownerUserId: randomUUID() })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+    expect(can(owner, 'read', { module: 'retention', ownerUserId: owner.userId })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+  });
+
+  it('a department owner may update findings they own and has no read access to audits or findings', () => {
+    const owner = tenantCtx('DEPARTMENT_OWNER');
+    const mine = { module: 'audits', ownerUserId: owner.userId } as const;
+    expect(can(owner, 'update', mine)).toEqual({ allowed: true });
+    // No read grant at all: not even their own finding, and not a module-level read.
+    expect(can(owner, 'read', mine)).toEqual({ allowed: false, reason: 'role_not_permitted' });
+    expect(can(owner, 'read', { module: 'audits' })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    expect(ROLE_GRANTS.DEPARTMENT_OWNER.audits).toEqual(['update']);
+    // somebody else's finding, and a resource with no owner (an audit engagement itself)
+    expect(can(owner, 'update', { module: 'audits', ownerUserId: randomUUID() })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+    expect(can(owner, 'update', { module: 'audits' })).toEqual({
+      allowed: false,
+      reason: 'out_of_scope',
+    });
+    for (const action of ['read', 'create', 'delete', 'approve', 'export', 'manage'] as const) {
+      expect(can(owner, action, mine), action).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+    }
+  });
+});

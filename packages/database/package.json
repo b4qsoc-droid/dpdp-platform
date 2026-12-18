@@ -16,6 +16,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
+    "db:drift": "prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code",
     "db:studio": "prisma studio",
     "db:verify-security": "tsx scripts/verify-security.ts",
     "db:seed": "tsx scripts/seed-reference-data.ts",

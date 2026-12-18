@@ -13,6 +13,7 @@ import { bullPublisher, relayOnce } from '../src/relay.js';
 import { deliveryJobOptions, type Queues } from '../src/queues.js';
 import { startWorkers } from '../src/workers.js';
 import {
+  clearPendingOutbox,
   FakeMailer,
   addAdmin,
   captureLogs,
@@ -70,6 +71,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   logs.stop();
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

@@ -58,5 +58,7 @@ export {
   type PlatformOutboxType,
 } from './outbox.js';
 export { createComplianceRoutes, type ComplianceDeps } from './compliance-routes.js';
+export { createDashboardRoute } from './dashboard-routes.js';
+export { createReportRoutes, allowedReportKinds, type ReportRouteDeps } from './report-routes.js';
 export { createRoutes, type RouteDeps } from './routes.js';
 export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';

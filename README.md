@@ -138,7 +138,7 @@ docker run --rm -v "${PWD}:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo   
 
 CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main`:
 frozen-lockfile install, lint, typecheck, format check, a stale-types check, `prisma migrate
-deploy` on a fresh PostgreSQL, a schema drift check, `db:verify-security`, all tests (with
+deploy` on a fresh PostgreSQL, a schema drift check (`pnpm db:drift`), `db:verify-security`, all tests (with
 Postgres, Redis and Mailpit service containers), the Playwright end-to-end suite (production build of `apps/web` plus the worker) and a gitleaks scan of the full history. Secrets
 in CI are random per run; no repository secrets are needed.
 
