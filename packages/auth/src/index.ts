@@ -57,5 +57,6 @@ export {
   type OutboxEventInput,
   type PlatformOutboxType,
 } from './outbox.js';
+export { createComplianceRoutes, type ComplianceDeps } from './compliance-routes.js';
 export { createRoutes, type RouteDeps } from './routes.js';
 export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';

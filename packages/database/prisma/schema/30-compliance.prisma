@@ -87,6 +87,12 @@ model ControlDefinition {
   isMandatory        Boolean          @default(true) @map("is_mandatory")
   reviewIntervalDays Int?             @map("review_interval_days")
   sortOrder          Int              @default(0) @map("sort_order")
+  /// Rule 6 safeguard sub-clause tag "a".."g" (M36), where the GRC owner tags a control that way.
+  rule6Clause        String?          @map("rule6_clause")
+  /// When the control applies, as a function of questionnaire answers (docs/CATALOGUE_FORMAT.md):
+  /// { all_of | any_of: [{ question, equals | in }] }. Null = always applicable. conditionKeys lists
+  /// the question keys the rule reads.
+  applicabilityRule  Json?            @map("applicability_rule")
 
   requirementLinks ControlDefinitionRequirement[]
   tenantControls   Control[]
@@ -375,12 +381,15 @@ model Task {
   completedById  String?     @map("completed_by_id") @db.Uuid
   completedAt    DateTime?   @map("completed_at")
   reopenCount    Int         @default(0) @map("reopen_count")
+  /// Makes generated tasks idempotent: "control:<control id>". Null for tasks people create by hand.
+  dedupeKey      String?     @map("dedupe_key")
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
   evidenceLinks EvidenceLink[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, dedupeKey])
   @@index([tenantId, status, dueAt])
   @@index([tenantId, assigneeUserId, status])
   @@index([tenantId, sourceType, sourceId])

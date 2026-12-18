@@ -209,6 +209,19 @@ export async function resolveSiteKey(siteKey: string): Promise<ResolvedSiteKey |
   };
 }
 
+/**
+ * CORS preflight only: true when `hostname` is a VERIFIED domain of any ACTIVE application of an
+ * open workspace. A boolean (SECURITY DEFINER function), because a preflight has no site key. The
+ * real request is checked against its own application by `isVerifiedApplicationDomain`.
+ */
+export async function isVerifiedSdkHostname(hostname: string): Promise<boolean> {
+  if (!/^[a-z0-9.-]{1,253}$/i.test(hostname)) return false;
+  const rows = await getClient('app').$queryRaw<
+    { ok: boolean }[]
+  >`SELECT app_hostname_is_verified(${hostname.toLowerCase()}) AS ok`;
+  return rows[0]?.ok === true;
+}
+
 /** True when `hostname` is a VERIFIED domain of the application (checked under the tenant's RLS context). */
 export async function isVerifiedApplicationDomain(
   tenantId: string,

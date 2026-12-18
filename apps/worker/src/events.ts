@@ -10,6 +10,7 @@ import { PermanentJobError, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
 import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
 import { QUEUES, deliveryJobOptions, type EventJobData, type Queues } from './queues.js';
+import { SUSPENSION_LABELS, suspensionTemplateKey, type SuspensionCategory } from './templates.js';
 
 interface StoredEvent {
   id: string;
@@ -58,6 +59,35 @@ async function specsFor(
         channels: ['IN_APP'] as const,
         dedupe: base('invitation_issued'),
         ...(isUuid(invitationId) ? { relatedType: 'invitation', relatedId: invitationId } : {}),
+      }));
+    }
+    case 'tenant.suspended': {
+      // Only the fixed category is ever read from the event; an unknown value becomes OTHER.
+      const raw = field(data, 'reason_category');
+      const category: SuspensionCategory =
+        typeof raw === 'string' && Object.hasOwn(SUSPENSION_LABELS, raw)
+          ? (raw as SuspensionCategory)
+          : 'OTHER';
+      const template = suspensionTemplateKey(category);
+      const admins = await clientAdminIds(db, ctx);
+      return admins.map((userId) => ({
+        userId,
+        template,
+        channels: ['IN_APP', 'EMAIL'] as const,
+        dedupe: base(template),
+        relatedType: 'tenant',
+        relatedId: ctx.tenantId,
+      }));
+    }
+    case 'tenant.reactivated': {
+      const admins = await clientAdminIds(db, ctx);
+      return admins.map((userId) => ({
+        userId,
+        template: 'workspace_reactivated' as const,
+        channels: ['IN_APP', 'EMAIL'] as const,
+        dedupe: base('workspace_reactivated'),
+        relatedType: 'tenant',
+        relatedId: ctx.tenantId,
       }));
     }
     case 'support_access.requested': {

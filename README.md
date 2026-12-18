@@ -29,7 +29,7 @@ pnpm setup:env            # creates .env with random local secrets (never commit
 pnpm infra:up             # starts Postgres 18, Redis 8, RustFS (S3) and Mailpit
 pnpm db:deploy            # applies migrations
 pnpm db:generate          # generates the Prisma client
-pnpm db:verify-security   # expect: "37/37 checks passed."
+pnpm db:verify-security   # expect: "43/43 checks passed."
 ```
 
 Local services (bound to 127.0.0.1 only):
@@ -45,6 +45,53 @@ Local services (bound to 127.0.0.1 only):
 
 Host ports are below 20000 because Windows/Hyper-V reserves blocks of the 49152–65535 range,
 and those blocks change after a reboot.
+
+## Running the web app
+
+`apps/web` is the Next.js app: the first screens (sign-up, email verification, sign-in, MFA, terms,
+create workspace, workspace home, team, invitations, the Super Admin console) and the `/api/v1` and
+`/api/auth` endpoints, served by the same Next.js process from `@dpdp/auth` (no second server).
+
+```powershell
+pnpm dev              # starts the local services, applies migrations, then the web app on http://localhost:3000
+pnpm worker:start     # in a second terminal: notifications and email (see below)
+```
+
+1. Open `http://localhost:3000/sign-up`, create an account with a synthetic address (for example
+   `me@example.test`) and open the verification link in Mailpit (`http://localhost:18025`).
+2. Sign in. Roles that need MFA set up an authenticator (the QR code is drawn in the browser).
+3. Accept the terms, create a workspace (name, slug, tick the DPA) and you land on the workspace home.
+   The in-app "Your workspace is ready" notification and its email arrive once the worker runs.
+4. Team page: invite someone with an email and a role; open the link from Mailpit in a private window.
+5. Platform staff: there is no sign-up for staff and no API that grants the role. Sign up and verify a
+   user first, then, from the repository root:
+
+   ```powershell
+   pnpm db:grant-staff me@example.test OPERATOR     # SUPER_ADMIN (default) | OPERATOR | SUPPORT
+   ```
+
+   Sign in again (staff must pass MFA) and `/admin` opens. The script uses the database owner
+   connection and refuses to run with `NODE_ENV=production`.
+
+The app is built with webpack (`next dev --webpack`, `next build --webpack`) because the workspace
+packages use NodeNext `./x.js` imports that Turbopack cannot map to `.ts` files; `next.config.ts`
+sets the `extensionAlias` that webpack needs. The port is 3000 (below 20000, not in a Windows
+excluded range); change it in `apps/web/package.json` and `APP_BASE_URL` together, because cookies,
+CSRF origin checks and email links all use `APP_BASE_URL`.
+
+### End-to-end tests (Playwright)
+
+```powershell
+pnpm exec playwright install chromium        # once (from apps/web: pnpm --filter @dpdp/web exec playwright install chromium)
+pnpm e2e                                      # builds apps/web, starts it and the worker, runs all specs
+pnpm e2e:screenshots                          # re-takes docs/screenshots/*.png (synthetic data only)
+```
+
+`pnpm infra:up` must be running. The suite uses its own database `dpdp_test_e2e` (recreated each run),
+Redis db 3 and port 13100, so it does not touch your development data or a running dev server. It runs
+the production build (`next build` then `next start`), so the cookie and CSP checks see what ships.
+Users are `@example.test` addresses and emails are read from Mailpit. The auth rate limit is relaxed for
+the run (`RATE_LIMIT_AUTH_PER_MINUTE=1000`); the limits themselves are covered by the auth tests.
 
 ## Running the worker (outbox relay, notifications, reminders)
 
@@ -63,6 +110,19 @@ Optional tuning, all with defaults: `WORKER_CONCURRENCY`, `RELAY_BATCH_SIZE`, `R
 `DELIVERY_ATTEMPTS`, `REMINDER_CRON` (default `0 6 * * *`, UTC), `WORKER_QUEUE_PREFIX`. Logs are JSON, one
 line each, and never contain email addresses. Design: `docs/events.md` §6–7.
 
+## Compliance catalogue (no content ships with the repository)
+
+The compliance module (assessment, controls, tasks, readiness) shows "No approved catalogue loaded yet" until
+platform staff import and publish a catalogue. The content comes from the GRC owner, never from engineers.
+Format and rules: `docs/CATALOGUE_FORMAT.md`. As a SUPER_ADMIN (`pnpm db:grant-staff <email> SUPER_ADMIN`, then MFA):
+
+```
+POST /api/v1/admin/catalogue/versions                  { "format": "json" | "yaml", "content": "..." }   # imports a DRAFT
+POST /api/v1/admin/catalogue/versions/{id}/publish     { "confirm_grc_approval": true }                  # APPROVED, immutable
+```
+
+There is no console screen for this yet; the API is the interface.
+
 ## Everyday commands
 
 ```powershell
@@ -79,7 +139,7 @@ docker run --rm -v "${PWD}:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo   
 CI (`.github/workflows/ci.yml`) runs on pull requests and on pushes to `develop` and `main`:
 frozen-lockfile install, lint, typecheck, format check, a stale-types check, `prisma migrate
 deploy` on a fresh PostgreSQL, a schema drift check, `db:verify-security`, all tests (with
-Postgres, Redis and Mailpit service containers) and a gitleaks scan of the full history. Secrets
+Postgres, Redis and Mailpit service containers), the Playwright end-to-end suite (production build of `apps/web` plus the worker) and a gitleaks scan of the full history. Secrets
 in CI are random per run; no repository secrets are needed.
 
 `pnpm test` needs `pnpm infra:up` running. The database and auth suites create throwaway
@@ -95,6 +155,7 @@ Mailpit. They never touch the `dpdp` development database.
 - `docs/ARCHITECTURE.md`: system architecture, decisions, versions
 - `docs/DATABASE_SCHEMA.md`: shared schema, isolation and ledger design
 - `docs/openapi.yaml`: REST contract (OpenAPI 3.1); `docs/events.md`: outbox event catalogue
+- `docs/CATALOGUE_FORMAT.md`: the regulatory catalogue document format (import, publish, immutability)
 - `docs/adr/`: architecture decision records
 - Further documents (PRD, DFD, API contracts, developer tasks, roadmap, acceptance criteria)
   are added in later foundation steps.

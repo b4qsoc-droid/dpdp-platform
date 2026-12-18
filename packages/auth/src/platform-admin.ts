@@ -51,6 +51,38 @@ const lock = (db: PlatformDb, key: string) =>
 
 export const tenantStatusFilter = z.enum(TenantStatus);
 
+export async function listPlatformPlans(
+  ctx: PlatformRequestContext,
+): Promise<Schemas['PlatformPlanList']> {
+  return withPlatform(ctx.platform, async (db) => {
+    const plans = await db.plan.findMany({
+      select: {
+        code: true,
+        name: true,
+        description: true,
+        isTrial: true,
+        trialDays: true,
+        isActive: true,
+      },
+      orderBy: [{ isTrial: 'desc' }, { code: 'asc' }],
+    });
+    await writePlatformAuditEvent(db, ctx.platform, {
+      action: 'plan.list_viewed',
+      metadata: { count: plans.length },
+    });
+    return {
+      data: plans.map((p) => ({
+        code: p.code,
+        name: p.name,
+        description: p.description,
+        is_trial: p.isTrial,
+        trial_days: p.trialDays,
+        is_active: p.isActive,
+      })),
+    };
+  });
+}
+
 export async function listPlatformTenants(
   ctx: PlatformRequestContext,
   page: PageRequest,
@@ -238,7 +270,24 @@ export async function getPlatformTenant(
 
 // ---- Suspend / reactivate ------------------------------------------------------------------
 
-export const suspendTenantBody = z.object({ reason: freeText(5, 500) }).strict();
+/**
+ * The only part of a suspension that leaves the platform console: members are told the category,
+ * never the operator's free text (which stays on the tenant row and in the staff view).
+ */
+export const SUSPENSION_CATEGORIES = [
+  'BILLING',
+  'SECURITY',
+  'COMPLIANCE',
+  'CUSTOMER_REQUEST',
+  'OTHER',
+] as const;
+
+export const suspendTenantBody = z
+  .object({
+    reason: freeText(5, 500),
+    reason_category: z.enum(SUSPENSION_CATEGORIES).default('OTHER'),
+  })
+  .strict();
 
 /** Statuses a tenant can be suspended from. OFFBOARDING and CLOSED are handled by their own flow. */
 const SUSPENDABLE: ReadonlySet<TenantStatus> = new Set([
@@ -289,13 +338,21 @@ export async function suspendTenant(
       targetType: 'tenant',
       targetId: tenantId,
       tenantRef: tenantId,
-      metadata: { previousStatus: tenant.status, reasonLength: body.reason.length },
+      metadata: {
+        previousStatus: tenant.status,
+        reasonCategory: body.reason_category,
+        reasonLength: body.reason.length,
+      },
     });
     await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
       type: 'tenant.suspended',
       aggregateType: 'tenant',
       aggregateId: tenantId,
-      data: { tenant_id: tenantId, previous_status: tenant.status },
+      data: {
+        tenant_id: tenantId,
+        previous_status: tenant.status,
+        reason_category: body.reason_category,
+      },
     });
     return buildDetail(db, tenantId);
   });

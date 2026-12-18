@@ -5,6 +5,8 @@ export class HttpError extends Error {
     message: string,
     /** Seconds for a `Retry-After` header (429 responses). */
     readonly retryAfter?: number,
+    /** Extra top-level fields of the error response (for example the issues of a rejected document). */
+    readonly extra?: Readonly<Record<string, unknown>>,
   ) {
     super(message);
     this.name = 'HttpError';

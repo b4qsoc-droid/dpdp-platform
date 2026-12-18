@@ -15,6 +15,7 @@ import type {
   SiteKeyRequestContext,
   TenantRequestContext,
 } from './context.js';
+import { applyCors, answerPreflight, type CorsState } from './cors.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 import {
   can,
@@ -117,6 +118,13 @@ export type RouteDefinition =
   | (BaseRoute<TenantRequestContext, z.ZodType | undefined> & {
       auth: 'tenant';
       permission: Permission;
+      /**
+       * The handler enforces the object-level scope itself. For an owner-scoped role (department owner)
+       * the route-level check passes the caller as the owner, so role grants, MFA, entitlement, tenant
+       * status and subscription are still checked here; the handler must then list only the caller's own
+       * objects and treat anything else as not found (see compliance-routes.ts `ownerScope`).
+       */
+      objectScoped?: boolean;
     })
   | (BaseRoute<PlatformRequestContext, z.ZodType | undefined> & {
       auth: 'platform';
@@ -135,10 +143,11 @@ type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
 
-const resourceOf = (permission: Permission) => ({
+const resourceOf = (permission: Permission, ownerUserId?: string | null) => ({
   module: permission.module,
   ...(permission.essentialRights ? { essentialRights: true } : {}),
   ...(permission.ownData ? { ownData: true } : {}),
+  ...(ownerUserId ? { ownerUserId } : {}),
 });
 
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
@@ -148,7 +157,11 @@ export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<SessionRequestContext, S> & { auth: 'session' },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
-  route: BaseRoute<TenantRequestContext, S> & { auth: 'tenant'; permission: Permission },
+  route: BaseRoute<TenantRequestContext, S> & {
+    auth: 'tenant';
+    permission: Permission;
+    objectScoped?: boolean;
+  },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<PlatformRequestContext, S> & {
@@ -220,6 +233,10 @@ function json(
   });
   for (const c of setCookie) headers.append('set-cookie', c);
   for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  if (status === 204) {
+    headers.delete('content-type');
+    return new Response(null, { status, headers });
+  }
   return new Response(
     JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     { status, headers },
@@ -227,7 +244,8 @@ function json(
 }
 
 function errorResponse(error: HttpError, requestId: string): Response {
-  const body: ErrorEnvelope = {
+  const body: ErrorEnvelope & Record<string, unknown> = {
+    ...(error.extra ?? {}),
     error: { code: error.code, message: error.message, request_id: requestId },
   };
   return json(
@@ -266,10 +284,26 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   const compiled = routes.map(compile);
   const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
 
-  async function dispatch(request: Request, requestId: string): Promise<Response> {
+  async function dispatch(request: Request, requestId: string, cors: CorsState): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
       return deps.auth.handler(request);
+    }
+
+    // CORS preflight: only the public SDK routes answer it (see cors.ts); anything else falls through
+    // to the 404/405 below and gets no CORS headers.
+    if (request.method === 'OPTIONS') {
+      const sdk = compiled.filter(
+        (c) => c.route.auth === 'site_key' && c.pattern.test(url.pathname),
+      );
+      if (sdk.length > 0) {
+        cors.vary = true;
+        return answerPreflight(
+          request,
+          sdk.map((c) => c.route.method),
+          requestId,
+        );
+      }
     }
 
     let match: { c: CompiledRoute; values: string[] } | null = null;
@@ -289,6 +323,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         : errorResponse(notFound(), requestId);
     }
     const { route, names } = match.c;
+    cors.vary = route.auth === 'site_key';
     const params = Object.freeze(
       Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(match!.values[i] ?? '')])),
     );
@@ -342,7 +377,11 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           });
         } else if (route.auth === 'tenant') {
           const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
-          const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+          const decision = can(
+            ctx,
+            route.permission.action,
+            resourceOf(route.permission, route.objectScoped ? ctx.userId : null),
+          );
           if (!decision.allowed) throw decisionError(decision.reason);
           await recordSupportUse(ctx, request.method, route.path);
           result = await call(ctx);
@@ -363,6 +402,8 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
       case 'site_key': {
         const ctx = await resolveSiteKeyContext(deps, request, requestId);
+        // The Origin was just verified against this site key's application: only now may it be echoed.
+        cors.allowOrigin = ctx.origin;
         const decision = can(ctx, route.permission.action, resourceOf(route.permission));
         if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
@@ -375,17 +416,21 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   return {
     async handle(request: Request): Promise<Response> {
       const requestId = randomUUID();
+      const cors: CorsState = { vary: false, allowOrigin: null };
       try {
-        return await dispatch(request, requestId);
+        return applyCors(await dispatch(request, requestId, cors), cors);
       } catch (error) {
-        if (error instanceof HttpError) return errorResponse(error, requestId);
+        if (error instanceof HttpError) return applyCors(errorResponse(error, requestId), cors);
         // Log the error class and request id only: messages can contain query values.
         const kind =
           error instanceof TenantContextError || error instanceof AuditMetadataError
             ? error.name
             : 'UnhandledError';
         console.error(`[${requestId}] ${kind}`, error instanceof Error ? error.name : typeof error);
-        return errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId);
+        return applyCors(
+          errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId),
+          cors,
+        );
       }
     },
   };

@@ -5,7 +5,12 @@
  */
 import type { LookupHasher } from '@dpdp/crypto';
 import { isUuid, withTenant, withUser, writeAuditEvent } from '@dpdp/database';
-import { loadActiveMembership, mintTenantContext, mintUserContext } from '@dpdp/database/internal';
+import {
+  findActivePlatformStaff,
+  loadActiveMembership,
+  mintTenantContext,
+  mintUserContext,
+} from '@dpdp/database/internal';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import type { Auth } from './auth.js';
@@ -14,6 +19,7 @@ import type { AuthEnv } from './env.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import {
   getPlatformTenant,
+  listPlatformPlans,
   listPlatformTenants,
   reactivateTenant,
   removeEntitlementOverride,
@@ -93,7 +99,9 @@ export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
         }),
       }));
       if (!data.user) throw notFound();
+      const staff = await findActivePlatformStaff(session.userId);
       const body: Schemas['MeResponse'] = {
+        platform_role: staff?.role ?? null,
         user: data.user,
         session: {
           email_verified: session.emailVerified,
@@ -282,6 +290,14 @@ export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
         body: await listPlatformTenants(ctx, parsePage(query), status ? status.data : null),
       };
     },
+  });
+
+  const adminPlans = defineRoute({
+    method: 'GET',
+    path: '/api/v1/admin/plans',
+    auth: 'platform',
+    platformPermission: 'tenants.read',
+    handler: async ({ ctx }) => ({ body: await listPlatformPlans(ctx) }),
   });
 
   const adminTenant = defineRoute({
@@ -536,6 +552,7 @@ export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
     listMembers,
     revokeMember,
     adminTenants,
+    adminPlans,
     adminTenant,
     adminSuspend,
     adminReactivate,

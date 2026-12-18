@@ -236,6 +236,81 @@ describe('event -> notifications -> email', () => {
     ]);
   });
 
+  it('tenant.suspended / tenant.reactivated notify every client admin with the category only, never free text', async () => {
+    const t = await newTenant(owner);
+    const second = await addAdmin(owner, t.tenantId);
+    const leak = 'unpaid invoice 4711 for the Example Corp account';
+    await emit(
+      owner,
+      t.tenantId,
+      'tenant.suspended',
+      {
+        tenant_id: t.tenantId,
+        previous_status: 'ACTIVE',
+        reason_category: 'BILLING',
+        // Never produced by the API, but even if a producer did, the consumer must not read it.
+        reason: leak,
+      },
+      { type: 'PLATFORM_STAFF', id: randomUUID() },
+    );
+    await emit(
+      owner,
+      t.tenantId,
+      'tenant.reactivated',
+      { tenant_id: t.tenantId, restored_status: 'ACTIVE' },
+      { type: 'PLATFORM_STAFF', id: randomUUID() },
+    );
+    await r.pump();
+    const admins = [t.adminId, second.id];
+    const rows = await waitFor(async () => {
+      const found = (await Promise.all(admins.map((id) => notificationsOf(t.tenantId, id)))).flat();
+      return found.length === 8 && found.every((n) => n.status === 'SENT') ? found : null;
+    }, 'four notifications per admin, all sent');
+
+    for (const id of admins) {
+      const mine = rows.filter((n) => n.recipientUserId === id);
+      expect(mine.map((n) => [n.templateKey, n.channel]).sort()).toEqual([
+        ['workspace_reactivated', 'EMAIL'],
+        ['workspace_reactivated', 'IN_APP'],
+        ['workspace_suspended_billing', 'EMAIL'],
+        ['workspace_suspended_billing', 'IN_APP'],
+      ]);
+      expect(mine.every((n) => n.subjectLine !== null)).toBe(true);
+    }
+    const { name, slug } = await tenantName(t.tenantId);
+    const mail = r.mailer.sent.filter((m) => [t.adminEmail, second.email].includes(m.to));
+    expect(mail).toHaveLength(4);
+    const suspended = mail.filter((m) => m.subject === 'Your workspace was suspended');
+    expect(suspended).toHaveLength(2);
+    for (const m of mail) {
+      for (const text of [m.subject, m.text]) {
+        expect(text).not.toContain(leak);
+        expect(text).not.toContain('4711');
+        expect(text).not.toContain(name);
+        expect(text).not.toContain(slug);
+        expect(text).not.toMatch(EMAIL);
+      }
+      expect(m.text.match(/https?:\/\/[^\s]+/g)).toEqual(['http://localhost:3000/workspace']);
+    }
+    expect(suspended[0]!.text).toContain('category: billing');
+    expect(JSON.stringify(rows)).not.toContain(leak);
+  });
+
+  it('an unknown suspension category falls back to the generic one', async () => {
+    const t = await newTenant(owner);
+    await emit(owner, t.tenantId, 'tenant.suspended', {
+      tenant_id: t.tenantId,
+      previous_status: 'ACTIVE',
+      reason_category: 'something-new <script>',
+    });
+    await r.pump();
+    const rows = await waitFor(async () => {
+      const found = await notificationsOf(t.tenantId, t.adminId);
+      return found.length === 2 ? found : null;
+    }, 'fallback notifications');
+    expect(new Set(rows.map((n) => n.templateKey))).toEqual(new Set(['workspace_suspended_other']));
+  });
+
   it('events that nobody is told about are consumed and recorded without notifications', async () => {
     const t = await newTenant(owner);
     const id = await emit(owner, t.tenantId, 'membership.revoked', {

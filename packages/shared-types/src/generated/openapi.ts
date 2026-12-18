@@ -789,6 +789,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plans (code, name, trial or paid, active) a subscription can be activated on. Audited. */
+        get: operations["listPlatformPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants/{id}/subscription": {
         parameters: {
             query?: never;
@@ -928,6 +945,341 @@ export interface paths {
          *     subscription; refused (403 `tenant_suspended`) while the workspace is suspended.
          */
         post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalogue versions (all statuses). Metadata and counts only. */
+        get: operations["listCatalogueVersions"];
+        put?: never;
+        /**
+         * Import a catalogue document as a DRAFT version.
+         * @description Validates the document (docs/CATALOGUE_FORMAT.md) and stores it as DRAFT. A document with problems is rejected as a whole (422 `invalid_catalogue`, `issues` lists each problem); nothing is stored. The platform does not write or reword any catalogue content: it stores what the GRC owner supplied.
+         */
+        post: operations["importCatalogueVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One catalogue version (metadata and counts). */
+        get: operations["getCatalogueVersion"];
+        put?: never;
+        post?: never;
+        /** Delete a DRAFT catalogue version. */
+        delete: operations["deleteCatalogueVersion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish (approve) a DRAFT version. It becomes immutable. */
+        post: operations["publishCatalogueVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire an approved version: no new assessment can pin it; existing ones keep it. */
+        post: operations["retireCatalogueVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved catalogue versions an assessment can pin. Empty when none is loaded. */
+        get: operations["listApprovedCatalogues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assessments of the workspace, newest first. */
+        get: operations["listAssessments"];
+        put?: never;
+        /**
+         * Start an assessment pinned to an approved catalogue version.
+         * @description One assessment can be open at a time (409 `assessment_in_progress`); archive it to start version + 1. Every control definition of the pinned version becomes a control: APPLICABLE when it has no rule, UNDETERMINED (status UNKNOWN) until the answers decide it. 409 `no_approved_catalogue` when none is published.
+         */
+        post: operations["createAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An assessment with its questions and answers. */
+        get: operations["getAssessment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments/{id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save questionnaire answers and re-derive which controls apply.
+         * @description Unanswered questions leave dependent controls UNDETERMINED, never not applicable. An answer that makes a control not applicable only PROPOSES it; an approver confirms it with a rationale (`PUT /controls/{id}/not-applicable`). Changing an answer withdraws an approval that depended on it.
+         */
+        put: operations["saveAssessmentAnswers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive an assessment (kept unchanged); a new one can then be started. */
+        post: operations["archiveAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assessments/{id}/tasks/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create one task per applicable, unverified control that has none yet. Idempotent. */
+        post: operations["generateAssessmentTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Controls of an assessment (default: the latest) with status and owner.
+         * @description A department owner sees only the controls they own.
+         */
+        get: operations["listControls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/controls/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A control with its requirements, evidence, tasks and status history. */
+        get: operations["getControl"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a control status (with a reason), owner, due date or gap description.
+         * @description Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+         */
+        patch: operations["updateControl"];
+        trace?: never;
+    };
+    "/controls/{id}/not-applicable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Approve a proposed not-applicable, with a rationale. */
+        put: operations["approveControlNotApplicable"];
+        post?: never;
+        /** Withdraw an approved not-applicable; the control counts again. */
+        delete: operations["withdrawControlNotApplicable"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tasks of the workspace.
+         * @description A department owner sees only the tasks assigned to them.
+         */
+        get: operations["listComplianceTasks"];
+        put?: never;
+        /** Create a task by hand. */
+        post: operations["createComplianceTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One task. */
+        get: operations["getComplianceTask"];
+        put?: never;
+        post?: never;
+        /** Delete a task that was created by hand and is still OPEN. Others are cancelled instead. */
+        delete: operations["deleteComplianceTask"];
+        options?: never;
+        head?: never;
+        /** Assign, set a due date, change status (including reopen) or edit a task. */
+        patch: operations["updateComplianceTask"];
+        trace?: never;
+    };
+    "/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness score, calculated now (not stored).
+         * @description Readiness score, not a legal opinion. Verified applicable controls / all applicable controls; only an approved not-applicable control is excluded.
+         */
+        get: operations["getReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/readiness/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store a readiness snapshot (catalogue version, counts, blockers and limitations). */
+        post: operations["createReadinessSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/readiness/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored snapshots, newest first. */
+        get: operations["listReadinessSnapshots"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1610,40 +1962,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/controls": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Applicable controls for the selected workspace. */
-        get: operations["listControls"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/assessments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start a control assessment. */
-        post: operations["createAssessment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/evidence": {
         parameters: {
             query?: never;
@@ -2132,6 +2450,70 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "assessment.started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventAssessmentStarted"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "control.status_changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventControlStatusChanged"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "task.status_changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventTaskStatusChanged"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "readiness.snapshot_created": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventReadinessSnapshotCreated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface components {
     schemas: {
@@ -2153,7 +2535,11 @@ export interface components {
         MembershipStatus: "ACTIVE" | "SUSPENDED" | "REVOKED";
         /** @enum {string} */
         TenantStatus: "PENDING_VERIFICATION" | "PROVISIONED" | "CONFIGURING" | "ACTIVE" | "SUSPENDED" | "OFFBOARDING" | "CLOSED";
+        /** @enum {string} */
+        PlatformRole: "SUPER_ADMIN" | "OPERATOR" | "SUPPORT";
         MeResponse: {
+            /** @description The caller's role in the platform console when they are active platform staff, else null. Only tells the web app where to send them; every `/admin` route still checks the role itself. */
+            platform_role: components["schemas"]["PlatformRole"] | null;
             user: {
                 /** Format: uuid */
                 id: string;
@@ -2418,9 +2804,28 @@ export interface components {
             /** @description The 20 most recent support access grants. */
             support_access: components["schemas"]["PlatformSupportGrant"][];
         };
+        /** @description A plan staff can activate for a workspace (reference data, no tenant content). */
+        PlatformPlan: {
+            code: string;
+            name: string;
+            description: string | null;
+            is_trial: boolean;
+            trial_days: number | null;
+            is_active: boolean;
+        };
+        PlatformPlanList: {
+            data: components["schemas"]["PlatformPlan"][];
+        };
+        /**
+         * @description Why a workspace was suspended, as a fixed category. This is the only part of a suspension that reaches the workspace's members (notification, event); the operator's free-text `reason` never does.
+         * @enum {string}
+         */
+        SuspensionCategory: "BILLING" | "SECURITY" | "COMPLIANCE" | "CUSTOMER_REQUEST" | "OTHER";
         SuspendTenantRequest: {
-            /** @description No personal data. */
+            /** @description No personal data. Kept on the tenant row for staff; never sent to members. */
             reason: string;
+            /** @default OTHER */
+            reason_category: components["schemas"]["SuspensionCategory"];
         };
         SetSubscriptionRequest: {
             /** @constant */
@@ -3720,7 +4125,7 @@ export interface components {
             data: components["schemas"]["ErasureApprovedData"];
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "privacy_request.erasure_approved" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked";
+        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "privacy_request.erasure_approved" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked" | "assessment.started" | "control.status_changed" | "task.status_changed" | "readiness.snapshot_created";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -3836,6 +4241,7 @@ export interface components {
             /** Format: uuid */
             tenant_id: string;
             previous_status: components["schemas"]["TenantStatus"];
+            reason_category: components["schemas"]["SuspensionCategory"];
         };
         TenantReactivatedData: {
             /** Format: uuid */
@@ -3982,6 +4388,420 @@ export interface components {
             /** @constant */
             type: "support_access.revoked";
             data: components["schemas"]["SupportAccessGrantRefData"];
+        };
+        /** @enum {string} */
+        ControlStatus: "UNKNOWN" | "GAP" | "PARTIAL" | "IN_REVIEW" | "VERIFIED" | "FAILED" | "EXPIRED";
+        /**
+         * @description UNDETERMINED: a questionnaire answer the rule needs is missing (the control stays UNKNOWN, never not applicable). NOT_APPLICABLE_PROPOSED: the answers say it does not apply, an approver has not confirmed it. NOT_APPLICABLE_APPROVED: confirmed with a rationale; only this value leaves the readiness score.
+         * @enum {string}
+         */
+        ControlApplicability: "UNDETERMINED" | "APPLICABLE" | "NOT_APPLICABLE_PROPOSED" | "NOT_APPLICABLE_APPROVED";
+        /**
+         * @description Sub-clause tag of the Rule 6 safeguards, where the approved catalogue tags a control that way.
+         * @enum {string}
+         */
+        Rule6Clause: "a" | "b" | "c" | "d" | "e" | "f" | "g";
+        /** @enum {string} */
+        CatalogueStatus: "DRAFT" | "APPROVED" | "RETIRED";
+        /** @enum {string} */
+        AnswerType: "BOOLEAN" | "SINGLE_CHOICE" | "MULTI_CHOICE" | "TEXT" | "NUMBER";
+        /** @enum {string} */
+        TaskStatus: "OPEN" | "IN_PROGRESS" | "BLOCKED" | "DONE" | "CANCELLED";
+        /** @enum {string} */
+        TaskPriority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        CatalogueCounts: {
+            questions: number;
+            requirements: number;
+            controls: number;
+        };
+        CatalogueVersionSummary: {
+            /** Format: uuid */
+            id: string;
+            framework_code: string;
+            framework_name: string;
+            version: string;
+            status: components["schemas"]["CatalogueStatus"];
+            legal_source_note: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            counts: components["schemas"]["CatalogueCounts"];
+        };
+        CatalogueVersionList: {
+            data: components["schemas"]["CatalogueVersionSummary"][];
+        };
+        ImportCatalogueRequest: {
+            /** @enum {string} */
+            format: "json" | "yaml";
+            /** @description The catalogue document in the `dpdp-catalogue/1` format (docs/CATALOGUE_FORMAT.md). */
+            content: string;
+        };
+        CatalogueRejected: {
+            error: {
+                code: string;
+                message: string;
+                /** Format: uuid */
+                request_id: string;
+            };
+            issues: {
+                path: string;
+                message: string;
+            }[];
+        };
+        PublishCatalogueRequest: {
+            /**
+             * @description The operator confirms the GRC owner approved this version. Publishing makes it immutable.
+             * @constant
+             */
+            confirm_grc_approval: true;
+        };
+        AssessmentCatalogueRef: {
+            /** Format: uuid */
+            id: string;
+            framework_code: string;
+            version: string;
+            /** Format: date-time */
+            effective_at: string | null;
+            legal_source_note: string;
+        };
+        Assessment: {
+            /** Format: uuid */
+            id: string;
+            catalogue: components["schemas"]["AssessmentCatalogueRef"];
+            /** @enum {string} */
+            type: "DPDP_READINESS";
+            /** @enum {string} */
+            status: "DRAFT" | "IN_PROGRESS" | "IN_REVIEW" | "COMPLETED" | "ARCHIVED";
+            title: string;
+            version: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            counts: {
+                questions: number;
+                answered: number;
+                controls: number;
+                undetermined_controls: number;
+            };
+        };
+        AssessmentPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["Assessment"][];
+        };
+        StartAssessmentRequest: {
+            /**
+             * Format: uuid
+             * @description Defaults to the most recently approved catalogue version.
+             */
+            catalogue_version_id?: string;
+            title?: string;
+        };
+        QuestionAnswer: {
+            /** @description boolean, string, string[] or number, matching the question's answer_type */
+            value: unknown;
+            rationale: string | null;
+            /** Format: date-time */
+            answered_at: string;
+        };
+        AssessmentQuestion: {
+            key: string;
+            text: string;
+            help_text: string | null;
+            answer_type: components["schemas"]["AnswerType"];
+            options: {
+                value: string;
+                label: string;
+            }[] | null;
+            answer: components["schemas"]["QuestionAnswer"] | null;
+        };
+        AssessmentDetail: components["schemas"]["Assessment"] & {
+            questions: components["schemas"]["AssessmentQuestion"][];
+        };
+        SaveAnswersRequest: {
+            answers: {
+                question_key: string;
+                /** @description boolean, string, string[] or number, matching the question's answer_type */
+                answer: unknown;
+                rationale?: string;
+            }[];
+        };
+        SaveAnswersResponse: {
+            assessment: components["schemas"]["Assessment"];
+            /** @description Answers that were new or different. */
+            changed: number;
+            controls: {
+                applicable: number;
+                undetermined: number;
+                not_applicable_proposed: number;
+                not_applicable_approved: number;
+            };
+        };
+        ComplianceControl: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            assessment_id: string;
+            code: string;
+            title: string;
+            category: string;
+            is_mandatory: boolean;
+            rule6_clause: components["schemas"]["Rule6Clause"] | null;
+            applicability: components["schemas"]["ControlApplicability"];
+            /** @description The effective status. A VERIFIED control past its expiry reads EXPIRED here before the sweep records it. */
+            status: components["schemas"]["ControlStatus"];
+            /** Format: uuid */
+            owner_user_id: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            gap_description: string | null;
+            na_rationale: string | null;
+            /** Format: date-time */
+            na_approved_at: string | null;
+            /** Format: date-time */
+            verified_at: string | null;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ComplianceControlPage: components["schemas"]["PageInfo"] & {
+            /** Format: uuid */
+            assessment_id: string | null;
+            data: components["schemas"]["ComplianceControl"][];
+        };
+        ControlStatusEvent: {
+            /** Format: uuid */
+            id: string;
+            from_status: components["schemas"]["ControlStatus"] | null;
+            to_status: components["schemas"]["ControlStatus"];
+            from_applicability: components["schemas"]["ControlApplicability"] | null;
+            to_applicability: components["schemas"]["ControlApplicability"];
+            actor_type: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            note: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        ComplianceControlDetail: components["schemas"]["ComplianceControl"] & {
+            description: string;
+            evidence_criteria: {
+                criterion: string;
+                evidence_type: string;
+            }[];
+            requirements: {
+                reference: string;
+                title: string;
+                summary: string;
+                source_citation: string;
+                /** Format: date-time */
+                effective_at: string | null;
+            }[];
+            /** @description Accepted, unexpired evidence the evidence module reports for this control. */
+            evidence: {
+                /** Format: uuid */
+                evidence_id: string;
+                /** Format: date-time */
+                expires_at: string | null;
+            }[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                status: components["schemas"]["TaskStatus"];
+            }[];
+            status_events: components["schemas"]["ControlStatusEvent"][];
+            /** @description Statuses the state machine allows next. Presentation only: the API enforces it. */
+            allowed_status_changes: components["schemas"]["ControlStatus"][];
+        };
+        UpdateControlRequest: {
+            status?: components["schemas"]["ControlStatus"];
+            /** @description Required with `status`. Stored on the status event. */
+            reason?: string;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            gap_description?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        NotApplicableRequest: {
+            rationale: string;
+        };
+        ComplianceTask: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string | null;
+            status: components["schemas"]["TaskStatus"];
+            priority: components["schemas"]["TaskPriority"];
+            /** Format: uuid */
+            assignee_user_id: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: uuid */
+            control_id: string | null;
+            source_type: string | null;
+            /** Format: date-time */
+            completed_at: string | null;
+            reopen_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ComplianceTaskPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["ComplianceTask"][];
+        };
+        CreateTaskRequest: {
+            title: string;
+            description?: string | null;
+            priority?: components["schemas"]["TaskPriority"];
+            /** Format: uuid */
+            assignee_user_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            /** Format: uuid */
+            control_id?: string | null;
+        };
+        UpdateTaskRequest: {
+            title?: string;
+            description?: string | null;
+            priority?: components["schemas"]["TaskPriority"];
+            /** Format: uuid */
+            assignee_user_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            /** @description Moving DONE or CANCELLED back to OPEN reopens the task. Completing a task never verifies a control. */
+            status?: components["schemas"]["TaskStatus"];
+        };
+        GenerateTasksResponse: {
+            created: number;
+            /** @description Applicable, unverified controls that already had a generated task (nothing new was made). */
+            existing: number;
+        };
+        ReadinessBlocker: {
+            /** @constant */
+            kind: "MANDATORY_CONTROL_OPEN";
+            /** Format: uuid */
+            control_id: string;
+            control_code: string;
+            /** @description The control's effective status, or APPLICABILITY_UNDETERMINED. */
+            reason: string;
+        } | {
+            /** @constant */
+            kind: "APPLICABILITY_UNDETERMINED";
+            count: number;
+        };
+        ReadinessLimitation: {
+            code: string;
+            message: string;
+            count: number | null;
+        };
+        ReadinessCounts: {
+            applicable: number;
+            verified: number;
+            open_mandatory: number;
+        };
+        Readiness: {
+            /**
+             * @description Every surface that shows the score shows this label with it.
+             * @constant
+             */
+            label: "Readiness score, not a legal opinion";
+            /** Format: uuid */
+            assessment_id: string;
+            catalogue: components["schemas"]["AssessmentCatalogueRef"];
+            /** Format: date-time */
+            computed_at: string;
+            /**
+             * Format: uuid
+             * @description Null for a live calculation
+             */
+            snapshot_id: string | null;
+            applicable_count: number;
+            verified_count: number;
+            undetermined_count: number;
+            open_mandatory_count: number;
+            excluded_na_count: number;
+            score_percent: number;
+            ready_for_final_assessment: boolean;
+            blockers: components["schemas"]["ReadinessBlocker"][];
+            limitations: components["schemas"]["ReadinessLimitation"][];
+            breakdown: {
+                by_status: {
+                    [key: string]: number;
+                };
+                by_rule6_clause: {
+                    [key: string]: components["schemas"]["ReadinessCounts"];
+                };
+                by_category: {
+                    [key: string]: components["schemas"]["ReadinessCounts"];
+                };
+            };
+        };
+        ReadinessSnapshotPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["Readiness"][];
+        };
+        AssessmentStartedData: {
+            /** Format: uuid */
+            assessment_id: string;
+            /** Format: uuid */
+            catalogue_version_id: string;
+            version: number;
+            control_count: number;
+        };
+        ControlStatusChangedData: {
+            /** Format: uuid */
+            control_id: string;
+            /** Format: uuid */
+            assessment_id: string;
+            from_status: components["schemas"]["ControlStatus"];
+            to_status: components["schemas"]["ControlStatus"];
+            from_applicability: components["schemas"]["ControlApplicability"];
+            to_applicability: components["schemas"]["ControlApplicability"];
+        };
+        TaskStatusChangedData: {
+            /** Format: uuid */
+            task_id: string;
+            from_status: components["schemas"]["TaskStatus"];
+            to_status: components["schemas"]["TaskStatus"];
+        };
+        ReadinessSnapshotCreatedData: {
+            /** Format: uuid */
+            snapshot_id: string;
+            /** Format: uuid */
+            assessment_id: string;
+            /** Format: uuid */
+            catalogue_version_id: string;
+            score_percent: number;
+            open_mandatory_count: number;
+            ready_for_final_assessment: boolean;
+        };
+        AssessmentStartedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "assessment.started";
+            data: components["schemas"]["AssessmentStartedData"];
+        };
+        ControlStatusChangedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "control.status_changed";
+            data: components["schemas"]["ControlStatusChangedData"];
+        };
+        TaskStatusChangedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "task.status_changed";
+            data: components["schemas"]["TaskStatusChangedData"];
+        };
+        ReadinessSnapshotCreatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "readiness.snapshot_created";
+            data: components["schemas"]["ReadinessSnapshotCreatedData"];
         };
     };
     responses: {
@@ -5403,6 +6223,28 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    listPlatformPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPlanList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     setTenantSubscription: {
         parameters: {
             query?: never;
@@ -5609,6 +6451,743 @@ export interface operations {
                     "application/json": components["schemas"]["Notification"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCatalogueVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importCatalogueVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCatalogueRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description The document has problems; nothing was stored. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueRejected"];
+                };
+            };
+        };
+    };
+    getCatalogueVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteCatalogueVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishCatalogueVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishCatalogueRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    retireCatalogueVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listApprovedCatalogues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAssessments: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartAssessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveAssessmentAnswers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAnswersRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveAnswersResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    archiveAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assessment"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    generateAssessmentTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateTasksResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listControls: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                assessment_id?: string;
+                status?: components["schemas"]["ControlStatus"];
+                applicability?: components["schemas"]["ControlApplicability"];
+                mandatory?: boolean;
+                rule6_clause?: components["schemas"]["Rule6Clause"];
+                category?: string;
+                owner_user_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceControlPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getControl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceControlDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateControl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateControlRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceControlDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    approveControlNotApplicable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotApplicableRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceControlDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    withdrawControlNotApplicable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceControlDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listComplianceTasks: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: components["schemas"]["TaskStatus"];
+                assignee_user_id?: string;
+                control_id?: string;
+                overdue?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTaskPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createComplianceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getComplianceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTask"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteComplianceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateComplianceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getReadiness: {
+        parameters: {
+            query?: {
+                assessment_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createReadinessSnapshot: {
+        parameters: {
+            query?: {
+                assessment_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listReadinessSnapshots: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                assessment_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessSnapshotPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -6798,60 +8377,6 @@ export interface operations {
             402: components["responses"]["PaymentRequired"];
         };
     };
-    listControls: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PageInfo"] & {
-                        data: components["schemas"]["GenericCreate"][];
-                    };
-                };
-            };
-        };
-    };
-    createAssessment: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GenericCreate"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreatedResource"];
-                };
-            };
-            402: components["responses"]["PaymentRequired"];
-        };
-    };
     createEvidence: {
         parameters: {
             query?: never;
@@ -7571,6 +9096,94 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SupportAccessRevokedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventAssessmentStarted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentStartedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventControlStatusChanged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlStatusChangedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventTaskStatusChanged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskStatusChangedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventReadinessSnapshotCreated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadinessSnapshotCreatedEvent"];
             };
         };
         responses: {
