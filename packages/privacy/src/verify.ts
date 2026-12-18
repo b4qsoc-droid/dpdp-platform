@@ -4,7 +4,8 @@
  * crypto.randomInt; only a keyed HMAC of the code and verification id is stored (a bare SHA-256 of a
  * 6-digit code could be brute-forced offline from a leaked row), expires in 10 minutes, 5 attempts.
  * complete: on success a 30 minute portal session cookie plus a CSRF token. Neither the email nor the
- * code is stored, logged or put in an audit row.
+ * code is stored, logged or put in an audit row, except that a privacy-request or grievance verification
+ * keeps the address encrypted (AES-256-GCM) so the request can be answered; consent management does not.
  */
 import { randomInt, randomUUID } from 'node:crypto';
 import { HttpError, defineRoute } from '@dpdp/auth';
@@ -12,6 +13,7 @@ import { normaliseEmail, safeEqual } from '@dpdp/crypto';
 import { withTenant } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
+import { encBytes } from './case-support.js';
 import { limit, limitPublic, publishedCentre, type PrivacyRuntime } from './runtime.js';
 import { PORTAL_SESSION_TTL_SECONDS, sessionCookie, signPortalSession } from './session.js';
 
@@ -82,6 +84,12 @@ export function verifyRoutes(rt: PrivacyRuntime) {
       const id = randomUUID();
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       const { sub, refs } = emailSubjectRefs(rt.hasher, email);
+      // Requests and grievances must be answerable, so those verifications keep the address, encrypted.
+      // Consent management does not: it needs only the hashes.
+      const emailEnc =
+        body.purpose === 'manage_consent'
+          ? undefined
+          : await encBytes(rt.cipher(), c.tenantId, 'portal_verifications.email_enc', email);
       await withTenant(c.db, (db) =>
         db.portalVerification.create({
           data: {
@@ -92,6 +100,7 @@ export function verifyRoutes(rt: PrivacyRuntime) {
             subjectRefHash: sub,
             lookupRefs: refs.map((r) => ({ ref_type: r.t, ref_hash: r.h })),
             challengeHash: challengeHash(rt.hasher, code, id),
+            ...(emailEnc ? { emailEnc } : {}),
             expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000),
           },
           select: { id: true },

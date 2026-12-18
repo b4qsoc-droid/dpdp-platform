@@ -24,6 +24,7 @@ export const EVENT_TYPES = [
   'notice.published',
   'privacy_request.created',
   'privacy_request.status_changed',
+  'privacy_request.erasure_approved',
   'grievance.created',
   'grievance.status_changed',
   'incident.created',
@@ -55,6 +56,7 @@ export interface EventByType {
   'notice.published': Schemas['NoticePublishedEvent'];
   'privacy_request.created': Schemas['PrivacyRequestCreatedEvent'];
   'privacy_request.status_changed': Schemas['PrivacyRequestStatusChangedEvent'];
+  'privacy_request.erasure_approved': Schemas['PrivacyRequestErasureApprovedEvent'];
   'grievance.created': Schemas['GrievanceCreatedEvent'];
   'grievance.status_changed': Schemas['GrievanceStatusChangedEvent'];
   'incident.created': Schemas['IncidentCreatedEvent'];
@@ -84,6 +86,7 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'notice.published': 1,
   'privacy_request.created': 1,
   'privacy_request.status_changed': 1,
+  'privacy_request.erasure_approved': 1,
   'grievance.created': 1,
   'grievance.status_changed': 1,
   'incident.created': 1,

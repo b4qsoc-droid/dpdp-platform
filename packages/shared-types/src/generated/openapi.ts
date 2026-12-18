@@ -1317,7 +1317,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/privacy-requests": {
+    "/public/privacy-centres/{slug}/me/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The verified Data Principal's own rights requests.
+         * @description Portal session verified for `privacy_request`. Only requests of that identity are returned.
+         */
+        get: operations["listPortalPrivacyRequests"];
+        put?: never;
+        /**
+         * Open a rights request (verified portal session).
+         * @description Cookie session plus `X-CSRF-Token`. The session is the identity proof, so the request starts
+         *     at VERIFIED and an EMAIL_OTP identity verification is recorded. `NOMINATION` also creates the
+         *     nomination (one ACTIVE per Data Principal, else 409 `active_nomination_exists`). Stays
+         *     available while a tenant is suspended. Emits `privacy_request.created`.
+         */
+        post: operations["createPortalPrivacyRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/me/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the caller's own requests, with the responses staff sent. */
+        get: operations["getPortalPrivacyRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/me/nominations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's nominations (S14). */
+        get: operations["listPortalNominations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/me/nominations/{id}/revoke": {
         parameters: {
             query?: never;
             header?: never;
@@ -1326,6 +1387,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Revoke an ACTIVE nomination (portal session plus `X-CSRF-Token`). */
+        post: operations["revokePortalNomination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/privacy-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rights requests (staff session, `privacy_requests` module).
+         * @description DEPARTMENT_OWNER sees only requests assigned to them.
+         */
+        get: operations["listPrivacyRequests"];
+        put?: never;
+        /**
+         * Manual intake of a request received by email, phone, post or in person.
+         * @description Starts at IDENTITY_PENDING. No document upload in Phase 1. Emits `privacy_request.created`.
+         */
         post: operations["createPrivacyRequest"];
         delete?: never;
         options?: never;
@@ -1340,47 +1426,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One rights request with history. Decrypting reads are audited. */
+        get: operations["getPrivacyRequest"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Guarded action on a rights request.
+         * @description Every action writes a `privacy_request_events` row, an audit event and
+         *     `privacy_request.status_changed`. `approve_action` on an ERASURE request also emits
+         *     `privacy_request.erasure_approved`: erasure itself is executed by M23 (D3). `respond` stores an
+         *     encrypted OUTBOUND communication and queues an email that says only that an update exists.
+         */
         patch: operations["updatePrivacyRequest"];
-        trace?: never;
-    };
-    "/grievances": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Open a grievance (portal session or staff). The published response SLA is configured, not hard-coded. */
-        post: operations["createGrievance"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/grievances/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Guarded state transition of a grievance. */
-        patch: operations["updateGrievance"];
         trace?: never;
     };
     "/data-assets": {
@@ -1696,6 +1756,22 @@ export interface webhooks {
         get?: never;
         put?: never;
         post: operations["eventPrivacyRequestStatusChanged"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "privacy_request.erasure_approved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventPrivacyRequestErasureApproved"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3197,21 +3273,6 @@ export interface components {
             data: components["schemas"]["ConsentStateItem"][];
             next_cursor: string | null;
         };
-        PrivacyRequestCreate: {
-            /** @enum {string} */
-            type: "ACCESS" | "CORRECTION" | "COMPLETION" | "UPDATING" | "ERASURE" | "NOMINATION";
-            /**
-             * Format: email
-             * @description Encrypted at rest.
-             */
-            contact_email: string;
-            details?: string;
-        };
-        PrivacyRequestUpdate: {
-            /** @description Next state; transitions are guarded server-side. */
-            status: string;
-            note?: string;
-        };
         /** @description Planned. Fields are defined by the owning module's PR. */
         GenericCreate: {
             [key: string]: unknown;
@@ -3257,21 +3318,327 @@ export interface components {
             data: components["schemas"]["WebhookDelivery"][];
             next_cursor: string | null;
         };
-        GrievanceCreate: {
-            /**
-             * Format: email
-             * @description Encrypted at rest.
-             */
-            contact_email: string;
-            details: string;
+        /** @enum {string} */
+        PrivacyRequestType: "ACCESS" | "CORRECTION" | "COMPLETION" | "UPDATING" | "ERASURE" | "NOMINATION";
+        /** @enum {string} */
+        PrivacyRequestStatus: "RECEIVED" | "IDENTITY_PENDING" | "VERIFIED" | "ASSIGNED" | "IN_PROGRESS" | "ACTION_APPROVED" | "REFUSED" | "RESPONDED" | "CLOSED";
+        /**
+         * @description ESCALATED exists in the database enum but the workflow never moves a grievance into it: escalation keeps the status and sets `is_escalated`.
+         * @enum {string}
+         */
+        GrievanceStatus: "RECEIVED" | "ASSIGNED" | "IN_PROGRESS" | "RESOLVED" | "ESCALATED" | "CLOSED";
+        /** @enum {string} */
+        GrievanceCategory: "NOTICE" | "CONSENT" | "RIGHTS_REQUEST" | "DATA_ACCURACY" | "SECURITY" | "OTHER";
+        NomineeInput: {
+            /** @description Encrypted at rest. */
+            name: string;
+            /** @description Encrypted at rest. */
+            contact: string;
+            relationship?: string;
         };
+        PortalPrivacyRequestCreate: {
+            type: components["schemas"]["PrivacyRequestType"];
+            /** @description Plain text. Encrypted at rest. */
+            details?: string;
+            /** @description Required for NOMINATION, refused for every other type. */
+            nominee?: components["schemas"]["NomineeInput"];
+        };
+        PortalPrivacyRequest: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            type: components["schemas"]["PrivacyRequestType"];
+            status: components["schemas"]["PrivacyRequestStatus"];
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            due_at: string | null;
+            /** @description False while the tenant has not set its response period. */
+            sla_configured: boolean;
+            /** Format: date-time */
+            responded_at?: string | null;
+            /** Format: date-time */
+            closed_at?: string | null;
+        };
+        PortalCommunication: {
+            /** Format: uuid */
+            id: string;
+            subject_line: string;
+            /** @description Shown only in the portal; never emailed. */
+            body: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        PortalPrivacyRequestDetail: components["schemas"]["PortalPrivacyRequest"] & {
+            communications: components["schemas"]["PortalCommunication"][];
+        };
+        PortalPrivacyRequestList: {
+            data: components["schemas"]["PortalPrivacyRequest"][];
+            next_cursor: string | null;
+        };
+        PortalNomination: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "REVOKED" | "INVOKED";
+            nominee_name: string;
+            nominee_contact: string;
+            relationship: string | null;
+            /** Format: date-time */
+            effective_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        PortalNominationList: {
+            data: components["schemas"]["PortalNomination"][];
+        };
+        PortalGrievanceCreate: {
+            category: components["schemas"]["GrievanceCategory"];
+            /** @description Encrypted at rest. */
+            description: string;
+            /**
+             * Format: uuid
+             * @description Must be one of the caller's own requests.
+             */
+            privacy_request_id?: string;
+        };
+        PortalGrievance: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            category: string | null;
+            status: components["schemas"]["GrievanceStatus"];
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            due_at: string;
+            /** Format: date-time */
+            resolved_at?: string | null;
+            /** Format: date-time */
+            closed_at?: string | null;
+        };
+        PortalGrievanceDetail: components["schemas"]["PortalGrievance"] & {
+            communications: components["schemas"]["PortalCommunication"][];
+        };
+        PortalGrievanceList: {
+            data: components["schemas"]["PortalGrievance"][];
+            next_cursor: string | null;
+        };
+        /** @description Manual intake by staff. Needs at least one of requester_email and requester_phone. Starts at IDENTITY_PENDING. Documents are not uploaded in Phase 1: record what was reviewed in the `verify_identity` note. */
+        PrivacyRequestIntake: {
+            type: components["schemas"]["PrivacyRequestType"];
+            /** @enum {string} */
+            channel: "EMAIL" | "PHONE" | "POST" | "IN_PERSON";
+            requester_name: string;
+            /** Format: email */
+            requester_email?: string;
+            requester_phone?: string;
+            details?: string;
+            /**
+             * Format: uuid
+             * @description Set when a nominee acts for the Data Principal (S14). Must be an ACTIVE nomination.
+             */
+            nomination_id?: string;
+        };
+        PrivacyRequestSummary: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            type: components["schemas"]["PrivacyRequestType"];
+            status: components["schemas"]["PrivacyRequestStatus"];
+            /** @enum {string} */
+            channel: "PRIVACY_CENTRE" | "EMAIL" | "API" | "PHONE" | "POST" | "IN_PERSON";
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            due_at: string | null;
+            sla_configured: boolean;
+            is_overdue: boolean;
+            is_escalated: boolean;
+            /** Format: uuid */
+            assignee_user_id: string | null;
+            reopen_count: number;
+        };
+        PrivacyRequestList: {
+            data: components["schemas"]["PrivacyRequestSummary"][];
+            next_cursor: string | null;
+        };
+        CaseEvent: {
+            /** Format: uuid */
+            id: string;
+            event_type: string;
+            from_status: string | null;
+            to_status: string;
+            actor_type: string;
+            /** Format: uuid */
+            actor_id: string | null;
+            /** @description Decrypted for permitted roles only. */
+            note: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CaseCommunication: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            direction: "INBOUND" | "OUTBOUND";
+            subject_line: string;
+            body: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        PrivacyRequestDetail: components["schemas"]["PrivacyRequestSummary"] & {
+            /** @description Decrypted. Every read is audited. */
+            details: string | null;
+            requester: {
+                name: string | null;
+                email: string | null;
+                phone: string | null;
+            };
+            /** Format: date-time */
+            verified_at: string | null;
+            /** Format: date-time */
+            responded_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            refusal_reason: string | null;
+            events: components["schemas"]["CaseEvent"][];
+            actions: {
+                /** Format: uuid */
+                id: string;
+                action_type: string;
+                description: string | null;
+                /** Format: uuid */
+                performed_by_id: string;
+                /** Format: date-time */
+                performed_at: string;
+            }[];
+            identity_verifications: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                method: "EMAIL_OTP" | "PHONE_OTP" | "AUTHENTICATED_ACCOUNT" | "DOCUMENT_REVIEW" | "MANUAL_OTHER";
+                status: string;
+                /** Format: date-time */
+                verified_at: string | null;
+                notes: string | null;
+            }[];
+            communications: components["schemas"]["CaseCommunication"][];
+        };
+        /** @description One action per call. Invalid transitions return 409 `invalid_transition` with the current status. DEPARTMENT_OWNER may use `start`, `approve_action` and `escalate` on requests assigned to them. */
+        PrivacyRequestUpdate: {
+            /** @constant */
+            action: "verify_identity";
+            /** @enum {string} */
+            method: "DOCUMENT_REVIEW" | "MANUAL_OTHER";
+            note: string;
+        } | {
+            /** @constant */
+            action: "assign";
+            /** Format: uuid */
+            assignee_user_id: string;
+        } | {
+            /** @constant */
+            action: "start";
+        } | {
+            /** @constant */
+            action: "approve_action";
+            summary: string;
+        } | {
+            /** @constant */
+            action: "refuse";
+            reason: string;
+        } | {
+            /** @constant */
+            action: "respond";
+            message: string;
+        } | {
+            /** @constant */
+            action: "close";
+        } | {
+            /** @constant */
+            action: "reopen";
+            reason: string;
+        } | {
+            /** @constant */
+            action: "escalate";
+            reason?: string;
+        };
+        GrievanceSummary: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            category: string | null;
+            status: components["schemas"]["GrievanceStatus"];
+            channel: string;
+            /** Format: date-time */
+            received_at: string;
+            /** Format: date-time */
+            due_at: string;
+            is_overdue: boolean;
+            is_escalated: boolean;
+            /** Format: date-time */
+            escalated_at: string | null;
+            /** Format: uuid */
+            assignee_user_id: string | null;
+        };
+        GrievanceList: {
+            data: components["schemas"]["GrievanceSummary"][];
+            next_cursor: string | null;
+        };
+        GrievanceDetail: components["schemas"]["GrievanceSummary"] & {
+            /** @description Decrypted. Every read is audited. */
+            description: string | null;
+            complainant_email: string | null;
+            /** Format: uuid */
+            privacy_request_id: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            events: components["schemas"]["CaseEvent"][];
+            communications: components["schemas"]["CaseCommunication"][];
+        };
+        /** @description One action per call. Invalid transitions return 409 `invalid_transition` with the current status. */
         GrievanceUpdate: {
-            /** @description Next state; transitions are guarded server-side. */
-            status: string;
-            note?: string;
+            /** @constant */
+            action: "assign";
+            /** Format: uuid */
+            assignee_user_id: string;
+        } | {
+            /** @constant */
+            action: "start";
+        } | {
+            /** @constant */
+            action: "resolve";
+            summary: string;
+        } | {
+            /** @constant */
+            action: "escalate";
+            reason?: string;
+        } | {
+            /** @constant */
+            action: "close";
+        } | {
+            /** @constant */
+            action: "reopen";
+            reason: string;
+        };
+        ErasureApprovedData: {
+            /** Format: uuid */
+            case_id: string;
+            /** @constant */
+            case_type: "ERASURE";
+            /** Format: uuid */
+            subject_id: string | null;
+        };
+        PrivacyRequestErasureApprovedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "privacy_request.erasure_approved";
+            data: components["schemas"]["ErasureApprovedData"];
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked";
+        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "privacy_request.erasure_approved" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -5773,36 +6140,233 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
-    createPrivacyRequest: {
+    listPortalPrivacyRequests: {
         parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
             };
-            path?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PrivacyRequestCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Created */
-            201: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["PortalPrivacyRequestList"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createPortalPrivacyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalPrivacyRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPrivacyRequest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getPortalPrivacyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalPrivacyRequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listPortalNominations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalNominationList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    revokePortalNomination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalNomination"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listPrivacyRequests: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: components["schemas"]["PrivacyRequestStatus"];
+                type?: components["schemas"]["PrivacyRequestType"];
+                assignee?: string;
+                overdue?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyRequestList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createPrivacyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivacyRequestIntake"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyRequestSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getPrivacyRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyRequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     updatePrivacyRequest: {
@@ -5820,79 +6384,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreatedResource"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    createGrievance: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GrievanceCreate"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreatedResource"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            402: components["responses"]["PaymentRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    updateGrievance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GrievanceUpdate"];
-            };
-        };
-        responses: {
             /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["PrivacyRequestSummary"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -5900,7 +6398,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            429: components["responses"]["TooManyRequests"];
         };
     };
     createDataAsset: {
@@ -6420,6 +6917,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PrivacyRequestStatusChangedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventPrivacyRequestErasureApproved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivacyRequestErasureApprovedEvent"];
             };
         };
         responses: {

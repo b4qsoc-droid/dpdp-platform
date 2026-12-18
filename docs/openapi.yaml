@@ -1823,22 +1823,6 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/ConsentStateItem' } }
         next_cursor: { type: [string, 'null'] }
-    PrivacyRequestCreate:
-      type: object
-      additionalProperties: false
-      required: [type, contact_email]
-      properties:
-        type:
-          { type: string, enum: [ACCESS, CORRECTION, COMPLETION, UPDATING, ERASURE, NOMINATION] }
-        contact_email: { type: string, format: email, description: Encrypted at rest. }
-        details: { type: string, maxLength: 4000 }
-    PrivacyRequestUpdate:
-      type: object
-      additionalProperties: false
-      required: [status]
-      properties:
-        status: { type: string, description: Next state; transitions are guarded server-side. }
-        note: { type: string, maxLength: 4000 }
     GenericCreate:
       type: object
       description: Planned. Fields are defined by the owning module's PR.
@@ -1888,20 +1872,451 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
         next_cursor: { type: [string, 'null'] }
-    GrievanceCreate:
+    # ---- M15 Rights requests and M16 Grievances (D2, implemented) ----
+    PrivacyRequestType:
+      type: string
+      enum: [ACCESS, CORRECTION, COMPLETION, UPDATING, ERASURE, NOMINATION]
+    PrivacyRequestStatus:
+      type: string
+      enum:
+        [
+          RECEIVED,
+          IDENTITY_PENDING,
+          VERIFIED,
+          ASSIGNED,
+          IN_PROGRESS,
+          ACTION_APPROVED,
+          REFUSED,
+          RESPONDED,
+          CLOSED,
+        ]
+    GrievanceStatus:
+      type: string
+      description: >
+        ESCALATED exists in the database enum but the workflow never moves a grievance into it:
+        escalation keeps the status and sets `is_escalated`.
+      enum: [RECEIVED, ASSIGNED, IN_PROGRESS, RESOLVED, ESCALATED, CLOSED]
+    GrievanceCategory:
+      type: string
+      enum: [NOTICE, CONSENT, RIGHTS_REQUEST, DATA_ACCURACY, SECURITY, OTHER]
+    NomineeInput:
       type: object
       additionalProperties: false
-      required: [contact_email, details]
+      required: [name, contact]
       properties:
-        contact_email: { type: string, format: email, description: Encrypted at rest. }
-        details: { type: string, maxLength: 4000 }
+        name: { type: string, minLength: 1, maxLength: 200, description: Encrypted at rest. }
+        contact: { type: string, minLength: 1, maxLength: 254, description: Encrypted at rest. }
+        relationship: { type: string, maxLength: 100 }
+    PortalPrivacyRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        details: { type: string, maxLength: 5000, description: Plain text. Encrypted at rest. }
+        nominee:
+          allOf: [{ $ref: '#/components/schemas/NomineeInput' }]
+          description: Required for NOMINATION, refused for every other type.
+    PortalPrivacyRequest:
+      type: object
+      required: [id, reference, type, status, received_at, due_at, sla_configured]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, pattern: '^PR-[0-9]{4}-[0-9]{6}$' }
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        status: { $ref: '#/components/schemas/PrivacyRequestStatus' }
+        received_at: { type: string, format: date-time }
+        due_at: { type: [string, 'null'], format: date-time }
+        sla_configured:
+          { type: boolean, description: False while the tenant has not set its response period. }
+        responded_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+    PortalCommunication:
+      type: object
+      required: [id, subject_line, body, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        subject_line: { type: string }
+        body: { type: string, description: Shown only in the portal; never emailed. }
+        occurred_at: { type: string, format: date-time }
+    PortalPrivacyRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/PortalPrivacyRequest'
+        - type: object
+          required: [communications]
+          properties:
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/PortalCommunication' } }
+    PortalPrivacyRequestList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalPrivacyRequest' } }
+        next_cursor: { type: [string, 'null'] }
+    PortalNomination:
+      type: object
+      required: [id, status, nominee_name, nominee_contact, relationship, effective_at, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE, REVOKED, INVOKED] }
+        nominee_name: { type: string }
+        nominee_contact: { type: string }
+        relationship: { type: [string, 'null'] }
+        effective_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+    PortalNominationList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalNomination' } }
+    PortalGrievanceCreate:
+      type: object
+      additionalProperties: false
+      required: [category, description]
+      properties:
+        category: { $ref: '#/components/schemas/GrievanceCategory' }
+        description:
+          { type: string, minLength: 1, maxLength: 5000, description: Encrypted at rest. }
+        privacy_request_id:
+          { type: string, format: uuid, description: Must be one of the caller's own requests. }
+    PortalGrievance:
+      type: object
+      required: [id, reference, category, status, received_at, due_at]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, pattern: '^GR-[0-9]{4}-[0-9]{6}$' }
+        category: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/GrievanceStatus' }
+        received_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+    PortalGrievanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/PortalGrievance'
+        - type: object
+          required: [communications]
+          properties:
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/PortalCommunication' } }
+    PortalGrievanceList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalGrievance' } }
+        next_cursor: { type: [string, 'null'] }
+    PrivacyRequestIntake:
+      type: object
+      additionalProperties: false
+      required: [type, channel, requester_name]
+      description: >
+        Manual intake by staff. Needs at least one of requester_email and requester_phone. Starts at
+        IDENTITY_PENDING. Documents are not uploaded in Phase 1: record what was reviewed in the
+        `verify_identity` note.
+      properties:
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        channel: { type: string, enum: [EMAIL, PHONE, POST, IN_PERSON] }
+        requester_name: { type: string, minLength: 1, maxLength: 200 }
+        requester_email: { type: string, format: email, maxLength: 254 }
+        requester_phone: { type: string, minLength: 3, maxLength: 32 }
+        details: { type: string, maxLength: 5000 }
+        nomination_id:
+          type: string
+          format: uuid
+          description: Set when a nominee acts for the Data Principal (S14). Must be an ACTIVE nomination.
+    PrivacyRequestSummary:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          type,
+          status,
+          channel,
+          received_at,
+          due_at,
+          sla_configured,
+          is_overdue,
+          is_escalated,
+          assignee_user_id,
+          reopen_count,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        status: { $ref: '#/components/schemas/PrivacyRequestStatus' }
+        channel: { type: string, enum: [PRIVACY_CENTRE, EMAIL, API, PHONE, POST, IN_PERSON] }
+        received_at: { type: string, format: date-time }
+        due_at: { type: [string, 'null'], format: date-time }
+        sla_configured: { type: boolean }
+        is_overdue: { type: boolean }
+        is_escalated: { type: boolean }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        reopen_count: { type: integer }
+    PrivacyRequestList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PrivacyRequestSummary' } }
+        next_cursor: { type: [string, 'null'] }
+    CaseEvent:
+      type: object
+      required: [id, event_type, from_status, to_status, actor_type, actor_id, note, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_type: { type: string }
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        actor_type: { type: string }
+        actor_id: { type: [string, 'null'], format: uuid }
+        note: { type: [string, 'null'], description: Decrypted for permitted roles only. }
+        occurred_at: { type: string, format: date-time }
+    CaseCommunication:
+      type: object
+      required: [id, direction, subject_line, body, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        direction: { type: string, enum: [INBOUND, OUTBOUND] }
+        subject_line: { type: string }
+        body: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+    PrivacyRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/PrivacyRequestSummary'
+        - type: object
+          required:
+            - details
+            - requester
+            - verified_at
+            - responded_at
+            - closed_at
+            - refusal_reason
+            - events
+            - actions
+            - identity_verifications
+            - communications
+          properties:
+            details: { type: [string, 'null'], description: Decrypted. Every read is audited. }
+            requester:
+              type: object
+              required: [name, email, phone]
+              properties:
+                name: { type: [string, 'null'] }
+                email: { type: [string, 'null'] }
+                phone: { type: [string, 'null'] }
+            verified_at: { type: [string, 'null'], format: date-time }
+            responded_at: { type: [string, 'null'], format: date-time }
+            closed_at: { type: [string, 'null'], format: date-time }
+            refusal_reason: { type: [string, 'null'] }
+            events: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+            actions:
+              type: array
+              items:
+                type: object
+                required: [id, action_type, description, performed_by_id, performed_at]
+                properties:
+                  id: { type: string, format: uuid }
+                  action_type: { type: string }
+                  description: { type: [string, 'null'] }
+                  performed_by_id: { type: string, format: uuid }
+                  performed_at: { type: string, format: date-time }
+            identity_verifications:
+              type: array
+              items:
+                type: object
+                required: [id, method, status, verified_at, notes]
+                properties:
+                  id: { type: string, format: uuid }
+                  method:
+                    {
+                      type: string,
+                      enum:
+                        [
+                          EMAIL_OTP,
+                          PHONE_OTP,
+                          AUTHENTICATED_ACCOUNT,
+                          DOCUMENT_REVIEW,
+                          MANUAL_OTHER,
+                        ],
+                    }
+                  status: { type: string }
+                  verified_at: { type: [string, 'null'], format: date-time }
+                  notes: { type: [string, 'null'] }
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
+    PrivacyRequestUpdate:
+      description: >
+        One action per call. Invalid transitions return 409 `invalid_transition` with the current
+        status. DEPARTMENT_OWNER may use `start`, `approve_action` and `escalate` on requests
+        assigned to them.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, method, note]
+          properties:
+            action: { type: string, const: verify_identity }
+            method: { type: string, enum: [DOCUMENT_REVIEW, MANUAL_OTHER] }
+            note: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, assignee_user_id]
+          properties:
+            action: { type: string, const: assign }
+            assignee_user_id: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: start }
+        - type: object
+          additionalProperties: false
+          required: [action, summary]
+          properties:
+            action: { type: string, const: approve_action }
+            summary: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: refuse }
+            reason: { type: string, minLength: 20, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, message]
+          properties:
+            action: { type: string, const: respond }
+            message: { type: string, minLength: 1, maxLength: 5000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: close }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: reopen }
+            reason: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: escalate }
+            reason: { type: string, maxLength: 2000 }
+      discriminator: { propertyName: action }
+    GrievanceSummary:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          category,
+          status,
+          channel,
+          received_at,
+          due_at,
+          is_overdue,
+          is_escalated,
+          escalated_at,
+          assignee_user_id,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        category: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/GrievanceStatus' }
+        channel: { type: string }
+        received_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        is_overdue: { type: boolean }
+        is_escalated: { type: boolean }
+        escalated_at: { type: [string, 'null'], format: date-time }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+    GrievanceList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/GrievanceSummary' } }
+        next_cursor: { type: [string, 'null'] }
+    GrievanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/GrievanceSummary'
+        - type: object
+          required:
+            [
+              description,
+              complainant_email,
+              privacy_request_id,
+              resolved_at,
+              closed_at,
+              events,
+              communications,
+            ]
+          properties:
+            description: { type: [string, 'null'], description: Decrypted. Every read is audited. }
+            complainant_email: { type: [string, 'null'] }
+            privacy_request_id: { type: [string, 'null'], format: uuid }
+            resolved_at: { type: [string, 'null'], format: date-time }
+            closed_at: { type: [string, 'null'], format: date-time }
+            events: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
     GrievanceUpdate:
+      description: >
+        One action per call. Invalid transitions return 409 `invalid_transition` with the current
+        status.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, assignee_user_id]
+          properties:
+            action: { type: string, const: assign }
+            assignee_user_id: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: start }
+        - type: object
+          additionalProperties: false
+          required: [action, summary]
+          properties:
+            action: { type: string, const: resolve }
+            summary: { type: string, minLength: 1, maxLength: 5000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: escalate }
+            reason: { type: string, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: close }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: reopen }
+            reason: { type: string, minLength: 1, maxLength: 2000 }
+      discriminator: { propertyName: action }
+    ErasureApprovedData:
       type: object
-      additionalProperties: false
-      required: [status]
+      required: [case_id, case_type, subject_id]
       properties:
-        status: { type: string, description: Next state; transitions are guarded server-side. }
-        note: { type: string, maxLength: 4000 }
+        case_id: { type: string, format: uuid }
+        case_type: { type: string, const: ERASURE }
+        subject_id: { type: [string, 'null'], format: uuid }
+    PrivacyRequestErasureApprovedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: privacy_request.erasure_approved }
+            data: { $ref: '#/components/schemas/ErasureApprovedData' }
 
     # ---- Events (outbox envelope, see docs/events.md) ----
     EventType:
@@ -1913,6 +2328,7 @@ components:
         - notice.published
         - privacy_request.created
         - privacy_request.status_changed
+        - privacy_request.erasure_approved
         - grievance.created
         - grievance.status_changed
         - incident.created
@@ -4216,117 +4632,263 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-  # ------------------------------------------------------------------ planned (blueprint section 15)
+  # ------------------------------------------------------------------ M15 / M16 (D2)
+  /public/privacy-centres/{slug}/me/requests:
+    get:
+      operationId: listPortalPrivacyRequests
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The verified Data Principal's own rights requests."
+      description: |
+        Portal session verified for `privacy_request`. Only requests of that identity are returned.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalPrivacyRequestList' } },
+            }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createPortalPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Open a rights request (verified portal session).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. The session is the identity proof, so the request starts
+        at VERIFIED and an EMAIL_OTP identity verification is recorded. `NOMINATION` also creates the
+        nomination (one ACTIVE per Data Principal, else 409 `active_nomination_exists`). Stays
+        available while a tenant is suspended. Emits `privacy_request.created`.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/PortalPrivacyRequestCreate' } },
+          }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalPrivacyRequest' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/requests/{id}:
+    get:
+      operationId: getPortalPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "One of the caller's own requests, with the responses staff sent."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalPrivacyRequestDetail' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/nominations:
+    get:
+      operationId: listPortalNominations
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The caller's nominations (S14)."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalNominationList' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/nominations/{id}/revoke:
+    post:
+      operationId: revokePortalNomination
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Revoke an ACTIVE nomination (portal session plus `X-CSRF-Token`).'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalNomination' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /privacy-requests:
+    get:
+      operationId: listPrivacyRequests
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: privacy_requests, ownData: true }
+      summary: 'Rights requests (staff session, `privacy_requests` module).'
+      description: |
+        DEPARTMENT_OWNER sees only requests assigned to them.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/PrivacyRequestStatus' },
+          }
+        - {
+            name: type,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/PrivacyRequestType' },
+          }
+        - { name: assignee, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createPrivacyRequest
       tags: [privacy]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
-      security: [{ portalSession: [] }, { session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      x-permission: { action: create, module: privacy_requests }
+      summary: 'Manual intake of a request received by email, phone, post or in person.'
+      description: |
+        Starts at IDENTITY_PENDING. No document upload in Phase 1. Emits `privacy_request.created`.
+      security: [{ session: [] }]
       requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestCreate' } } },
-        }
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestIntake' } } }
       responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestSummary' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
   /privacy-requests/{id}:
+    get:
+      operationId: getPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: privacy_requests, ownData: true }
+      summary: 'One rights request with history. Decrypting reads are audited.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       operationId: updatePrivacyRequest
       tags: [privacy]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: update, module: privacy_requests, ownData: true }
+      summary: 'Guarded action on a rights request.'
+      description: |
+        Every action writes a `privacy_request_events` row, an audit event and
+        `privacy_request.status_changed`. `approve_action` on an ERASURE request also emits
+        `privacy_request.erasure_approved`: erasure itself is executed by M23 (D3). `respond` stores an
+        encrypted OUTBOUND communication and queues an email that says only that an update exists.
       security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } },
-        }
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } }
       responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
-          {
-            description: Updated,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-  /grievances:
-    post:
-      operationId: createGrievance
-      tags: [privacy]
-      x-status: planned
-      x-owner: D2
-      summary: Open a grievance (portal session or staff). The published response SLA is configured, not hard-coded.
-      security: [{ portalSession: [] }, { session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
+          description: OK
           content:
-            { application/json: { schema: { $ref: '#/components/schemas/GrievanceCreate' } } },
-        }
-      responses:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestSummary' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '201':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
         '404': { $ref: '#/components/responses/NotFound' }
-  /grievances/{id}:
-    patch:
-      operationId: updateGrievance
-      tags: [privacy]
-      x-status: planned
-      x-owner: D2
-      summary: Guarded state transition of a grievance.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/GrievanceUpdate' } } },
-        }
-      responses:
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '200':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '404': { $ref: '#/components/responses/NotFound' }
+  # ------------------------------------------------------------------ planned (blueprint section 15)
   /data-assets:
     post:
       operationId: createDataAsset
@@ -4720,6 +5282,20 @@ webhooks:
             {
               application/json:
                 { schema: { $ref: '#/components/schemas/PrivacyRequestStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  privacy_request.erasure_approved:
+    post:
+      operationId: eventPrivacyRequestErasureApproved
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyRequestErasureApprovedEvent' } },
             },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
