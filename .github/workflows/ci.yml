@@ -115,6 +115,43 @@ jobs:
             | docker exec -i "$REDIS" redis-cli
           printf 'AUTH %s\nPING\n' "$REDIS_PASSWORD" | docker exec -i "$REDIS" redis-cli | grep -q PONG
 
+      - name: Start the S3-compatible object store (RustFS, random per-run keys) and create the private buckets
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$(openssl rand -hex 16)
+          secret=$(openssl rand -hex 24)
+          echo "::add-mask::$key"
+          echo "::add-mask::$secret"
+          {
+            echo "S3_ENDPOINT=http://localhost:19000"
+            echo "S3_REGION=ap-south-1"
+            echo "S3_FORCE_PATH_STYLE=true"
+            echo "S3_ACCESS_KEY_ID=$key"
+            echo "S3_SECRET_ACCESS_KEY=$secret"
+            echo "S3_BUCKET_EVIDENCE=dpdp-evidence"
+            echo "S3_BUCKET_QUARANTINE=dpdp-quarantine"
+            echo "S3_BUCKET_REPORTS=dpdp-reports"
+            echo "S3_SIGNED_URL_TTL_SECONDS=300"
+          } >> "$GITHUB_ENV"
+          # Same image and settings as docker-compose.yml. The keys reach the container through the
+          # environment, never the command line.
+          RUSTFS_ACCESS_KEY="$key" RUSTFS_SECRET_KEY="$secret" docker run -d --name objectstore \
+            -p 127.0.0.1:19000:9000 \
+            -e RUSTFS_ACCESS_KEY -e RUSTFS_SECRET_KEY \
+            -v objectstore-data:/data \
+            -e RUSTFS_VOLUMES=/data -e RUSTFS_ADDRESS=:9000 \
+            rustfs/rustfs:1.0.7
+          for i in $(seq 1 60); do
+            (exec 3<>/dev/tcp/127.0.0.1/19000) 2>/dev/null && break
+            sleep 1
+          done
+          for b in dpdp-evidence dpdp-quarantine dpdp-reports; do
+            AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$secret" AWS_DEFAULT_REGION=ap-south-1 \
+              docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
+              amazon/aws-cli:2.32.5 --endpoint-url http://127.0.0.1:19000 s3api create-bucket --bucket "$b"
+          done
+
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 

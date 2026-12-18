@@ -8,6 +8,7 @@ import type { WorkerEnv } from '../src/env.js';
 import { REMINDER_WINDOWS, runReminderScan, scheduleReminders } from '../src/reminders.js';
 import type { Queues } from '../src/queues.js';
 import {
+  clearPendingOutbox,
   addAdmin,
   newStaff,
   newTenant,
@@ -30,6 +31,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   await queues.close();
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

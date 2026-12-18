@@ -4,7 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { processEvent } from '../src/events.js';
 import type { Queues } from '../src/queues.js';
-import { emit, fakeJob, newTenant, ownerClient, testEnv, testQueues } from './support/helpers.js';
+import {
+  clearPendingOutbox,
+  emit,
+  fakeJob,
+  newTenant,
+  ownerClient,
+  testEnv,
+  testQueues,
+} from './support/helpers.js';
 
 let owner: OwnerClient;
 let queues: Queues;
@@ -15,6 +23,7 @@ beforeAll(() => {
 });
 afterAll(async () => {
   await queues.close();
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

@@ -145,6 +145,22 @@ export async function emit(
   return row.id;
 }
 
+/**
+ * Marks every pending outbox event dispatched, so the next `relayOnce` starts from an empty queue.
+ * Test files run one after another against one shared database, and several of them leave events
+ * behind that nothing relays (a test that calls `processEvent` directly, `report.ready`, ...). The
+ * relay claims the oldest events first, so leftovers can crowd a later file's events out of its batch.
+ * This is an ordinary owner-role update of `dispatched_at`; no trigger, policy or constraint is
+ * bypassed. Dead-lettered events are left alone: the relay never claims them.
+ */
+export async function clearPendingOutbox(owner: OwnerClient): Promise<number> {
+  const { count } = await owner.outboxEvent.updateMany({
+    where: { dispatchedAt: null, deadLetteredAt: null },
+    data: { dispatchedAt: new Date() },
+  });
+  return count;
+}
+
 export async function waitFor<T>(
   probe: () => Promise<T | null | undefined | false>,
   what: string,
