@@ -49,7 +49,7 @@ D1 rejected giving site keys `consent:update` for the whole consent module. Now:
 
 - `pnpm --filter @dpdp/shared-types generate` no diff, `pnpm lint`, `pnpm typecheck`, `pnpm format:check` clean.
 - `pnpm db:deploy`, `prisma migrate diff --exit-code` no difference, `pnpm db:verify-security` 34/34 PASS.
-- `pnpm test`: crypto 24, shared-types 4, web-sdk 42, database 78, auth 185, consent 127.
+- `pnpm test`: crypto 24, shared-types 4, web-sdk 42, database 78, auth 185, consent 125.
 - Playwright SDK test (`DPDP_E2E=1 pnpm test:e2e`, real stack): 3 passed, including withdraw through the
   SDK (site key + subject-bound token) flipping `/processing/validate` to DENY.
 
