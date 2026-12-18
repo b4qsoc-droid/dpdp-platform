@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Copies the objects of one encrypted object-store backup back into a bucket. Never deletes anything.
+#   restore-objectstore <backup-file> [target-bucket]     (default: the bucket the backup was taken from)
+#   needs: S3_ENDPOINT, AWS_* credentials, AGE_IDENTITY_FILE (default /run/age-identity)
+set -euo pipefail
+file="${1:?usage: restore-objectstore <backup-file> [target-bucket]}"
+identity="${AGE_IDENTITY_FILE:-/run/age-identity}"
+: "${S3_ENDPOINT:?S3_ENDPOINT is required}"
+[ -r "$file" ] || { echo "cannot read $file" >&2; exit 1; }
+[ -r "$identity" ] || { echo "age identity not found at $identity" >&2; exit 1; }
+if [ -f "$file.sha256" ]; then ( cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null ) || { echo "checksum mismatch: the backup file is damaged" >&2; exit 1; }; fi
+work="$(mktemp -d "${TMPDIR:-/tmp}/restore.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+umask 077
+age --decrypt --identity "$identity" "$file" | tar -C "$work" -xf -
+for src in "$work"/*/; do
+  bucket="$(basename "$src")"
+  target="${2:-$bucket}"
+  aws --endpoint-url "$S3_ENDPOINT" s3 sync "$src" "s3://$target" --only-show-errors
+  echo "restored $(find "$src" -type f | wc -l) objects into bucket $target"
+done

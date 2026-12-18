@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Runs INSIDE the ops container as step 1 of the restore drill (infrastructure/backup/restore-drill.sh):
+#   1. back up $PGDATABASE exactly as production backups are made (pg_dump | age), with a throwaway key pair;
+#   2. restore that backup into a NEW scratch database (the live database is only read);
+#   3. compare applied migrations, table list and every table's row count between the two databases.
+# Prints SCRATCH_DB=<name> on success and leaves the scratch database for the caller to verify and drop.
+set -euo pipefail
+export BACKUP_DIR=/tmp/drill
+mkdir -p "$BACKUP_DIR"
+umask 077
+age-keygen -o /tmp/drill/identity.txt 2>/dev/null
+recipient="$(age-keygen -y /tmp/drill/identity.txt)"
+export BACKUP_AGE_RECIPIENT="$recipient"
+export AGE_IDENTITY_FILE=/tmp/drill/identity.txt
+
+backup-postgres >&2
+file="$(ls -1 "$BACKUP_DIR"/postgres-"${PGDATABASE}"-*.dump.age | head -n1)"
+
+scratch="${PGDATABASE}_restore_$(date -u +%H%M%S)$RANDOM"
+restore-postgres "$file" "$scratch" >&2
+
+snapshot() { # snapshot <database>: migrations, tables, row counts, in a stable order
+  psql -d "$1" -Atq -v ON_ERROR_STOP=1 <<'SQL'
+SELECT 'migration ' || migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name;
+SELECT 'table ' || t.table_name || ' rows=' ||
+       (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', t.table_schema, t.table_name), false, true, '')))[1]::text
+  FROM information_schema.tables t
+ WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+ ORDER BY t.table_name;
+SQL
+}
+snapshot "$PGDATABASE" > /tmp/drill/live.txt
+snapshot "$scratch" > /tmp/drill/restored.txt
+if ! diff -u /tmp/drill/live.txt /tmp/drill/restored.txt >&2; then
+  echo "DRILL FAILED: the restored database differs from the live one" >&2
+  echo "SCRATCH_DB=$scratch"
+  exit 1
+fi
+echo "compared: $(grep -c '^migration ' /tmp/drill/live.txt) migrations, $(grep -c '^table ' /tmp/drill/live.txt) tables, all row counts equal" >&2
+echo "SCRATCH_DB=$scratch"
