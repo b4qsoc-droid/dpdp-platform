@@ -15,6 +15,7 @@ import { processFileScanJob, runFileScanSweep } from '../src/files/scan-job.js';
 import { FAKE_ERROR_MARKER, FAKE_INFECTED_MARKER, FakeScanner } from '../src/files/scanner.js';
 import type { Queues } from '../src/queues.js';
 import {
+  clearPendingOutbox,
   fakeJob,
   newTenant,
   ownerClient,
@@ -40,6 +41,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await queues.close();
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

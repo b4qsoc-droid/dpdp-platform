@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakePdfRenderer } from '../src/pdf.js';
 import { processReportJob, type ReportDeps } from '../src/reports.js';
 import {
+  clearPendingOutbox,
   fakeJob,
   newTenant,
   ownerClient,
@@ -54,6 +55,7 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 

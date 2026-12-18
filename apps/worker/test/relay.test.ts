@@ -4,11 +4,12 @@
  */
 import type { ClaimedOutboxEvent } from '@dpdp/database';
 import type { OwnerClient } from '@dpdp/database/test-support';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WorkerEnv } from '../src/env.js';
 import { bullPublisher, relayOnce } from '../src/relay.js';
 import type { Queues } from '../src/queues.js';
 import {
+  clearPendingOutbox,
   emit,
   newTenant,
   ownerClient,
@@ -31,7 +32,14 @@ beforeAll(async () => {
   tenantB = await newTenant(owner);
 });
 
+// Start every test from an empty outbox: other test files leave pending events behind, and the relay
+// claims the oldest first. Assertions below still look only at the ids each test created.
+beforeEach(async () => {
+  await clearPendingOutbox(owner);
+});
+
 afterAll(async () => {
+  await clearPendingOutbox(owner);
   await queues.close();
   await owner.$disconnect();
 });
@@ -64,15 +72,16 @@ describe('exactly once under parallel relays', () => {
     };
     await Promise.all([drain(publish), drain(publish)]);
 
-    expect(published.size).toBe(60);
-    expect([...published.values()].every((n) => n === 1)).toBe(true);
+    expect(ids.every((id) => published.get(id) === 1)).toBe(true);
     expect(await undispatched(ids)).toBe(0);
     const rows = await owner.outboxEvent.findMany({ where: { id: { in: ids } } });
     expect(
       rows.every((r) => r.attempts === 1 && r.lastError === null && r.deadLetteredAt === null),
     ).toBe(true);
-    // Nothing is left to claim.
-    expect((await relayOnce(env, publish)).claimed).toBe(0);
+    // None of this test's events is claimed again.
+    const again: string[] = [];
+    await relayOnce(env, async (e) => void again.push(e.id));
+    expect(again.filter((id) => ids.includes(id))).toEqual([]);
   });
 
   it('with real BullMQ: one job per event (job id = event id), job_runs QUEUED, payload ids only', async () => {
@@ -148,7 +157,15 @@ describe('retry with exponential backoff, then dead letter', () => {
     expect(await retryDelay()).toBe(1000);
 
     // Not eligible yet: the relay does not touch it.
-    expect((await relayOnce(env, failing, () => t0)).claimed).toBe(0);
+    const claimedEarly: string[] = [];
+    await relayOnce(
+      env,
+      async (e) => {
+        claimedEarly.push(e.id);
+      },
+      () => t0,
+    );
+    expect(claimedEarly).not.toContain(id);
     expect((await owner.outboxEvent.findUniqueOrThrow({ where: { id } })).attempts).toBe(1);
 
     // Attempt 2 fails: 2 s.
@@ -171,7 +188,9 @@ describe('retry with exponential backoff, then dead letter', () => {
     });
     expect(row.deadLetteredAt).not.toBeNull();
     await makeEligible().catch(() => undefined);
-    expect((await relayOnce(env, async () => undefined)).claimed).toBe(0);
+    const claimedAfter: string[] = [];
+    await relayOnce(env, async (e) => void claimedAfter.push(e.id));
+    expect(claimedAfter).not.toContain(id);
     expect(JSON.stringify(row)).not.toContain('@');
   });
 

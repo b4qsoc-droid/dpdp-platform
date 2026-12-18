@@ -10,6 +10,7 @@ import { PermanentJobError } from '../src/errors.js';
 import { processEvent } from '../src/events.js';
 import type { Queues } from '../src/queues.js';
 import {
+  clearPendingOutbox,
   emit,
   fakeJob,
   newTenant,
@@ -32,6 +33,7 @@ beforeAll(() => {
 });
 afterAll(async () => {
   await queues.close();
+  await clearPendingOutbox(owner);
   await owner.$disconnect();
 });
 
