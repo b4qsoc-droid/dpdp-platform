@@ -218,6 +218,9 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

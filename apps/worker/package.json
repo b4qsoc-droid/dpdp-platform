@@ -12,6 +12,7 @@
   "dependencies": {
     "@dpdp/auth": "workspace:*",
     "@dpdp/database": "workspace:*",
+    "@dpdp/governance": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "bullmq": "6.7.15",
     "dotenv": "18.0.10",

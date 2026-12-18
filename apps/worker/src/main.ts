@@ -1,5 +1,5 @@
 /**
- * Worker process: outbox relay + event consumer + email delivery + daily reminders.
+ * Worker process: outbox relay + event consumer + email delivery + reminders + nightly governance jobs.
  *   pnpm worker:start
  * Needs Postgres (DATABASE_URL, role dpdp_app), Redis (REDIS_URL) and SMTP (Mailpit locally).
  */
@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redisConnection } from './connection.js';
 import { loadWorkerEnv } from './env.js';
+import { scheduleGovernanceJobs } from './governance-jobs.js';
+import { scheduleGovernanceDeadlineScan } from './governance-reminders.js';
 import { log } from './log.js';
 import { createQueues } from './queues.js';
 import { scheduleReminders } from './reminders.js';
@@ -28,6 +30,8 @@ const mailer = new SmtpMailer(env);
 const workers = startWorkers(env, connection, queues, mailer);
 
 await scheduleReminders(env, queues);
+await scheduleGovernanceDeadlineScan(env, queues);
+await scheduleGovernanceJobs(env, queues);
 const relay = startRelay(env, bullPublisher(env, queues));
 log('info', 'worker_started', { queues: workers.map((w) => w.name).join(',') });
 

@@ -45,6 +45,38 @@ export const TEMPLATES = {
     body: 'A support access request has not been decided and will lapse within hours. Review it here:\n{link}\n',
     path: '/settings/support-access',
   },
+  // ---- D3 governance reminders. Category and link only: no incident, vendor, rule or finding name,
+  // no person, no count. Deadlines mentioned are the task due dates the workspace set, not statute.
+  breach_initial_notice: {
+    title: 'A breach notice task is still open',
+    body: 'An incident in your workspace has an immediate notice task that is still open. Review it here:\n{link}\n',
+    path: '/incidents',
+  },
+  breach_report_due_24h: {
+    title: 'A breach report task is due within a day',
+    body: 'A detailed breach report task in your workspace is due within about 24 hours. Review it here:\n{link}\n',
+    path: '/incidents',
+  },
+  breach_report_due_6h: {
+    title: 'A breach report task is due within hours',
+    body: 'A detailed breach report task in your workspace is due within about 6 hours. Review it here:\n{link}\n',
+    path: '/incidents',
+  },
+  retention_review_due: {
+    title: 'A retention review is due',
+    body: 'A retention rule in your workspace is due for review. Open it here:\n{link}\n',
+    path: '/retention',
+  },
+  vendor_review_due: {
+    title: 'A vendor review is due',
+    body: 'A vendor in your workspace is due for review. Open it here:\n{link}\n',
+    path: '/vendors',
+  },
+  finding_remediation_overdue: {
+    title: 'A finding remediation is overdue',
+    body: 'An audit finding in your workspace is past its remediation due date. Review it here:\n{link}\n',
+    path: '/audits',
+  },
 } as const satisfies Record<string, Template>;
 
 export type TemplateKey = keyof typeof TEMPLATES;
