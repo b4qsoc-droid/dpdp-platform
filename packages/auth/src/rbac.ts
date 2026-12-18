@@ -124,12 +124,32 @@ export const ROLE_GRANTS: Readonly<
   PRIVACY_OFFICER: { ...grant(BUSINESS_MODULES, WORK), tenant_admin: ['read'] },
   // External consultant: prepares work, never approves (independent review stays with the client).
   CONSULTANT: {
-    ...grant(['ropa', 'vendors', 'risk', 'dpia', 'compliance', 'evidence', 'notices'], CONTRIBUTE),
+    ...grant(
+      [
+        'ropa',
+        'inventory',
+        'retention',
+        'vendors',
+        'risk',
+        'dpia',
+        'compliance',
+        'evidence',
+        'notices',
+      ],
+      CONTRIBUTE,
+    ),
     reports: ['read'],
   },
   // Contributes to objects they own or that sit in their department scope.
   DEPARTMENT_OWNER: {
-    ...grant(['ropa', 'vendors', 'risk', 'compliance', 'evidence', 'incidents'], CONTRIBUTE),
+    ...grant(
+      ['ropa', 'inventory', 'vendors', 'risk', 'compliance', 'evidence', 'incidents'],
+      CONTRIBUTE,
+    ),
+    // Findings they own (D3 findings sit under the audits module): read and update only, never create or
+    // delete, and only objects whose owner is the caller (the owner-scoped branch of memberCan). An
+    // audit engagement has no owner, so a department owner can never touch one.
+    audits: ['read', 'update'],
     // Only requests assigned to them (ownerUserId = assignee); see tenantUserCan.
     privacy_requests: ['read', 'update'],
   },
@@ -140,6 +160,8 @@ export const ROLE_GRANTS: Readonly<
       'audits',
       'reports',
       'ropa',
+      'inventory',
+      'retention',
       'risk',
       'dpia',
       'vendors',

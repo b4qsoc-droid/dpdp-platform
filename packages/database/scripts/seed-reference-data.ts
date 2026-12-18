@@ -46,6 +46,8 @@ export const MODULE_KEYS = [
   'privacy_requests',
   'grievances',
   'ropa',
+  'inventory',
+  'retention',
   'vendors',
   'risk',
   'dpia',
