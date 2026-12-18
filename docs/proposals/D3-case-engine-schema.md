@@ -1,11 +1,11 @@
 # Proposal: D3 case engine and governance schema additions
 
-| Field    | Value                                                                                                                                                         |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Field    | Value                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status   | **Nothing here is applied.** The `cases`/`case_events` migration was reverted on 18 Dec (see "Decision needed"). Everything else is still a proposal. |
-| Author   | D3 (Data Governance)                                                                                                                                          |
-| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                                  |
-| Date     | 17 Dec 2026                                                                                                                                                   |
+| Author   | D3 (Data Governance)                                                                                                                                  |
+| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                          |
+| Date     | 17 Dec 2026                                                                                                                                           |
 
 CLAUDE.md rule 4: schema changes go through a PR that D1 reviews. This file lists what D3 found
 and what it would like to add, so D1 can accept, change or reject it before any migration exists.

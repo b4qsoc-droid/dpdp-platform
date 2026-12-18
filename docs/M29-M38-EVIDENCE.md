@@ -2,7 +2,7 @@
 
 | Field  | Value                                                                                                                                                  |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status | Service, routes, contracts, expiry job and tests done. **Not served yet** (no `apps/web`, no worker). No UI.                                           |
+| Status | Service, routes, contracts, expiry job and tests done. Served by `apps/web` with screens (`docs/D3-GOVERNANCE-SCREENS.md`).                            |
 | Code   | `packages/governance/src/evidence/`, `src/storage/`                                                                                                    |
 | Tables | `file_objects`, `evidence`, `evidence_links`, `evidence_reviews` (no schema change). Also writes `controls`, `control_status_events`, `outbox_events`. |
 | API    | `docs/openapi.yaml` tag `governance`: `/evidence/uploads`, `/evidence`, `/evidence/{id}`, `/links`, `/review`, `/download`                             |
@@ -69,5 +69,6 @@ a `control_status_events` row is written, and an `evidence.invalidated` outbox e
   database transaction open for that time.
 - The review `rationale` is free text that may contain personal data. It is stored in
   `evidence_reviews`, not in audit rows or events.
-- No UI, no HTTP serving until `apps/web` mounts `createGovernanceRoutes({ storage })`.
+- Served by `apps/web`; screens for upload, list and review exist. The browser PUT needs the bucket CORS
+  rule and the CSP `connect-src` entry described in `docs/D3-GOVERNANCE-SCREENS.md`.
 - Signed URL validity is `S3_SIGNED_URL_TTL_SECONDS` (default 300, allowed 30 to 900).

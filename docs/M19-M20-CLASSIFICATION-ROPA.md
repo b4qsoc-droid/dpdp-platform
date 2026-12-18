@@ -2,7 +2,7 @@
 
 | Field  | Value                                                                                                                                    |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Status | Services, routes, contracts and tests done. **Not served yet** (no `apps/web`). No UI.                                                   |
+| Status | Services, routes, contracts and tests done. Served by `apps/web`. RoPA screens: `docs/D3-GOVERNANCE-SCREENS.md`.                         |
 | Code   | `packages/governance/src/classification/`, `src/ropa/`                                                                                   |
 | Tables | `classifications`, `processing_activities` + `_assets`, `_elements`, `_recipients`, `recipients` (no schema change)                      |
 | API    | `docs/openapi.yaml` tag `governance`: `/classifications`, `/ropa`, `/ropa/export`, `/ropa/{id}`, `/ropa/{id}/transitions`, `/recipients` |
@@ -43,8 +43,9 @@ JSON only. One audit event with the row count.
 
 ## Limitations
 
-- No UI and no HTTP serving until `apps/web` mounts `createGovernanceRoutes()`.
-- The export is capped at 5000 records and is not a background job.
+- Served by `apps/web`; the RoPA screens (list, builder, export) exist. Classification has no screen.
+- The export is capped at 5000 records and is not a background job. A larger register is refused with
+  422 (`export_too_large`), never cut off.
 - Retention rules (M22) have no create/edit API yet, so a record can only link a rule that exists
   in the database. Rule management is Day 20.
 - "Transfers" are stored as cross-border country codes only. There is no separate transfer

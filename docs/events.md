@@ -184,8 +184,8 @@ Built in M33. Start it with `pnpm worker:start` (needs Postgres, Redis and, for 
 creates one notification per recipient and channel. Templates: `breach_initial_notice` (immediate notice
 task still open, daily), `breach_report_due_24h` and `breach_report_due_6h` (detailed report task due in
 about 24 h or 6 h; an hourly scan, once per incident and stage), `retention_review_due`,
-`vendor_review_due` and `finding_remediation_overdue` (daily). The text names a category and links to the
-register; it never names an incident, vendor, rule or finding. A report that is already overdue is not
+`vendor_review_due` and `finding_remediation_overdue` (daily). The text names a category and links to the workspace home (the register screens do not exist yet; the
+register link comes with them); it never names an incident, vendor, rule or finding. A report that is already overdue is not
 reminded again: the task itself shows as overdue.
 
 The invitee's own email is not sent from the worker: the single-use token is only known to the request

@@ -1,12 +1,12 @@
 # M17 Data inventory (D3)
 
-| Field  | Value                                                                                            |
-| ------ | ------------------------------------------------------------------------------------------------ |
-| Status | Service, routes, contract and tests done. **Not served yet** (no `apps/web`). No UI.             |
-| Code   | `packages/governance/src/inventory/` (`schemas.ts`, `csv.ts`, `service.ts`, `routes.ts`)         |
-| Tables | `data_assets`, `data_asset_elements` (existing, no schema change)                                |
-| API    | `docs/openapi.yaml` tag `governance`: `/data-assets`, `/data-assets/{id}`, `/data-assets/import` |
-| Tests  | `packages/governance/test/inventory-*.test.ts` (CSV, service + RLS, routes, contract)            |
+| Field  | Value                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| Status | Service, routes, contract and tests done. Served by `apps/web`; screens: `docs/D3-GOVERNANCE-SCREENS.md`. |
+| Code   | `packages/governance/src/inventory/` (`schemas.ts`, `csv.ts`, `service.ts`, `routes.ts`)                  |
+| Tables | `data_assets`, `data_asset_elements` (existing, no schema change)                                         |
+| API    | `docs/openapi.yaml` tag `governance`: `/data-assets`, `/data-assets/{id}`, `/data-assets/import`          |
+| Tests  | `packages/governance/test/inventory-*.test.ts` (CSV, service + RLS, routes, contract)                     |
 
 ## Behaviour
 
@@ -38,9 +38,9 @@ Columns: `name`, `asset_type` (required); `description`, `source`, `department`,
 
 ## Limitations
 
-- No UI and no HTTP serving: `apps/web` does not exist yet. The route definitions
-  (`createInventoryRoutes()` from `@dpdp/governance/routes`) are ready to mount, so the OpenAPI
-  operations stay `x-status: planned` until D1's router mounts them.
+- Served by `apps/web` (`createGovernanceRoutes`) and used by the inventory screens
+  (`docs/D3-GOVERNANCE-SCREENS.md`). The OpenAPI operations stay `x-status: planned` until D1's
+  contract test includes the governance routes.
 - Route-level tests call the handlers with a context built in the test. The router's own
   permission step is covered by checking `can()` against each declared permission, not by an HTTP
   request.

@@ -12,14 +12,14 @@
 contracts (`x-status: planned`), docs per module and tests. 204 governance tests and 8 worker tests, run against a real
 PostgreSQL with RLS. One test also runs against the real local object store.
 
-| Module             | Built                                                                                                                                                 | Doc                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Module             | Built                                                                                                                 | Doc                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | Case engine        | State machine library only (pure logic, 20 tests). The `cases` tables were reverted; decision pending in the proposal | `proposals/D3-case-engine-schema.md`        |
-| M17, M19, M20, M21 | Inventory, categories, RoPA, data flows                                                                                                               | `M17-...`, `M19-M20-...`, `M30-M21-M39-...` |
-| M22, M23           | Retention rules, legal holds, erasure                                                                                                                 | `M22-...`, `M23-M26-...`                    |
-| M24, M25, M26      | Vendors, risk, DPIA, breach                                                                                                                           | `M24-M25-...`, `M23-M26-...`                |
-| M29, M38           | Evidence, review, expiry                                                                                                                              | `M29-M38-EVIDENCE.md`                       |
-| M30, M39           | Audits, findings, consultant scopes                                                                                                                   | `M30-M21-M39-...`                           |
+| M17, M19, M20, M21 | Inventory, categories, RoPA, data flows                                                                               | `M17-...`, `M19-M20-...`, `M30-M21-M39-...` |
+| M22, M23           | Retention rules, legal holds, erasure                                                                                 | `M22-...`, `M23-M26-...`                    |
+| M24, M25, M26      | Vendors, risk, DPIA, breach                                                                                           | `M24-M25-...`, `M23-M26-...`                |
+| M29, M38           | Evidence, review, expiry                                                                                              | `M29-M38-EVIDENCE.md`                       |
+| M30, M39           | Audits, findings, consultant scopes                                                                                   | `M30-M21-M39-...`                           |
 
 Not built: M18 (P2, off), any UI, any malware scanner, the DB-backed case service, rights and
 grievance cases (D2's tables and flows).
@@ -35,7 +35,7 @@ grievance cases (D2's tables and flows).
 
 ## 3. What D1 must supply (blocking, in order)
 
-1. **`apps/web` router mount.** Mount `createGovernanceRoutes({ storage })` from `@dpdp/governance/routes`
+1. ~~**`apps/web` router mount.**~~ **Done on `feature/privacy-ops-ui`** (`extraRoutes`, needs D1 review). Mount `createGovernanceRoutes({ storage })` from `@dpdp/governance/routes`
    and pass an `ObjectStorage` built with `createS3Storage(loadStorageConfig())`.
 2. **Auditor access in the router.** The router checks a module permission with no audit id, and `can()`
    refuses a scoped auditor for `audits` without one (pinned by a test). The router must defer to the

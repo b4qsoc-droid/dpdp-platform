@@ -67,6 +67,11 @@ export async function seedVerifiedControl(owner: OwnerClient, tenantId: string, 
       evidenceCriteria: [],
     },
   });
+  // An assessment may only pin an APPROVED version (immutable once approved), so approve last.
+  await owner.catalogueVersion.update({
+    where: { id: catalogue.id },
+    data: { status: 'APPROVED', approvedById: userId, approvedAt: new Date() },
+  });
   const assessment = await owner.assessment.create({
     data: {
       tenantId,
