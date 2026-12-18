@@ -333,5 +333,6 @@ model ReportSnapshot {
   createdAt     DateTime     @default(now()) @map("created_at")
 
   @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
   @@map("report_snapshots")
 }
