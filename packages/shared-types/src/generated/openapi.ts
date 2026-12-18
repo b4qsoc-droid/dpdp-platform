@@ -276,14 +276,89 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List inventory entries (M17). Retired entries are included unless filtered. */
+        get: operations["listDataAssets"];
         put?: never;
-        /** Create a data asset in the inventory. */
+        /** Create an inventory entry (M17). */
         post: operations["createDataAsset"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/data-assets/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import inventory entries from CSV, all or nothing (M17).
+         * @description The whole file is validated first. If any row is invalid nothing is written and the response is 422 with a row-level report (row, column, code; never cell values). Columns: name, asset_type (required); description, source, department, owner_email, category, hosting_vendor, storage_location, hosting_country_code, safeguards, data_elements (semicolon-separated). Limits: 1000 rows, 20 columns, 1 MB. Department, category, vendor and data elements are matched by name within the workspace.
+         */
+        post: operations["importDataAssets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one inventory entry. */
+        get: operations["getDataAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update or retire an inventory entry. Entries are retired, never deleted. */
+        patch: operations["updateDataAsset"];
+        trace?: never;
+    };
+    "/classifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List classification categories (M19). */
+        get: operations["listClassifications"];
+        put?: never;
+        /** Create a category. A person defines it; nothing is classified automatically. */
+        post: operations["createClassification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/classifications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one category. */
+        get: operations["getClassification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a category. Categories are not deleted. */
+        patch: operations["updateClassification"];
         trace?: never;
     };
     "/ropa": {
@@ -293,10 +368,81 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List records of processing activity (M20). */
+        get: operations["listRopa"];
+        put?: never;
+        /** Create a record. Needs a lawful ground, a purpose and at least one data asset. */
+        post: operations["createRopaEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ropa/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export the register as CSV text (names only, formula-safe). */
+        get: operations["exportRopa"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ropa/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one record. */
+        get: operations["getRopa"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a record. Editing an APPROVED record returns it to DRAFT. */
+        patch: operations["updateRopa"];
+        trace?: never;
+    };
+    "/ropa/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Create a record of processing activity. */
-        post: operations["createRopaEntry"];
+        /** Move a record to another status. APPROVED needs the approve permission. */
+        post: operations["transitionRopa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recipients and processors named in the RoPA. */
+        get: operations["listRecipients"];
+        put?: never;
+        /** Create a recipient. */
+        post: operations["createRecipient"];
         delete?: never;
         options?: never;
         head?: never;
@@ -310,10 +456,118 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List retention rules (M22). */
+        get: operations["listRetentionRules"];
+        put?: never;
+        /**
+         * Create a retention rule. It needs its own legal basis; no period is built in.
+         * @description Declares the update action so a department owner (who can only create at module level) cannot add legal-owner records.
+         */
+        post: operations["createRetentionRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one rule, with its last review and next due date. */
+        get: operations["getRetentionRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit or switch off a rule. Editing an approved rule clears the approval. */
+        patch: operations["updateRetentionRule"];
+        trace?: never;
+    };
+    "/retention/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Create a retention rule. */
-        post: operations["createRetentionRule"];
+        /** Approve a rule (the legal owner). */
+        post: operations["approveRetentionRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/retention/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the rule was reviewed. The next review is due one interval later. */
+        post: operations["reviewRetentionRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List legal holds. */
+        get: operations["listLegalHolds"];
+        put?: never;
+        /** Place a legal hold. While active it blocks deletion within its scope. */
+        post: operations["createLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-holds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one hold. */
+        get: operations["getLegalHold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legal-holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release a hold. Needs the approve permission; history is kept. */
+        post: operations["releaseLegalHold"];
         delete?: never;
         options?: never;
         head?: never;
@@ -327,10 +581,379 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List vendors and processors (M24). */
+        get: operations["listVendors"];
+        put?: never;
+        /** Register a vendor or processor. */
+        post: operations["createVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one vendor. */
+        get: operations["getVendor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a vendor. The contact e-mail is not stored (plain-text column). */
+        patch: operations["updateVendor"];
+        trace?: never;
+    };
+    "/vendors/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Register a processor/vendor. */
-        post: operations["createVendor"];
+        /** Change the vendor status. ACTIVE needs the approve permission. */
+        post: operations["transitionVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendors/{id}/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List contracts of a vendor. */
+        get: operations["listVendorContracts"];
+        put?: never;
+        /** Record a contract. The clause checklist is ticked by a reviewer. */
+        post: operations["addVendorContract"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vendors/{id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List due-diligence assessments. */
+        get: operations["listVendorAssessments"];
+        put?: never;
+        /** Record a due-diligence review. Updates the vendor status and review dates. */
+        post: operations["addVendorAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/risks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List privacy risks (M25). */
+        get: operations["listRisks"];
+        put?: never;
+        /** Record a risk. The score is likelihood x impact, computed by the server. */
+        post: operations["createRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/risks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one risk. */
+        get: operations["getRisk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a risk. Changing the assessment of an accepted risk sends it back to ASSESSED. */
+        patch: operations["updateRisk"];
+        trace?: never;
+    };
+    "/risks/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a risk through its workflow. ACCEPTED needs the approve permission and records the approver. */
+        post: operations["transitionRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dpias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List privacy impact assessments. */
+        get: operations["listDpias"];
+        put?: never;
+        /** Schedule a DPIA. */
+        post: operations["createDpia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dpias/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one DPIA. */
+        get: operations["getDpia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a DPIA. An approved DPIA is final. */
+        patch: operations["updateDpia"];
+        trace?: never;
+    };
+    "/dpias/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a DPIA through its workflow. APPROVED needs the approve permission, a summary and an outcome. */
+        post: operations["transitionDpia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List erasure tasks (M23). */
+        get: operations["listErasure"];
+        put?: never;
+        /**
+         * Open an erasure task. Legal holds are checked at once.
+         * @description Erasure is manual and approval-gated. The platform deletes nothing itself: a person deletes the data and records it here. Declares update so a department owner cannot open one.
+         */
+        post: operations["createErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one erasure task with its processor tasks. */
+        get: operations["getErasure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/recheck-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-check legal holds on a blocked task. */
+        post: operations["recheckErasureHolds"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/advance-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the advance erasure intimation was sent. Starts the rule's waiting period. */
+        post: operations["recordErasureAdvanceNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the erasure. Holds are checked again: a task a hold now covers is BLOCKED_BY_HOLD, not approved. */
+        post: operations["approveErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start executing. Refused (409 blocked_by_hold) while a legal hold applies, and until the rule's waiting period has ended. */
+        post: operations["startErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the completed deletion with evidence. Needs no active hold and every processor task completed. Emits deletion_task.completed. */
+        post: operations["completeErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/fail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a failed attempt, with a reason. */
+        post: operations["failErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel the task, with a reason. */
+        post: operations["cancelErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen a failed task for another attempt. A completed or cancelled task is final. */
+        post: operations["reopenErasure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/erasure/{id}/processor-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create one task per processor. The parent cannot complete until each has. */
+        post: operations["createErasureProcessorTasks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -344,10 +967,125 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List incidents (M26). */
+        get: operations["listIncidents"];
+        put?: never;
+        /**
+         * Open an incident. Starts the awareness clock and creates the notice, report and CERT-In tasks.
+         * @description aware_at starts the clock and cannot be edited later. In one transaction: the incident, an immediate-notice task due at once, a detailed-report reminder task due at aware_at + 72 h, a CERT-In assessment task, and the incident.created event.
+         */
+        post: operations["createIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one incident with its tasks and effective report deadline. */
+        get: operations["getIncident"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit an incident. aware_at and detected_at cannot be edited. Recording the CERT-In assessment completes its task. */
+        patch: operations["updateIncident"];
+        trace?: never;
+    };
+    "/incidents/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Open a personal data breach / incident record. */
-        post: operations["createIncident"];
+        /**
+         * Move through the breach workflow. Ruling on a breach and closing need the approve permission.
+         * @description Closing a confirmed breach needs: every notification sent with delivery proof, the Board detailed report sent, and the CERT-In assessment recorded. These are product gates for the legal owner to validate.
+         */
+        post: operations["transitionIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incidents/{id}/extension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a Board extension of the detailed-report deadline. Needs a reason and the Board reference; audited. */
+        post: operations["recordIncidentExtension"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incidents/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the incident action log. */
+        get: operations["listIncidentActions"];
+        put?: never;
+        /** Log a containment, investigation or remediation action. */
+        post: operations["addIncidentAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incidents/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List notifications and their delivery proof. */
+        get: operations["listIncidentNotifications"];
+        put?: never;
+        /** Draft a notification. A draft is not a submission. */
+        post: operations["draftIncidentNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incidents/{id}/notifications/{notificationId}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve, mark sent (with delivery proof) or mark failed.
+         * @description APPROVED needs the approve permission and a draft text. SENT needs a send time and a delivery reference or delivery evidence.
+         */
+        post: operations["transitionIncidentNotification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -388,7 +1126,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/evidence": {
+    "/evidence/uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -397,8 +1135,100 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register evidence and obtain a signed upload URL; a separate reviewer reviews it. */
+        /**
+         * Register a file in quarantine and get a signed PUT URL.
+         * @description Allowed types: pdf, png, jpg, docx, xlsx, pptx, csv, txt. Maximum 25 MB. Send the headers returned, unchanged, with the PUT. The file stays in quarantine until it is attached and scanned CLEAN.
+         */
+        post: operations["startEvidenceUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List evidence. */
+        get: operations["listEvidence"];
+        put?: never;
+        /** Submit evidence. A file is verified (size, content type, SHA-256) when attached. */
         post: operations["createEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one evidence item. */
+        get: operations["getEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link evidence to a control, task or finding. */
+        post: operations["linkEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or reject (M38). The reviewer must differ from the submitter.
+         * @description Approval needs a file that was scanned CLEAN and sets the expiry from valid_until. Rejecting an accepted item revokes it.
+         */
+        post: operations["reviewEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a 5-minute signed download URL (CLEAN files only). */
+        get: operations["downloadEvidence"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -437,6 +1267,292 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List cases in the selected workspace. */
+        get: operations["listCases"];
+        put?: never;
+        /** Open a retention review, erasure, breach or register review case. */
+        post: operations["createCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one case. */
+        get: operations["getCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Append-only history of a case. */
+        get: operations["listCaseEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a case to another state. Guarded; an illegal move returns 409. */
+        post: operations["transitionCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen a closed case with a reason (history is kept). */
+        post: operations["reopenCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}/escalate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Escalate an open case with a reason (history is kept). */
+        post: operations["escalateCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List audit engagements (M30). An auditor sees only the audits in their scope. */
+        get: operations["listAudits"];
+        put?: never;
+        /**
+         * Plan an audit engagement.
+         * @description Only INTERNAL and EXTERNAL types can be set. SDF_INDEPENDENT needs an approved SDF applicability result and is not settable yet.
+         */
+        post: operations["createAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audits/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one audit with its finding counts. */
+        get: operations["getAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit an audit. A closed audit is final. */
+        patch: operations["updateAudit"];
+        trace?: never;
+    };
+    "/audits/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an audit through PLANNED, FIELDWORK, REPORTING, CLOSED. Closing needs the approve permission. */
+        post: operations["transitionAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List findings. An auditor sees only findings of the audits in their scope. */
+        get: operations["listFindings"];
+        put?: never;
+        /** Record a finding against an audit, an assessment or a control. */
+        post: operations["createFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one finding. */
+        get: operations["getFinding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a finding (plan, owner, due date). A closed or risk-accepted finding is final. */
+        patch: operations["updateFinding"];
+        trace?: never;
+    };
+    "/findings/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a finding through OPEN, REMEDIATION, RETEST, CLOSED. Closing needs a passed retest; accepting the risk needs the approve permission and a written plan. */
+        post: operations["transitionFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/{id}/retest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record the retest result. A failed retest sends the finding back to REMEDIATION. */
+        post: operations["retestFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List data flows (M21). */
+        get: operations["listDataFlows"];
+        put?: never;
+        /**
+         * Record where data goes: from a system to another system or to a recipient.
+         * @description A table, not a graph. Exactly one destination (a system or a recipient). A cross-border flow needs a destination country.
+         */
+        post: operations["createDataFlow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-flows/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export the mapping as CSV text (names only, formula-safe). */
+        get: operations["exportDataFlows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data-flows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one flow. */
+        get: operations["getDataFlow"];
+        put?: never;
+        post?: never;
+        /** Remove a flow. A mapping line is configuration, not a legal record. Audited. */
+        delete: operations["deleteDataFlow"];
+        options?: never;
+        head?: never;
+        /** Edit a flow. */
+        patch: operations["updateDataFlow"];
         trace?: never;
     };
 }
@@ -611,6 +1727,22 @@ export interface webhooks {
         get?: never;
         put?: never;
         post: operations["eventMembershipRevoked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "evidence.invalidated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventEvidenceInvalidated"];
         delete?: never;
         options?: never;
         head?: never;
@@ -863,7 +1995,7 @@ export interface components {
             application_id?: string;
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready";
+        EventType: "consent.granted" | "consent.denied" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "evidence.invalidated";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -998,10 +2130,1381 @@ export interface components {
             type: "membership.revoked";
             data: components["schemas"]["MembershipRevokedData"];
         };
+        EvidenceInvalidatedData: {
+            /** Format: uuid */
+            evidence_id: string;
+            /** @enum {string} */
+            reason: "EXPIRED" | "REJECTED";
+            /** @description Controls the evidence was linked to. Those that were VERIFIED are back in IN_REVIEW. */
+            control_ids: string[];
+        };
+        EvidenceInvalidatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "evidence.invalidated";
+            data: components["schemas"]["EvidenceInvalidatedData"];
+        };
         ReportReadyEvent: components["schemas"]["EventEnvelopeBase"] & {
             /** @constant */
             type: "report.ready";
             data: components["schemas"]["ReportReadyData"];
+        };
+        UnprocessableEnvelope: {
+            error: {
+                /** @description invalid_reference, validation_failed or import_rejected. */
+                code: string;
+                message: string;
+                /** Format: uuid */
+                request_id: string;
+                /** @description e.g. { field } for a bad reference or { errors: [{ field, code }] } for a broken rule. */
+                details?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        Audit: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            audit_type: "INTERNAL" | "EXTERNAL" | "SDF_INDEPENDENT";
+            /** @enum {string} */
+            status: "PLANNED" | "FIELDWORK" | "REPORTING" | "CLOSED";
+            scope_description: string | null;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            ends_at: string | null;
+            /** @description Number of findings per status. */
+            finding_counts: {
+                [key: string]: number;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AuditCreate: {
+            title: string;
+            /** @enum {string} */
+            audit_type: "INTERNAL" | "EXTERNAL";
+            scope_description?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+        };
+        AuditUpdate: {
+            title?: string;
+            /** @enum {string} */
+            audit_type?: "INTERNAL" | "EXTERNAL";
+            scope_description?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+        };
+        AuditTransition: {
+            /** @enum {string} */
+            to_status: "PLANNED" | "FIELDWORK" | "REPORTING" | "CLOSED";
+        };
+        AuditPage: {
+            data: components["schemas"]["Audit"][];
+            next_cursor: string | null;
+        };
+        Finding: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            audit_id: string | null;
+            /** Format: uuid */
+            assessment_id: string | null;
+            /** Format: uuid */
+            control_id: string | null;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** @enum {string} */
+            status: "OPEN" | "REMEDIATION" | "RETEST" | "CLOSED" | "RISK_ACCEPTED";
+            remediation_plan: string | null;
+            /** Format: uuid */
+            owner_user_id: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            retested_at: string | null;
+            /** @enum {string|null} */
+            retest_result: "PASSED" | "FAILED" | null;
+            /** Format: uuid */
+            closed_by_id: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description At least one of audit_id, assessment_id or control_id is required. */
+        FindingCreate: {
+            title: string;
+            description: string;
+            /** @enum {string} */
+            severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            remediation_plan?: string | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            /** Format: uuid */
+            audit_id?: string | null;
+            /** Format: uuid */
+            assessment_id?: string | null;
+            /** Format: uuid */
+            control_id?: string | null;
+        };
+        FindingUpdate: {
+            title?: string;
+            description?: string;
+            /** @enum {string} */
+            severity?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            remediation_plan?: string | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        FindingTransition: {
+            /** @enum {string} */
+            to_status: "OPEN" | "REMEDIATION" | "RETEST" | "CLOSED" | "RISK_ACCEPTED";
+        };
+        FindingRetest: {
+            /** @enum {string} */
+            result: "PASSED" | "FAILED";
+        };
+        FindingPage: {
+            data: components["schemas"]["Finding"][];
+            next_cursor: string | null;
+        };
+        DataFlow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            source_asset_id: string;
+            /** Format: uuid */
+            destination_asset_id: string | null;
+            /** Format: uuid */
+            recipient_id: string | null;
+            /** Format: uuid */
+            processing_activity_id: string | null;
+            data_description: string;
+            transfer_method: string | null;
+            frequency: string | null;
+            is_cross_border: boolean;
+            destination_country_code: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Exactly one of destination_asset_id or recipient_id. destination_country_code is required when is_cross_border is true and not allowed otherwise. */
+        DataFlowCreate: {
+            /** Format: uuid */
+            source_asset_id: string;
+            /** Format: uuid */
+            destination_asset_id?: string | null;
+            /** Format: uuid */
+            recipient_id?: string | null;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            /** @description What moves */
+            data_description: string;
+            transfer_method?: string | null;
+            frequency?: string | null;
+            is_cross_border?: boolean;
+            destination_country_code?: string | null;
+        };
+        DataFlowUpdate: {
+            /** Format: uuid */
+            source_asset_id?: string;
+            /** Format: uuid */
+            destination_asset_id?: string | null;
+            /** Format: uuid */
+            recipient_id?: string | null;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            data_description?: string;
+            transfer_method?: string | null;
+            frequency?: string | null;
+            is_cross_border?: boolean;
+            destination_country_code?: string | null;
+        };
+        DataFlowPage: {
+            data: components["schemas"]["DataFlow"][];
+            next_cursor: string | null;
+        };
+        DataFlowDeleted: {
+            /** @constant */
+            deleted: true;
+        };
+        ErasureTask: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            source: "RETENTION_REVIEW" | "PRIVACY_REQUEST" | "CONSENT_WITHDRAWAL" | "MANUAL";
+            /** @enum {string} */
+            status: "PENDING_REVIEW" | "BLOCKED_BY_HOLD" | "AWAITING_ADVANCE_NOTICE" | "APPROVED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED";
+            /** Format: uuid */
+            retention_rule_id: string | null;
+            /** Format: uuid */
+            privacy_request_id: string | null;
+            /** Format: uuid */
+            subject_id: string | null;
+            /** Format: uuid */
+            data_asset_id: string | null;
+            /** Format: uuid */
+            vendor_id: string | null;
+            /** Format: uuid */
+            parent_task_id: string | null;
+            scope_description: string;
+            /** Format: date-time */
+            due_at: string | null;
+            requires_advance_notice: boolean;
+            /** Format: date-time */
+            advance_notice_sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the rule's own waiting period ends.
+             */
+            earliest_execution_at: string | null;
+            /** Format: date-time */
+            hold_checked_at: string | null;
+            /** Format: uuid */
+            blocked_by_hold_id: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            executed_by_id: string | null;
+            /** Format: date-time */
+            executed_at: string | null;
+            /** Format: uuid */
+            confirmation_evidence_id: string | null;
+            notes: string | null;
+            subtasks: {
+                /** Format: uuid */
+                id: string;
+                status: string;
+            }[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description PRIVACY_REQUEST needs privacy_request_id and RETENTION_REVIEW needs retention_rule_id. */
+        ErasureCreate: {
+            /** @enum {string} */
+            source: "RETENTION_REVIEW" | "PRIVACY_REQUEST" | "CONSENT_WITHDRAWAL" | "MANUAL";
+            /** @description Describe what is deleted and where. No personal data. */
+            scope_description: string;
+            /** Format: uuid */
+            retention_rule_id?: string | null;
+            /** Format: uuid */
+            privacy_request_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Pseudonymous data principal id.
+             */
+            subject_id?: string | null;
+            /** Format: uuid */
+            data_asset_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        ErasureComplete: {
+            /** @description Confirmed by the system that held the data. */
+            records_deleted: number;
+            /** Format: uuid */
+            confirmation_evidence_id: string;
+            notes?: string | null;
+        };
+        ErasureReason: {
+            reason: string;
+        };
+        ErasureProcessorTasks: {
+            vendor_ids: string[];
+        };
+        ErasurePage: {
+            data: components["schemas"]["ErasureTask"][];
+            next_cursor: string | null;
+        };
+        Incident: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            title: string;
+            description: string | null;
+            /** @enum {string} */
+            status: "REPORTED" | "TRIAGE" | "CONFIRMED_BREACH" | "NOT_A_BREACH" | "CONTAINED" | "NOTIFYING" | "CLOSED";
+            /** @enum {string} */
+            severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: date-time */
+            occurred_at: string | null;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            aware_at: string;
+            /** Format: date-time */
+            contained_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            is_personal_data_breach: boolean | null;
+            affected_principals_estimate: number | null;
+            affected_principal_categories: string[];
+            /**
+             * Format: date-time
+             * @description aware_at + 72 h. Never changes.
+             */
+            detailed_report_due_at: string;
+            /** Format: date-time */
+            board_extension_until: string | null;
+            board_extension_reference: string | null;
+            /**
+             * Format: date-time
+             * @description The deadline that applies now.
+             */
+            effective_report_due_at: string;
+            cert_in_applicable: boolean | null;
+            cert_in_assessment_notes: string | null;
+            root_cause: string | null;
+            remediation: string | null;
+            /** Format: uuid */
+            lead_user_id: string | null;
+            data_element_ids: string[];
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                status: string;
+                /** Format: date-time */
+                due_at: string | null;
+            }[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        IncidentCreate: {
+            title: string;
+            description?: string | null;
+            /** @enum {string} */
+            severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: date-time */
+            occurred_at?: string | null;
+            /** Format: date-time */
+            detected_at: string;
+            /**
+             * Format: date-time
+             * @description When the organisation became aware. Starts the clock. Cannot be edited.
+             */
+            aware_at: string;
+            /** Format: uuid */
+            lead_user_id?: string | null;
+            affected_principals_estimate?: number | null;
+            affected_principal_categories?: string[];
+            data_element_ids?: string[];
+        };
+        IncidentUpdate: {
+            title?: string;
+            description?: string | null;
+            /** @enum {string} */
+            severity?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: date-time */
+            occurred_at?: string | null;
+            /** Format: uuid */
+            lead_user_id?: string | null;
+            affected_principals_estimate?: number | null;
+            affected_principal_categories?: string[];
+            data_element_ids?: string[];
+            cert_in_applicable?: boolean | null;
+            cert_in_assessment_notes?: string | null;
+            root_cause?: string | null;
+            remediation?: string | null;
+        };
+        IncidentTransition: {
+            /** @enum {string} */
+            to_status: "REPORTED" | "TRIAGE" | "CONFIRMED_BREACH" | "NOT_A_BREACH" | "CONTAINED" | "NOTIFYING" | "CLOSED";
+            /** @description Required to rule out a breach. */
+            reason?: string;
+        };
+        IncidentExtension: {
+            /** Format: date-time */
+            board_extension_until: string;
+            /** @description The Board's reference. Required. */
+            board_extension_reference: string;
+            reason: string;
+        };
+        IncidentPage: {
+            data: components["schemas"]["Incident"][];
+            next_cursor: string | null;
+        };
+        IncidentAction: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            incident_id: string;
+            /** @description CONTAINMENT, INVESTIGATION, REMEDIATION, NOTE, or one written by the system (DETERMINATION, EXTENSION_GRANTED). */
+            action_type: string;
+            description: string;
+            /** Format: uuid */
+            actor_id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            evidence_id: string | null;
+        };
+        IncidentActionCreate: {
+            /** @enum {string} */
+            action_type: "CONTAINMENT" | "INVESTIGATION" | "REMEDIATION" | "NOTE";
+            description: string;
+            /** Format: uuid */
+            evidence_id?: string | null;
+        };
+        IncidentActionList: {
+            data: components["schemas"]["IncidentAction"][];
+        };
+        IncidentNotification: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            incident_id: string;
+            /** @enum {string} */
+            audience: "DATA_PRINCIPALS" | "DATA_PROTECTION_BOARD" | "CERT_IN" | "OTHER_AUTHORITY" | "DATA_FIDUCIARY_CLIENT";
+            /** @enum {string} */
+            kind: "INTIMATION" | "DETAILED_REPORT" | "UPDATE";
+            /** @enum {string} */
+            status: "DRAFT" | "APPROVED" | "SENT" | "FAILED";
+            channel: string | null;
+            recipient_description: string | null;
+            content_draft: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            sent_by_id: string | null;
+            /** Format: date-time */
+            sent_at: string | null;
+            delivery_reference: string | null;
+            /** Format: uuid */
+            delivery_evidence_id: string | null;
+        };
+        IncidentNotificationCreate: {
+            /** @enum {string} */
+            audience: "DATA_PRINCIPALS" | "DATA_PROTECTION_BOARD" | "CERT_IN" | "OTHER_AUTHORITY" | "DATA_FIDUCIARY_CLIENT";
+            /** @enum {string} */
+            kind: "INTIMATION" | "DETAILED_REPORT" | "UPDATE";
+            channel?: string | null;
+            /** @description Describe the recipients. No names or contact details. */
+            recipient_description?: string | null;
+            content_draft?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        IncidentNotificationTransition: {
+            /** @enum {string} */
+            to_status: "APPROVED" | "SENT" | "FAILED";
+            /** Format: date-time */
+            sent_at?: string;
+            delivery_reference?: string;
+            /** Format: uuid */
+            delivery_evidence_id?: string;
+        };
+        IncidentNotificationList: {
+            data: components["schemas"]["IncidentNotification"][];
+        };
+        /** @enum {string} */
+        VendorStatus: "PROPOSED" | "ACTIVE" | "UNDER_REVIEW" | "OFFBOARDED";
+        /** @enum {string} */
+        DueDiligenceStatus: "NOT_STARTED" | "IN_PROGRESS" | "SATISFACTORY" | "CONCERNS" | "UNSATISFACTORY";
+        Vendor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            role: "DATA_PROCESSOR" | "DATA_FIDUCIARY" | "NO_PERSONAL_DATA";
+            status: components["schemas"]["VendorStatus"];
+            services: string | null;
+            country_code: string | null;
+            processing_country_codes: string[];
+            /** Format: uuid */
+            owner_user_id: string | null;
+            due_diligence_status: components["schemas"]["DueDiligenceStatus"];
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            /** Format: date-time */
+            next_review_at: string | null;
+            /** @description True if a processing agreement is recorded and not expired. A fact */
+            dpa_on_file: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        VendorCreate: {
+            name: string;
+            /** @enum {string} */
+            role: "DATA_PROCESSOR" | "DATA_FIDUCIARY" | "NO_PERSONAL_DATA";
+            services?: string | null;
+            country_code?: string | null;
+            processing_country_codes?: string[];
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            next_review_at?: string | null;
+        };
+        /** @description Any subset of the create fields. Status changes use /vendors/{id}/transitions; due diligence uses /assessments. */
+        VendorUpdate: {
+            name?: string;
+            /** @enum {string} */
+            role?: "DATA_PROCESSOR" | "DATA_FIDUCIARY" | "NO_PERSONAL_DATA";
+            services?: string | null;
+            country_code?: string | null;
+            processing_country_codes?: string[];
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            next_review_at?: string | null;
+        };
+        VendorTransition: {
+            to_status: components["schemas"]["VendorStatus"];
+        };
+        VendorPage: {
+            data: components["schemas"]["Vendor"][];
+            next_cursor: string | null;
+        };
+        VendorContract: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vendor_id: string;
+            /** @enum {string} */
+            contract_type: "DATA_PROCESSING_AGREEMENT" | "MASTER_SERVICES_AGREEMENT" | "STATEMENT_OF_WORK" | "NON_DISCLOSURE_AGREEMENT" | "OTHER";
+            title: string;
+            /** Format: uuid */
+            evidence_id: string | null;
+            /** Format: date-time */
+            signed_at: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** Format: date-time */
+            expires_at: string | null;
+            has_security_safeguards_clause: boolean | null;
+            has_breach_notification_clause: boolean | null;
+            has_deletion_return_clause: boolean | null;
+            has_subprocessing_clause: boolean | null;
+            /** Format: uuid */
+            reviewed_by_id: string | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
+        };
+        VendorContractCreate: {
+            /** @enum {string} */
+            contract_type: "DATA_PROCESSING_AGREEMENT" | "MASTER_SERVICES_AGREEMENT" | "STATEMENT_OF_WORK" | "NON_DISCLOSURE_AGREEMENT" | "OTHER";
+            title: string;
+            /** Format: uuid */
+            evidence_id?: string | null;
+            /** Format: date-time */
+            signed_at?: string | null;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            has_security_safeguards_clause?: boolean | null;
+            has_breach_notification_clause?: boolean | null;
+            has_deletion_return_clause?: boolean | null;
+            has_subprocessing_clause?: boolean | null;
+        };
+        VendorContractList: {
+            data: components["schemas"]["VendorContract"][];
+        };
+        VendorAssessment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vendor_id: string;
+            questionnaire: {
+                [key: string]: boolean | string;
+            };
+            result: components["schemas"]["DueDiligenceStatus"];
+            /** @enum {string|null} */
+            risk_rating: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | null;
+            notes: string | null;
+            /** Format: uuid */
+            assessed_by_id: string;
+            /** Format: date-time */
+            assessed_at: string;
+            /** Format: date-time */
+            next_review_at: string | null;
+        };
+        VendorAssessmentCreate: {
+            /** @description Flat answers: short snake_case keys, boolean or short text. No personal data. */
+            questionnaire?: {
+                [key: string]: boolean | string;
+            };
+            result: components["schemas"]["DueDiligenceStatus"];
+            /** @enum {string|null} */
+            risk_rating?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | null;
+            notes?: string | null;
+            /** Format: date-time */
+            next_review_at?: string | null;
+        };
+        VendorAssessmentList: {
+            data: components["schemas"]["VendorAssessment"][];
+        };
+        /** @enum {string} */
+        RiskStatus: "IDENTIFIED" | "ASSESSED" | "TREATING" | "ACCEPTED" | "CLOSED";
+        Risk: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string | null;
+            category: string | null;
+            likelihood: number;
+            impact: number;
+            /** @description likelihood x impact */
+            inherent_score: number;
+            /** @enum {string|null} */
+            treatment: "MITIGATE" | "ACCEPT" | "TRANSFER" | "AVOID" | null;
+            treatment_plan: string | null;
+            residual_likelihood: number | null;
+            residual_impact: number | null;
+            residual_score: number | null;
+            status: components["schemas"]["RiskStatus"];
+            /** Format: uuid */
+            owner_user_id: string | null;
+            /** Format: uuid */
+            processing_activity_id: string | null;
+            /** Format: uuid */
+            data_asset_id: string | null;
+            /** Format: uuid */
+            vendor_id: string | null;
+            /** Format: uuid */
+            dpia_id: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description Scores are never accepted from the client. Residual likelihood and impact come as a pair and cannot give a score above the inherent one. */
+        RiskCreate: {
+            title: string;
+            description?: string | null;
+            category?: string | null;
+            likelihood: number;
+            impact: number;
+            /** @enum {string|null} */
+            treatment?: "MITIGATE" | "ACCEPT" | "TRANSFER" | "AVOID" | null;
+            treatment_plan?: string | null;
+            residual_likelihood?: number | null;
+            residual_impact?: number | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            /** Format: uuid */
+            data_asset_id?: string | null;
+            /** Format: uuid */
+            vendor_id?: string | null;
+            /** Format: uuid */
+            dpia_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        /** @description Any subset of the create fields. Status changes use /risks/{id}/transitions. */
+        RiskUpdate: {
+            title?: string;
+            description?: string | null;
+            category?: string | null;
+            likelihood?: number;
+            impact?: number;
+            /** @enum {string|null} */
+            treatment?: "MITIGATE" | "ACCEPT" | "TRANSFER" | "AVOID" | null;
+            treatment_plan?: string | null;
+            residual_likelihood?: number | null;
+            residual_impact?: number | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            /** Format: uuid */
+            data_asset_id?: string | null;
+            /** Format: uuid */
+            vendor_id?: string | null;
+            /** Format: uuid */
+            dpia_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+        };
+        RiskTransition: {
+            to_status: components["schemas"]["RiskStatus"];
+        };
+        RiskPage: {
+            data: components["schemas"]["Risk"][];
+            next_cursor: string | null;
+        };
+        /** @enum {string} */
+        DpiaStatus: "SCHEDULED" | "IN_PROGRESS" | "IN_REVIEW" | "APPROVED" | "REJECTED";
+        Dpia: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: uuid */
+            processing_activity_id: string | null;
+            status: components["schemas"]["DpiaStatus"];
+            /** @description Read-only. Set only once the compliance engine has an approved SDF applicability result. */
+            is_sdf_periodic: boolean;
+            /** Format: date-time */
+            scheduled_for: string | null;
+            /** Format: date-time */
+            conducted_at: string | null;
+            is_independent_assessor: boolean;
+            summary: string | null;
+            outcome: string | null;
+            /** Format: uuid */
+            report_evidence_id: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            next_due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DpiaCreate: {
+            title: string;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            /** Format: date-time */
+            scheduled_for?: string | null;
+            is_independent_assessor?: boolean;
+        };
+        DpiaUpdate: {
+            title?: string;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            /** Format: date-time */
+            scheduled_for?: string | null;
+            /** Format: date-time */
+            conducted_at?: string | null;
+            is_independent_assessor?: boolean;
+            summary?: string | null;
+            outcome?: string | null;
+            /** Format: uuid */
+            report_evidence_id?: string | null;
+            /** Format: date-time */
+            next_due_at?: string | null;
+        };
+        DpiaTransition: {
+            to_status: components["schemas"]["DpiaStatus"];
+        };
+        DpiaPage: {
+            data: components["schemas"]["Dpia"][];
+            next_cursor: string | null;
+        };
+        /** @enum {string} */
+        RetentionTrigger: "FROM_COLLECTION" | "PURPOSE_COMPLETION" | "LAST_INTERACTION" | "CONTRACT_END" | "CONSENT_WITHDRAWAL" | "STATUTORY_PERIOD" | "MANUAL_REVIEW";
+        RetentionRule: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            trigger: components["schemas"]["RetentionTrigger"];
+            retention_period_days: number | null;
+            /** @description The statute */
+            legal_basis: string;
+            minimum_retention_note: string | null;
+            /** @description True only where Rule 8(2) advance erasure intimation applies. */
+            requires_advance_notice: boolean;
+            advance_notice_hours: number | null;
+            review_interval_days: number | null;
+            is_active: boolean;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            /**
+             * Format: date-time
+             * @description Null unless approved
+             */
+            next_review_due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description At least one of retention_period_days or review_interval_days is required. advance_notice_hours is required when requires_advance_notice is true and not allowed otherwise. */
+        RetentionRuleCreate: {
+            name: string;
+            description?: string | null;
+            trigger: components["schemas"]["RetentionTrigger"];
+            retention_period_days?: number | null;
+            legal_basis: string;
+            minimum_retention_note?: string | null;
+            requires_advance_notice?: boolean;
+            advance_notice_hours?: number | null;
+            review_interval_days?: number | null;
+        };
+        /** @description Any subset of the create fields, plus is_active. Changing the content of an approved rule clears its approval. */
+        RetentionRuleUpdate: {
+            name?: string;
+            description?: string | null;
+            trigger?: components["schemas"]["RetentionTrigger"];
+            retention_period_days?: number | null;
+            legal_basis?: string;
+            minimum_retention_note?: string | null;
+            requires_advance_notice?: boolean;
+            advance_notice_hours?: number | null;
+            review_interval_days?: number | null;
+            is_active?: boolean;
+        };
+        RetentionRulePage: {
+            data: components["schemas"]["RetentionRule"][];
+            next_cursor: string | null;
+        };
+        LegalHold: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            reason: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "RELEASED";
+            /** Format: uuid */
+            subject_id: string | null;
+            /** Format: uuid */
+            data_asset_id: string | null;
+            /** Format: uuid */
+            processing_activity_id: string | null;
+            scope_description: string | null;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            released_at: string | null;
+            /** Format: uuid */
+            created_by_id: string;
+            /** Format: uuid */
+            released_by_id: string | null;
+        };
+        /** @description A hold needs a scope - a subject, a data asset, a processing activity or a written description. A hold with no target covers the whole workspace. */
+        LegalHoldCreate: {
+            name: string;
+            /** @description No personal data. */
+            reason: string;
+            /**
+             * Format: uuid
+             * @description Pseudonymous data principal id.
+             */
+            subject_id?: string | null;
+            /** Format: uuid */
+            data_asset_id?: string | null;
+            /** Format: uuid */
+            processing_activity_id?: string | null;
+            scope_description?: string | null;
+        };
+        LegalHoldPage: {
+            data: components["schemas"]["LegalHold"][];
+            next_cursor: string | null;
+        };
+        /** @enum {string} */
+        EvidenceType: "FILE" | "URL" | "SYSTEM_RECORD" | "ATTESTATION" | "SCREENSHOT";
+        /** @enum {string} */
+        EvidenceStatus: "SUBMITTED" | "IN_REVIEW" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "SUPERSEDED";
+        UploadStart: {
+            file_name: string;
+            size_bytes: number;
+            /** @description SHA-256 of the file */
+            sha256: string;
+        };
+        UploadStarted: {
+            /** Format: uuid */
+            file_object_id: string;
+            upload: {
+                /** @constant */
+                method: "PUT";
+                /** Format: uri */
+                url: string;
+                headers: {
+                    [key: string]: string;
+                };
+            };
+            /** @description Seconds the signed URL stays valid. */
+            expires_in: number;
+        };
+        /** @description Exactly one of control_id, task_id or finding_id. */
+        EvidenceLinkTarget: {
+            /** Format: uuid */
+            control_id?: string;
+            /** Format: uuid */
+            task_id?: string;
+            /** Format: uuid */
+            finding_id?: string;
+        };
+        /** @description FILE and SCREENSHOT need file_object_id (your own upload, used once). URL needs an http(s) url. SYSTEM_RECORD and ATTESTATION need neither. */
+        EvidenceCreate: {
+            title: string;
+            description?: string | null;
+            evidence_type: components["schemas"]["EvidenceType"];
+            /** Format: uuid */
+            file_object_id?: string;
+            /** Format: uri */
+            url?: string;
+            source: string;
+            /** Format: date-time */
+            collected_at: string;
+            scope_description?: string | null;
+            /** Format: date-time */
+            expires_at?: string | null;
+            links?: components["schemas"]["EvidenceLinkTarget"][];
+        };
+        Evidence: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string | null;
+            evidence_type: components["schemas"]["EvidenceType"];
+            /** Format: uuid */
+            file_object_id: string | null;
+            url: string | null;
+            source: string;
+            /** Format: date-time */
+            collected_at: string;
+            scope_description: string | null;
+            sha256: string;
+            status: components["schemas"]["EvidenceStatus"];
+            /** Format: uuid */
+            submitted_by_id: string;
+            /** Format: date-time */
+            submitted_at: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            file: {
+                display_name: string;
+                mime_type: string;
+                size_bytes: number;
+                /** @enum {string} */
+                scan_status: "PENDING" | "CLEAN" | "INFECTED" | "ERROR";
+            } | null;
+            links: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                control_id: string | null;
+                /** Format: uuid */
+                task_id: string | null;
+                /** Format: uuid */
+                finding_id: string | null;
+            }[];
+            latest_review: {
+                /** @enum {string} */
+                decision: "APPROVED" | "REJECTED";
+                rationale: string;
+                /** Format: uuid */
+                reviewer_user_id: string;
+                /** Format: date-time */
+                valid_until: string | null;
+                /** Format: date-time */
+                reviewed_at: string;
+            } | null;
+        };
+        EvidencePage: {
+            data: components["schemas"]["Evidence"][];
+            next_cursor: string | null;
+        };
+        EvidenceReviewInput: {
+            /** @enum {string} */
+            decision: "APPROVED" | "REJECTED";
+            rationale: string;
+            /**
+             * Format: date-time
+             * @description Approval only. The evidence expires on this date.
+             */
+            valid_until?: string | null;
+        };
+        EvidenceDownload: {
+            /** Format: uri */
+            url: string;
+            expires_in: number;
+        };
+        /** @enum {string} */
+        DataAssetType: "APPLICATION" | "DATABASE" | "FILE_STORE" | "SAAS_SERVICE" | "DEVICE" | "PAPER_RECORDS" | "OTHER";
+        DataAsset: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            asset_type: components["schemas"]["DataAssetType"];
+            description: string | null;
+            /** @description Where the data originates, e.g. a signup form. */
+            source: string | null;
+            /** Format: uuid */
+            department_id: string | null;
+            /** Format: uuid */
+            owner_user_id: string | null;
+            /** Format: uuid */
+            classification_id: string | null;
+            /** Format: uuid */
+            hosting_vendor_id: string | null;
+            storage_location: string | null;
+            hosting_country_code: string | null;
+            safeguards: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "RETIRED";
+            data_element_ids: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DataAssetCreate: {
+            name: string;
+            asset_type: components["schemas"]["DataAssetType"];
+            description?: string | null;
+            source?: string | null;
+            /** Format: uuid */
+            department_id?: string | null;
+            /**
+             * Format: uuid
+             * @description An ACTIVE member of this workspace.
+             */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            classification_id?: string | null;
+            /** Format: uuid */
+            hosting_vendor_id?: string | null;
+            storage_location?: string | null;
+            hosting_country_code?: string | null;
+            safeguards?: string | null;
+            data_element_ids?: string[];
+        };
+        /** @description Any subset of the create fields, plus `status`. `data_element_ids` replaces the whole list. */
+        DataAssetUpdate: {
+            name?: string;
+            asset_type?: components["schemas"]["DataAssetType"];
+            description?: string | null;
+            source?: string | null;
+            /** Format: uuid */
+            department_id?: string | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            classification_id?: string | null;
+            /** Format: uuid */
+            hosting_vendor_id?: string | null;
+            storage_location?: string | null;
+            hosting_country_code?: string | null;
+            safeguards?: string | null;
+            data_element_ids?: string[];
+            /** @enum {string} */
+            status?: "ACTIVE" | "RETIRED";
+        };
+        DataAssetPage: {
+            data: components["schemas"]["DataAsset"][];
+            next_cursor: string | null;
+        };
+        DataAssetImport: {
+            /** @description The CSV text (UTF-8). */
+            csv: string;
+        };
+        DataAssetImportResult: {
+            imported: number;
+        };
+        ImportRejected: {
+            error: {
+                /** @constant */
+                code: "import_rejected";
+                message: string;
+                /** Format: uuid */
+                request_id: string;
+                details: {
+                    errors: {
+                        /** @description File line number. The header is line 1. 0 = the file as a whole. */
+                        row: number;
+                        column: string | null;
+                        /** @description e.g. required, invalid_value, duplicate_name, name_exists, unknown_department, unknown_owner. */
+                        code: string;
+                    }[];
+                };
+            };
+        };
+        Classification: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** @enum {string} */
+            risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ClassificationCreate: {
+            name: string;
+            description?: string | null;
+            /** @enum {string} */
+            risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        };
+        ClassificationUpdate: {
+            name?: string;
+            description?: string | null;
+            /** @enum {string} */
+            risk_level?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        };
+        ClassificationPage: {
+            data: components["schemas"]["Classification"][];
+            next_cursor: string | null;
+        };
+        /** @enum {string} */
+        RopaStatus: "DRAFT" | "IN_REVIEW" | "APPROVED" | "ARCHIVED";
+        /** @enum {string} */
+        LawfulGround: "CONSENT" | "LEGITIMATE_USE";
+        /**
+         * @description Section 7 clause. The legal owner confirms which one applies; the platform does not decide.
+         * @enum {string}
+         */
+        LegitimateUseClause: "S7_A" | "S7_B" | "S7_C" | "S7_D" | "S7_E" | "S7_F" | "S7_G" | "S7_H" | "S7_I";
+        Ropa: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            /** Format: uuid */
+            purpose_id: string | null;
+            lawful_ground: components["schemas"]["LawfulGround"];
+            legitimate_use_clause: components["schemas"]["LegitimateUseClause"] | null;
+            ground_rationale: string | null;
+            data_principal_categories: string[];
+            involves_children_data: boolean;
+            involves_cross_border: boolean;
+            cross_border_country_codes: string[];
+            /** Format: uuid */
+            department_id: string | null;
+            /** Format: uuid */
+            owner_user_id: string | null;
+            /** Format: uuid */
+            retention_rule_id: string | null;
+            status: components["schemas"]["RopaStatus"];
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: date-time */
+            next_review_at: string | null;
+            data_asset_ids: string[];
+            data_element_ids: string[];
+            recipient_ids: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description LEGITIMATE_USE needs legitimate_use_clause; CONSENT must not carry one. cross_border_country_codes is required when involves_cross_border is true and must be empty otherwise. */
+        RopaCreate: {
+            name: string;
+            description?: string | null;
+            /**
+             * Format: uuid
+             * @description An ACTIVE purpose of this workspace (D2).
+             */
+            purpose_id: string;
+            lawful_ground: components["schemas"]["LawfulGround"];
+            legitimate_use_clause?: components["schemas"]["LegitimateUseClause"] | null;
+            ground_rationale?: string | null;
+            data_principal_categories?: string[];
+            involves_children_data?: boolean;
+            involves_cross_border?: boolean;
+            cross_border_country_codes?: string[];
+            /** Format: uuid */
+            department_id?: string | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            retention_rule_id?: string | null;
+            /** Format: date-time */
+            next_review_at?: string | null;
+            data_asset_ids: string[];
+            data_element_ids?: string[];
+            recipient_ids?: string[];
+        };
+        /** @description Any subset of the create fields. Link lists replace the whole list. The status is changed through /ropa/{id}/transitions. */
+        RopaUpdate: {
+            name?: string;
+            description?: string | null;
+            /** Format: uuid */
+            purpose_id?: string;
+            lawful_ground?: components["schemas"]["LawfulGround"];
+            legitimate_use_clause?: components["schemas"]["LegitimateUseClause"] | null;
+            ground_rationale?: string | null;
+            data_principal_categories?: string[];
+            involves_children_data?: boolean;
+            involves_cross_border?: boolean;
+            cross_border_country_codes?: string[];
+            /** Format: uuid */
+            department_id?: string | null;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: uuid */
+            retention_rule_id?: string | null;
+            /** Format: date-time */
+            next_review_at?: string | null;
+            data_asset_ids?: string[];
+            data_element_ids?: string[];
+            recipient_ids?: string[];
+        };
+        RopaTransition: {
+            to_status: components["schemas"]["RopaStatus"];
+        };
+        RopaPage: {
+            data: components["schemas"]["Ropa"][];
+            next_cursor: string | null;
+        };
+        RopaExport: {
+            file_name: string;
+            content_type: string;
+            /** @description CSV text. Cells that could run as spreadsheet formulas are prefixed with an apostrophe. */
+            csv: string;
+            row_count: number;
+        };
+        Recipient: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            recipient_type: "DATA_PROCESSOR" | "DATA_FIDUCIARY" | "GOVERNMENT_AUTHORITY" | "INTERNAL_TEAM" | "OTHER";
+            /** Format: uuid */
+            vendor_id: string | null;
+            country_code: string | null;
+            description: string | null;
+        };
+        RecipientCreate: {
+            name: string;
+            /** @enum {string} */
+            recipient_type: "DATA_PROCESSOR" | "DATA_FIDUCIARY" | "GOVERNMENT_AUTHORITY" | "INTERNAL_TEAM" | "OTHER";
+            /** Format: uuid */
+            vendor_id?: string | null;
+            country_code?: string | null;
+            description?: string | null;
+        };
+        RecipientPage: {
+            data: components["schemas"]["Recipient"][];
+            next_cursor: string | null;
+        };
+        /** @enum {string} */
+        CaseType: "retention_review" | "erasure" | "breach" | "rights" | "grievance" | "register_review";
+        /** @enum {string} */
+        CaseCreatableType: "retention_review" | "erasure" | "breach" | "register_review";
+        /** @enum {string} */
+        CaseEventKind: "created" | "transition" | "reopen" | "escalate";
+        Case: {
+            /** Format: uuid */
+            id: string;
+            case_type: components["schemas"]["CaseType"];
+            /** @description Workflow state. The allowed values depend on `case_type`. */
+            status: string;
+            /** @description Short label. No personal data. */
+            title: string;
+            /** Format: uuid */
+            assignee_user_id: string | null;
+            /** Format: date-time */
+            due_at: string | null;
+            reopen_count: number;
+            escalation_level: number;
+            /** @description e.g. retention_rule, incident. */
+            source_type: string | null;
+            /** Format: uuid */
+            source_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CaseCreate: {
+            case_type: components["schemas"]["CaseCreatableType"];
+            title: string;
+            /** Format: uuid */
+            assignee_user_id?: string | null;
+            /** Format: date-time */
+            due_at?: string | null;
+            source_type?: string | null;
+            /** Format: uuid */
+            source_id?: string | null;
+        };
+        CaseTransition: {
+            to_status: string;
+            /** @description Required for refusals, rejections, failures and cancellations. */
+            reason?: string;
+            /**
+             * Format: uuid
+             * @description Required when assigning.
+             */
+            assignee_user_id?: string;
+            /**
+             * Format: uuid
+             * @description Required to approve an erasure.
+             */
+            approver_user_id?: string;
+            /**
+             * Format: uuid
+             * @description Required to block an erasure by a legal hold.
+             */
+            blocking_hold_id?: string;
+            /**
+             * Format: uuid
+             * @description Required to complete an erasure.
+             */
+            confirmation_evidence_id?: string;
+        };
+        CaseReason: {
+            reason: string;
+            /**
+             * Format: uuid
+             * @description New owner when escalating.
+             */
+            assignee_user_id?: string;
+        };
+        CaseEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            case_id: string;
+            kind: components["schemas"]["CaseEventKind"];
+            from_status: string | null;
+            to_status: string;
+            /** Format: uuid */
+            actor_user_id: string;
+            reason: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        CasePage: {
+            data: components["schemas"]["Case"][];
+            next_cursor: string | null;
+        };
+        CaseEventPage: {
+            data: components["schemas"]["CaseEvent"][];
+            next_cursor: string | null;
         };
     };
     responses: {
@@ -1048,6 +3551,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description A referenced record does not exist in this workspace, or a business rule was broken. `details` names fields and rule codes only, never submitted values. */
+        Unprocessable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["UnprocessableEnvelope"];
             };
         };
         /** @description Rate limited. See `Retry-After`. */
@@ -1486,6 +3998,34 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    listDataAssets: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "ACTIVE" | "RETIRED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAssetPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     createDataAsset: {
         parameters: {
             query?: never;
@@ -1498,7 +4038,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["DataAssetCreate"];
             };
         };
         responses: {
@@ -1508,9 +4048,253 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["DataAsset"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    importDataAssets: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataAssetImport"];
+            };
+        };
+        responses: {
+            /** @description Imported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAssetImportResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description Rejected */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportRejected"];
+                };
+            };
+        };
+    };
+    getDataAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAsset"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDataAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataAssetUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAsset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listClassifications: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassificationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createClassification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassificationCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Classification"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getClassification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Classification"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateClassification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassificationUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Classification"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listRopa: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "DRAFT" | "IN_REVIEW" | "APPROVED" | "ARCHIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RopaPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createRopaEntry: {
@@ -1525,7 +4309,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["RopaCreate"];
             };
         };
         responses: {
@@ -1535,9 +4319,212 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Ropa"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    exportRopa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RopaExport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getRopa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ropa"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRopa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RopaUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ropa"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionRopa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RopaTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ropa"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listRecipients: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipientPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createRecipient: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listRetentionRules: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRulePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createRetentionRule: {
@@ -1552,7 +4539,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["RetentionRuleCreate"];
             };
         };
         responses: {
@@ -1562,9 +4549,261 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["RetentionRule"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getRetentionRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRule"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRetentionRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionRuleUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    approveRetentionRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRule"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reviewRetentionRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionRule"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listLegalHolds: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "ACTIVE" | "RELEASED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createLegalHold: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    releaseLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHold"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listVendors: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "PROPOSED" | "ACTIVE" | "UNDER_REVIEW" | "OFFBOARDED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createVendor: {
@@ -1579,7 +4818,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["VendorCreate"];
             };
         };
         responses: {
@@ -1589,9 +4828,896 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Vendor"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendor"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendor"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendor"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listVendorContracts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorContractList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVendorContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorContractCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorContract"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listVendorAssessments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAssessmentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVendorAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorAssessmentCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorAssessment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listRisks: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "IDENTIFIED" | "ASSESSED" | "TREATING" | "ACCEPTED" | "CLOSED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createRisk: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listDpias: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "SCHEDULED" | "IN_PROGRESS" | "IN_REVIEW" | "APPROVED" | "REJECTED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DpiaPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createDpia: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DpiaCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dpia"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getDpia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dpia"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDpia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DpiaUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dpia"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionDpia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DpiaTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dpia"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listErasure: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "PENDING_REVIEW" | "BLOCKED_BY_HOLD" | "AWAITING_ADVANCE_NOTICE" | "APPROVED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasurePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createErasure: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    recheckErasureHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    recordErasureAdvanceNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    approveErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    startErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    completeErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureComplete"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    failErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureReason"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    cancelErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureReason"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    reopenErasure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureReason"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    createErasureProcessorTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ErasureProcessorTasks"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listIncidents: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "REPORTED" | "TRIAGE" | "CONFIRMED_BREACH" | "NOT_A_BREACH" | "CONTAINED" | "NOTIFYING" | "CLOSED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createIncident: {
@@ -1606,7 +5732,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["IncidentCreate"];
             };
         };
         responses: {
@@ -1616,9 +5742,280 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Incident"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    recordIncidentExtension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentExtension"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listIncidentActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentActionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addIncidentAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentActionCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentAction"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listIncidentNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentNotificationList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    draftIncidentNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentNotificationCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentNotification"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    transitionIncidentNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentNotificationTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentNotification"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     listControls: {
@@ -1674,6 +6071,63 @@ export interface operations {
             };
         };
     };
+    startEvidenceUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadStart"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadStarted"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    listEvidence: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "SUBMITTED" | "IN_REVIEW" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "SUPERSEDED";
+                control_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidencePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     createEvidence: {
         parameters: {
             query?: never;
@@ -1686,7 +6140,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GenericCreate"];
+                "application/json": components["schemas"]["EvidenceCreate"];
             };
         };
         responses: {
@@ -1696,9 +6150,129 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreatedResource"];
+                    "application/json": components["schemas"]["Evidence"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    linkEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceLinkTarget"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    reviewEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceReviewInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    downloadEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceDownload"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     createReport: {
@@ -1753,6 +6327,715 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedResource"];
                 };
             };
+        };
+    };
+    listCases: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                case_type?: components["schemas"]["CaseType"];
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listCaseEvents: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseEventPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    transitionCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reopenCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseReason"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    escalateCase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseReason"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAudits: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "PLANNED" | "FIELDWORK" | "REPORTING" | "CLOSED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAudit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Audit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Audit"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Audit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Audit"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listFindings: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: "OPEN" | "REMEDIATION" | "RETEST" | "CLOSED" | "RISK_ACCEPTED";
+                audit_id?: string;
+                control_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createFinding: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    getFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    transitionFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingTransition"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    retestFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingRetest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Finding"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listDataFlows: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                asset_id?: string;
+                recipient_id?: string;
+                cross_border?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFlowPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createDataFlow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataFlowCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFlow"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    exportDataFlows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RopaExport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getDataFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFlow"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteDataFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFlowDeleted"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDataFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataFlowUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataFlow"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     eventConsentGranted: {
@@ -1985,6 +7268,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MembershipRevokedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventEvidenceInvalidated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceInvalidatedEvent"];
             };
         };
         responses: {

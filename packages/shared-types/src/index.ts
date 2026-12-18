@@ -30,6 +30,7 @@ export const EVENT_TYPES = [
   'deletion_task.completed',
   'membership.revoked',
   'report.ready',
+  'evidence.invalidated',
 ] as const satisfies readonly EventType[];
 
 // Compile-time check that EVENT_TYPES covers the whole EventType enum.
@@ -50,6 +51,7 @@ export interface EventByType {
   'deletion_task.completed': Schemas['DeletionTaskCompletedEvent'];
   'membership.revoked': Schemas['MembershipRevokedEvent'];
   'report.ready': Schemas['ReportReadyEvent'];
+  'evidence.invalidated': Schemas['EvidenceInvalidatedEvent'];
 }
 
 export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
@@ -68,4 +70,5 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'deletion_task.completed': 1,
   'membership.revoked': 1,
   'report.ready': 1,
+  'evidence.invalidated': 1,
 });

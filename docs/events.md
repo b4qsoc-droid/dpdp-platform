@@ -89,6 +89,7 @@ events drive workers and notifications.
 | `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                       | null          | `deletion_task_id`, `records_deleted`                                                         | no      |
 | `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                   | null          | `membership_id`, `role`                                                                       | no      |
 | `report.ready`                   | 1   | D1    | An export / report job finishes                                     | null          | `report_id`, `job_id`                                                                         | no      |
+| `evidence.invalidated`           | 1   | D3    | Accepted evidence expired, or an accepted item was rejected         | null          | `evidence_id`, `reason` (`EXPIRED` or `REJECTED`), `control_ids`                              | no      |
 
 The catalogue reflects the blueprint's P0 flows (consent capture and withdrawal, T05 "signed
 webhook retried safely"; rights and grievance cases; retention and erasure; incidents; reports).

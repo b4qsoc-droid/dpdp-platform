@@ -129,7 +129,7 @@ dpdp-platform/
 │  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
 │  ├─ privacy/             Privacy centre, rights, grievances, nominations (D2)
 │  ├─ web-sdk/             Browser SDK (versioned, framework-free) (D2)
-│  ├─ governance/          Inventory, RoPA, retention, erasure, vendors, risk, breach (D3)
+│  ├─ governance/          Inventory, RoPA, retention, erasure, vendors, risk, breach (D3)  [created: case engine skeleton]
 │  ├─ compliance/          Catalogue, assessments, controls, evidence, readiness, reports (D1/D3)
 │  └─ integrations/        Connector framework, webhook signing, credential vault access (D1)
 ├─ templates/              GRC-approved template content (25 essential templates)
