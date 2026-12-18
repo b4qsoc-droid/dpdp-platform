@@ -201,11 +201,12 @@ jobs:
       - name: End-to-end tests (production build, worker, own database dpdp_test_e2e)
         run: pnpm e2e
 
-  # Builds the four images (web, worker, migrator, operations) exactly as a deploy would and scans them with Trivy.
+  # Builds the four images (web, worker, migrator, operations) exactly as a deploy would, smoke-tests them on
+  # the staging stack, and scans them with Trivy.
   # Fails on any HIGH or CRITICAL vulnerability that has a fix available, and on Dockerfile
   # misconfiguration of HIGH or CRITICAL severity. Findings with no fix yet are reported, not blocking.
   image-scan:
-    name: Build images and scan (Trivy)
+    name: Build images, smoke test, scan (Trivy)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -225,6 +226,12 @@ jobs:
 
       - name: Build the operations (backup and restore) image
         run: docker build -f infrastructure/backup/Dockerfile -t dpdp-ops:ci infrastructure/backup
+
+      # Starts the built images on the staging Compose stack (without ClamAV, random secrets) and checks
+      # that migrate + reference data succeed, web /api/ready and worker /ready are ready, the worker renders
+      # a PDF, and the worker logs no error. This is what proves the worker image's slimmed dependencies.
+      - name: Smoke test the images (staging stack, /ready of web and worker)
+        run: bash infrastructure/staging/smoke-test.sh dpdp-web:ci dpdp-worker:ci dpdp-migrate:ci
 
       - name: Trivy scan of the Dockerfiles and configuration (HIGH, CRITICAL)
         run: >-

@@ -32,8 +32,8 @@ RUN --mount=type=cache,id=dpdp-pnpm-store,target=/pnpm-store \
 # The worker imports @dpdp/auth (for the SMTP mailer), whose dependency tree also pulls in packages the
 # worker never loads: Next.js and its compiler, the Prisma CLI and its studio/dev tooling, sharp, React and
 # the type packages (about 600 MB). Remove them from the image. Dangling links are harmless: nothing
-# imports them. Checked by starting the worker in the staging Compose stack (every module the worker loads
-# resolves, and a PDF renders); no CI job does that yet, so re-check after a dependency change.
+# imports them. CI proves it on every change: infrastructure/staging/smoke-test.sh starts this image and
+# checks /ready (the worker loads every module it uses at start) and renders a PDF.
 RUN cd node_modules/.pnpm \
  && rm -rf 'next@'* '@next+'* '@img+'* '@playwright+'* 'playwright@'* 'prisma@'* '@prisma+studio-core'* \
            '@prisma+dev@'* '@prisma+engines@'* '@electric-sql+'* 'effect@'* 'elkjs@'* 'caniuse-lite@'* \
