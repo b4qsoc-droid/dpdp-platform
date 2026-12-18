@@ -2,13 +2,32 @@
 
 | Field    | Value                                                                                                                                                         |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status   | **Section 3.1 (`cases`, `case_events`) is applied** in migration `20261218130000_case_engine` and awaits D1 review. Everything else here is still a proposal. |
+| Status   | **Nothing here is applied.** The `cases`/`case_events` migration was reverted on 18 Dec (see "Decision needed"). Everything else is still a proposal. |
 | Author   | D3 (Data Governance)                                                                                                                                          |
 | Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                                  |
 | Date     | 17 Dec 2026                                                                                                                                                   |
 
 CLAUDE.md rule 4: schema changes go through a PR that D1 reviews. This file lists what D3 found
 and what it would like to add, so D1 can accept, change or reject it before any migration exists.
+
+## Decision needed: one source of truth for case status
+
+The `cases` / `case_events` tables (3.1) duplicate state that already lives elsewhere on `develop`:
+`privacy_requests` + `privacy_request_events` and `grievances` + `grievance_events` (D2),
+`incidents` (`IncidentStatus`, M26) and `deletion_tasks` (M23). Two tables holding the status of one
+request would drift. The migration and the shared-types case contract were therefore reverted. The pure
+state machine (`packages/governance/src/cases`) and its tests stay.
+
+**Option A (recommended): the state machine stays a library.** Each module keeps its own table and
+status column and calls the library for legal transitions and reason rules. No schema change, no
+shared table; D2 adopts the library when it wants to. Cost: no single cross-module "all cases" query;
+a dashboard has to union the per-module tables.
+
+**Option B: a shared `cases` table** replaces the per-module status columns. One history and one
+query, but it migrates D2's `privacy_requests`/`grievances` and D3's `incidents`/`deletion_tasks`
+and changes D2's contract. Needs Yash (schema) and Rohit (D2 tables) to agree first.
+
+Neither option is implemented. Until a decision is made, D3 behaves as in option A.
 
 ## 1. What already exists (reused, nothing duplicated)
 
@@ -40,7 +59,7 @@ and what it would like to add, so D1 can accept, change or reject it before any 
 
 ## 3. Proposed additions (Prisma, for review)
 
-### 3.1 `cases` and `case_events`
+### 3.1 `cases` and `case_events` (reverted, not applied; see "Decision needed")
 
 ```prisma
 enum CaseType {

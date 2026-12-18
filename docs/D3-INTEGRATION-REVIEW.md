@@ -14,7 +14,7 @@ PostgreSQL with RLS. One test also runs against the real local object store.
 
 | Module             | Built                                                                                                                                                 | Doc                                         |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Case engine        | State machine (pure logic, 20 tests) and `cases` / `case_events` tables (migration `20261218130000`, **D1 review pending**). No DB-backed service yet | `proposals/D3-case-engine-schema.md`        |
+| Case engine        | State machine library only (pure logic, 20 tests). The `cases` tables were reverted; decision pending in the proposal | `proposals/D3-case-engine-schema.md`        |
 | M17, M19, M20, M21 | Inventory, categories, RoPA, data flows                                                                                                               | `M17-...`, `M19-M20-...`, `M30-M21-M39-...` |
 | M22, M23           | Retention rules, legal holds, erasure                                                                                                                 | `M22-...`, `M23-M26-...`                    |
 | M24, M25, M26      | Vendors, risk, DPIA, breach                                                                                                                           | `M24-M25-...`, `M23-M26-...`                |
@@ -47,7 +47,7 @@ grievance cases (D2's tables and flows).
 4. **Malware scanner.** The `files` queue must call `recordScanResult(db, ctx, storage, fileObjectId, result)`.
    Until then no uploaded file can be approved or downloaded.
 5. **Readiness engine** consuming `evidence.invalidated` (T10).
-6. **Schema review** of `docs/proposals/D3-case-engine-schema.md`. `cases`/`case_events` are applied and need review; still open: import batches,
+6. **Schema review** of `docs/proposals/D3-case-engine-schema.md`. `cases`/`case_events` were reverted (decision A or B needed, see the proposal); still open: import batches,
    `case_id` on erasure and incident rows, evidence links to cases and vendors, an `inventory`/`retention` RBAC key (D3 reuses `ropa` today).
 7. **Personal-data columns.** Vendor contact e-mail, DPIA assessor name and audit lead name are plain text.
    They are not stored by D3 until an encrypted column exists.
@@ -60,7 +60,7 @@ grievance cases (D2's tables and flows).
   event and all governance operations.
 - `eslint.config.mjs`: governance tests may import `@dpdp/database/test-support`.
 - `apps/worker` (governance jobs and reminders), `packages/database` (two discovery functions, `cases` and
-  `case_events`, `verify-security` checks K1-K4), `packages/shared-types` (case contract).
+  `verify-security`).
 - AWS SDK pinned to 3.1191.0 so install passes without any release-age exclusion.
 - D3 writes `controls` and `control_status_events` (existing columns) when evidence is invalidated.
 - Idempotency helper and storage code live in `packages/governance`: promote to shared packages if D2 needs them.
@@ -86,5 +86,5 @@ grievance cases (D2's tables and flows).
 ## 7. Suggested next steps for D3
 
 1. D1 review of the PR; then items 1, 2 and 4 above unblock real T02 runs.
-2. Build the DB-backed case service implementing `CaseEnginePort`.
+2. Settle the case-engine decision (proposal, option A or B) with D1 and D2.
 3. Once `apps/web` exists: HTTP-level cross-tenant tests, then the UI pages for the P0 modules (M17, M20, M29, M38).

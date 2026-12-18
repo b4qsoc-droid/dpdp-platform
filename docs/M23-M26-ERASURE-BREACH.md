@@ -15,8 +15,8 @@ Both modules take every status change from the case engine's state machine (`cas
 types `erasure` and `breach`). The engine guards the transitions and the required facts (an approver,
 a hold reference, deletion evidence, a reason). The status still lives in the existing
 `deletion_tasks.status` and `incidents.status` columns (option B in the schema proposal), so no
-schema change is needed. The history is in `audit_events`. A generic `case_events` history needs D1's
-approval of the proposal.
+schema change is needed. The history is in `audit_events`. A generic `case_events` history is not built
+(see the proposal's decision section).
 
 ## M23 Erasure (T08)
 
@@ -84,7 +84,7 @@ Consultants have no access to incidents. Auditors read only. Another tenant alwa
 
 - **No worker or scheduler exists**, so nothing yet turns the due dates into reminders. The tasks carry
   the due dates for D1's `reminders` queue.
-- **No `case_events` table** (proposal pending): history is in audit events and the incident action log.
+- **No `case_events` table** (reverted; see the proposal's decision section): history is in audit events and the incident action log.
 - A `records_deleted` count is entered by the operator. The platform cannot verify it.
 - The deletion evidence only has to exist and not be rejected, expired or superseded. It does not have to
   be reviewed (`ACCEPTED`) first: reviewing it is a separate step (M38).
