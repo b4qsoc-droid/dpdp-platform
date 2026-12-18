@@ -24,7 +24,8 @@ export const LAWFUL_GROUND_LABEL: Record<Schemas['LawfulGround'], string> = {
 };
 
 /** The clause letter only. Which clause applies is for the legal owner to confirm. */
-export const clauseLabel = (clause: string) => `Section 7 clause (${clause.slice(-1).toLowerCase()})`;
+export const clauseLabel = (clause: string) =>
+  `Section 7 clause (${clause.slice(-1).toLowerCase()})`;
 
 export const EVIDENCE_STATUS_LABEL: Record<Schemas['EvidenceStatus'], string> = {
   SUBMITTED: 'Submitted',
@@ -56,7 +57,8 @@ export const SCAN_MEANING: Record<string, string> = {
     'Not scanned yet. No malware scanner is connected to this platform yet, so this file cannot be approved or downloaded.',
   CLEAN: 'The file passed the malware scan.',
   INFECTED: 'The scan found malware. The file was deleted and cannot be approved.',
-  ERROR: 'The scan did not complete. The file stays in quarantine and cannot be approved or downloaded.',
+  ERROR:
+    'The scan did not complete. The file stays in quarantine and cannot be approved or downloaded.',
 };
 
 /** Row-level codes of a refused CSV import (docs/M17-DATA-INVENTORY.md). */
