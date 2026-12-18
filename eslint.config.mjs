@@ -43,7 +43,11 @@ export default tseslint.config(
   {
     // Route tests and the local test-site seed script write through the owner client (test-support);
     // contexts are still never minted here.
-    files: ['packages/consent/test/**', 'packages/consent/scripts/seed-test-site.ts'],
+    files: [
+      'packages/consent/test/**',
+      'packages/consent/scripts/seed-test-site.ts',
+      'packages/privacy/test/**',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -53,7 +57,7 @@ export default tseslint.config(
   },
   {
     // Test bootstrap only: points the role-bound clients at the throwaway test database.
-    files: ['packages/consent/test/support/setup.ts'],
+    files: ['packages/consent/test/support/setup.ts', 'packages/privacy/test/support/setup.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

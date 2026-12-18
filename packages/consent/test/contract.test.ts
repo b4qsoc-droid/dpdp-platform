@@ -14,6 +14,7 @@ import { createConsentRoutes } from '../src/index.js';
 interface Operation {
   'x-status': string;
   'x-owner'?: string;
+  tags?: string[];
   'x-permission'?: { action: string; module: string };
   security?: Record<string, string[]>[];
 }
@@ -33,7 +34,11 @@ describe('OpenAPI contract (D2 routes)', () => {
     for (const [path, item] of Object.entries(spec.paths)) {
       for (const method of METHODS) {
         const op = item[method];
-        if (op?.['x-status'] === 'implemented' && op['x-owner'] === 'D2') {
+        if (
+          op?.['x-status'] === 'implemented' &&
+          op['x-owner'] === 'D2' &&
+          !op.tags?.includes('privacy')
+        ) {
           documented.set(`${method.toUpperCase()} ${path}`, op);
         }
       }

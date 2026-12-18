@@ -1099,6 +1099,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/privacy-centre": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenants privacy centre settings. */
+        get: operations["getPrivacyCentre"];
+        /**
+         * Create or change the privacy centre (slug, display name, branding).
+         * @description The slug cannot change while the centre is published (409). Branding is validated against an allow-list.
+         *     Audited as `privacy_centre.updated`.
+         */
+        put: operations["putPrivacyCentre"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/privacy-centre/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish the privacy centre.
+         * @description 400 unless the tenant has a privacy contact (name and email) and at least one PUBLISHED notice. Audited.
+         */
+        post: operations["publishPrivacyCentre"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/privacy-centre/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take the privacy centre offline. */
+        post: operations["unpublishPrivacyCentre"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public, tenant-branded privacy centre.
+         * @description No session. Unknown and unpublished slugs return the same 404. Rate limited per IP hash and per slug.
+         */
+        get: operations["getPublicPrivacyCentre"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/notices/{noticeVersionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exact stored content of a PUBLISHED notice version. */
+        get: operations["getPublicNoticeVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/verify/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a one-time code to an email address.
+         * @description Always 202 with the same body shape whether or not the email is known. Only EMAIL_OTP exists in Phase 1; PHONE_OTP returns 501.
+         *     Code: 6 digits, valid 10 minutes, 5 attempts.
+         */
+        post: operations["startPortalVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/verify/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the code for a 30 minute portal session.
+         * @description Sets an HttpOnly, Secure, SameSite=Strict cookie `dpdp_portal`. State-changing calls need `X-CSRF-Token`.
+         */
+        post: operations["completePortalVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/me/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current consent decisions of the verified Data Principal. */
+        get: operations["listPortalConsents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/privacy-centres/{slug}/me/consents/{purposeId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw consent for one purpose (verified portal session).
+         * @description Cookie session plus `X-CSRF-Token`. Source PRIVACY_CENTRE; stays available while a tenant is suspended.
+         */
+        post: operations["withdrawPortalConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/privacy-requests": {
         parameters: {
             query?: never;
@@ -2102,6 +2276,100 @@ export interface components {
         CreatedResource: {
             /** Format: uuid */
             id: string;
+        };
+        /** @description Allow-list only. No HTML, CSS, URLs or free text. */
+        PrivacyCentreBranding: {
+            /** Format: uuid */
+            logo_file_id?: string;
+            primary_color?: string;
+            accent_color?: string;
+        };
+        PrivacyCentreSettings: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            display_name: string;
+            branding: components["schemas"]["PrivacyCentreBranding"];
+            is_published: boolean;
+            /** Format: date-time */
+            published_at: string | null;
+        };
+        UpdatePrivacyCentreRequest: {
+            slug: string;
+            display_name: string;
+            branding?: components["schemas"]["PrivacyCentreBranding"];
+        };
+        PublicPrivacyCentre: {
+            display_name: string;
+            branding: components["schemas"]["PrivacyCentreBranding"];
+            privacy_contact: {
+                name: string | null;
+                email: string | null;
+                phone: string | null;
+            };
+            notices: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+                locale: string;
+                version: number;
+            }[];
+            /** @description Configured grievance response period in days (at most 90). A number, not legal text. */
+            grievance_sla_days: number;
+        };
+        PublicNoticeVersion: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            locale: string;
+            version: number;
+            /** Format: date-time */
+            published_at: string | null;
+            /** @description Exact stored structured content. */
+            content: {
+                [key: string]: unknown;
+            };
+        };
+        PortalVerifyStartRequest: {
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            purpose: "manage_consent" | "privacy_request" | "grievance";
+            /**
+             * @default EMAIL_OTP
+             * @enum {string}
+             */
+            method: "EMAIL_OTP" | "PHONE_OTP";
+        };
+        PortalVerifyStartResponse: {
+            /** Format: uuid */
+            verification_id: string;
+            expires_in_seconds: number;
+        };
+        PortalVerifyCompleteRequest: {
+            /** Format: uuid */
+            verification_id: string;
+            code: string;
+        };
+        PortalSession: {
+            /** @description Send as X-CSRF-Token on every state-changing call. */
+            csrf_token: string;
+            /** @enum {string} */
+            purpose: "manage_consent" | "privacy_request" | "grievance";
+            expires_in_seconds: number;
+        };
+        PortalConsentList: {
+            data: {
+                /** Format: uuid */
+                purpose_id: string;
+                purpose_key: string;
+                purpose_name: string;
+                purpose_version: number;
+                /** @enum {string} */
+                decision: "GRANTED" | "DECLINED" | "WITHDRAWN";
+                /** Format: date-time */
+                decided_at: string;
+            }[];
         };
         /** @enum {string} */
         ApplicationEnvironment: "DEVELOPMENT" | "STAGING" | "PRODUCTION";
@@ -4923,6 +5191,274 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getPrivacyCentre: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putPrivacyCentre: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePrivacyCentreRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishPrivacyCentre: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unpublishPrivacyCentre: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPublicPrivacyCentre: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPrivacyCentre"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getPublicNoticeVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                noticeVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicNoticeVersion"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    startPortalVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalVerifyStartRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalVerifyStartResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            /** @description PHONE_OTP is not implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    completePortalVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalVerifyCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listPortalConsents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalConsentList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    withdrawPortalConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                purposeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentReceipt"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     createPrivacyRequest: {

@@ -35,6 +35,8 @@ export interface ConsentRuntime {
   hasher: LookupHasher;
   redis: Redis;
   limiter: RedisRateLimiter;
+  /** Public origin of the app (PUBLIC_BASE_URL). Enables notice_url once a privacy centre is published. */
+  publicBaseUrl?: string | undefined;
 }
 
 /** subjects.ref_hash: HMAC(LOOKUP_HMAC_KEY, refType ":" client reference). The raw value is never stored. */

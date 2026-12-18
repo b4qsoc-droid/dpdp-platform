@@ -272,10 +272,14 @@ export function captureRoutes(rt: ConsentRuntime) {
             },
           },
         });
-        return { version, categories };
+        const centre = await db.privacyCentre.findFirst({
+          where: { tenantId: ctx.tenantId, isPublished: true },
+          select: { slug: true },
+        });
+        return { version, categories, centreSlug: centre?.slug ?? null };
       });
       if (!config) throw new HttpError(404, 'no_published_notice', 'No notice is published');
-      const { version, categories } = config;
+      const { version, categories, centreSlug } = config;
 
       const { token, expiresAt } = signSdkToken(hasher, {
         application_id: ctx.applicationId,
@@ -291,8 +295,11 @@ export function captureRoutes(rt: ConsentRuntime) {
         locale: version.locale,
         sdk_token: token,
         sdk_token_expires_at: iso(expiresAt),
-        // The standalone notice page is served by the privacy centre (M14), which does not exist yet.
-        notice_url: null,
+        // The standalone notice page is served by the published privacy centre (M14), if any.
+        notice_url:
+          centreSlug && rt.publicBaseUrl
+            ? `${rt.publicBaseUrl.replace(/\/+$/, '')}/p/${centreSlug}/notices/${version.id}`
+            : null,
         cookie_categories: categories.map((c) => ({
           key: c.key,
           name: c.name,

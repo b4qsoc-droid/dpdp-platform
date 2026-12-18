@@ -35,6 +35,19 @@ M12 cookie scanner · M13 website scanner · M31 guardian consent (live child pr
 - Unknown or declined = deny. Withdrawal flips validation to deny and queues work via the outbox.
 - Never pre-tick optional purposes. Receipts point at the exact notice version shown.
 
+### Data Principal subject convention (privacy centre, M14)
+
+The privacy centre verifies an email address by one-time code, then finds that person's consent by
+hashing the **normalised email** (trimmed, lower-case). The portal session binds
+`HMAC(LOOKUP_HMAC_KEY, "subject_ref\0email:" + email)` and looks consent up under two stored subjects:
+
+- `ref_type` `CLIENT_REF` (what `POST /consent/events` stores): the client backend must send the
+  **normalised email as `subject_ref`** for the portal to find that person's consent. Any other
+  identifier (customer id, an already-hashed value) is invisible to the portal.
+- `ref_type` `EMAIL` (legacy CSV imports that use `EMAIL` as `ref_type`).
+
+The consent API has no `ref_type` field yet (question for D1), so `email:` cannot be sent literally.
+
 ## Day plan
 
 | Date   | Work                                                                                                                        |

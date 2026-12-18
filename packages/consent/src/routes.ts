@@ -21,6 +21,8 @@ export interface ConsentRoutesOptions {
   redis: Redis;
   /** Encrypts staged legacy-import rows. Defaults to LocalKeyProvider.fromEnv(), created on first use. */
   cipher?: EnvelopeCipher;
+  /** PUBLIC_BASE_URL, for notice_url in GET /sdk/config. Without it notice_url stays null. */
+  publicBaseUrl?: string;
 }
 
 /**
@@ -33,6 +35,7 @@ export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinit
     hasher,
     redis: options.redis,
     limiter: new RedisRateLimiter(options.redis),
+    publicBaseUrl: options.publicBaseUrl,
   };
   let cipher = options.cipher;
   return [

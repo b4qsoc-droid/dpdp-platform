@@ -108,6 +108,14 @@ const off = dpdp.on('change', (consent) => {});
 document.addEventListener('dpdp:consent-change', (e) => e.detail.consent);
 ```
 
+## Subject reference and the privacy centre
+
+To let a Data Principal manage consent in the privacy centre, identify them to the SDK and your backend
+with their **normalised email** (trimmed, lower-case) as the subject reference. The privacy centre
+verifies the email by one-time code and matches consent recorded under that exact value (stored as an
+HMAC, never the address). Other identifiers are not found by the portal. `identify()` stays self-declared
+by the page; only the portal's email verification proves control of the address.
+
 ## Content Security Policy
 
 No inline style attributes and no `eval`. The stylesheet is a constructed stylesheet (not subject to

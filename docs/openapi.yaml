@@ -792,6 +792,125 @@ components:
       required: [id]
       properties:
         id: { type: string, format: uuid }
+    # ---- M14 Privacy centre and Data Principal identity (D2, implemented) ----
+    PrivacyCentreBranding:
+      type: object
+      additionalProperties: false
+      description: Allow-list only. No HTML, CSS, URLs or free text.
+      properties:
+        logo_file_id: { type: string, format: uuid }
+        primary_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        accent_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+    PrivacyCentreSettings:
+      type: object
+      required: [id, slug, display_name, branding, is_published, published_at]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        display_name: { type: string }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+        is_published: { type: boolean }
+        published_at: { type: [string, 'null'], format: date-time }
+    UpdatePrivacyCentreRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, display_name]
+      properties:
+        slug:
+          {
+            type: string,
+            minLength: 3,
+            maxLength: 40,
+            pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$',
+          }
+        display_name: { type: string, minLength: 2, maxLength: 120 }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+    PublicPrivacyCentre:
+      type: object
+      required: [display_name, branding, privacy_contact, notices, grievance_sla_days]
+      properties:
+        display_name: { type: string }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+        privacy_contact:
+          type: object
+          required: [name, email, phone]
+          properties:
+            name: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
+            phone: { type: [string, 'null'] }
+        notices:
+          type: array
+          items:
+            type: object
+            required: [id, title, locale, version]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              locale: { type: string }
+              version: { type: integer }
+        grievance_sla_days:
+          type: integer
+          description: Configured grievance response period in days (at most 90). A number, not legal text.
+    PublicNoticeVersion:
+      type: object
+      required: [id, title, locale, version, published_at, content]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        locale: { type: string }
+        version: { type: integer }
+        published_at: { type: [string, 'null'], format: date-time }
+        content:
+          {
+            type: object,
+            additionalProperties: true,
+            description: Exact stored structured content.,
+          }
+    PortalVerifyStartRequest:
+      type: object
+      additionalProperties: false
+      required: [email, purpose]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        purpose: { type: string, enum: [manage_consent, privacy_request, grievance] }
+        method: { type: string, enum: [EMAIL_OTP, PHONE_OTP], default: EMAIL_OTP }
+    PortalVerifyStartResponse:
+      type: object
+      required: [verification_id, expires_in_seconds]
+      properties:
+        verification_id: { type: string, format: uuid }
+        expires_in_seconds: { type: integer }
+    PortalVerifyCompleteRequest:
+      type: object
+      additionalProperties: false
+      required: [verification_id, code]
+      properties:
+        verification_id: { type: string, format: uuid }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+    PortalSession:
+      type: object
+      required: [csrf_token, purpose, expires_in_seconds]
+      properties:
+        csrf_token:
+          { type: string, description: Send as X-CSRF-Token on every state-changing call. }
+        purpose: { type: string, enum: [manage_consent, privacy_request, grievance] }
+        expires_in_seconds: { type: integer }
+    PortalConsentList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [purpose_id, purpose_key, purpose_name, purpose_version, decision, decided_at]
+            properties:
+              purpose_id: { type: string, format: uuid }
+              purpose_key: { type: string }
+              purpose_name: { type: string }
+              purpose_version: { type: integer }
+              decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+              decided_at: { type: string, format: date-time }
     # ---- M07 Applications and keys, M08 Purposes, M09 Notices (D2, implemented) ----
     ApplicationEnvironment:
       type: string
@@ -3629,6 +3748,263 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  # ---- M14 Privacy centre and Data Principal identity (D2, implemented) ----
+  /privacy-centre:
+    get:
+      operationId: getPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'The tenants privacy centre settings.'
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: putPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Create or change the privacy centre (slug, display name, branding).'
+      description: |
+        The slug cannot change while the centre is published (409). Branding is validated against an allow-list.
+        Audited as `privacy_centre.updated`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/UpdatePrivacyCentreRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /privacy-centre/publish:
+    post:
+      operationId: publishPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Publish the privacy centre.'
+      description: |
+        400 unless the tenant has a privacy contact (name and email) and at least one PUBLISHED notice. Audited.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /privacy-centre/unpublish:
+    post:
+      operationId: unpublishPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Take the privacy centre offline.'
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /public/privacy-centres/{slug}:
+    get:
+      operationId: getPublicPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Public, tenant-branded privacy centre.'
+      description: |
+        No session. Unknown and unpublished slugs return the same 404. Rate limited per IP hash and per slug.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PublicPrivacyCentre' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/notices/{noticeVersionId}:
+    get:
+      operationId: getPublicNoticeVersion
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Exact stored content of a PUBLISHED notice version.'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - {
+            name: noticeVersionId,
+            in: path,
+            required: true,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PublicNoticeVersion' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/verify/start:
+    post:
+      operationId: startPortalVerification
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Send a one-time code to an email address.'
+      description: |
+        Always 202 with the same body shape whether or not the email is known. Only EMAIL_OTP exists in Phase 1; PHONE_OTP returns 501.
+        Code: 6 digits, valid 10 minutes, 5 attempts.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json: { schema: { $ref: '#/components/schemas/PortalVerifyStartRequest' } },
+          }
+      responses:
+        '202':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalVerifyStartResponse' } },
+            }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '501':
+          {
+            description: PHONE_OTP is not implemented,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+          }
+  /public/privacy-centres/{slug}/verify/complete:
+    post:
+      operationId: completePortalVerification
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Exchange the code for a 30 minute portal session.'
+      description: |
+        Sets an HttpOnly, Secure, SameSite=Strict cookie `dpdp_portal`. State-changing calls need `X-CSRF-Token`.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/PortalVerifyCompleteRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PortalSession' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/consents:
+    get:
+      operationId: listPortalConsents
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Current consent decisions of the verified Data Principal.'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalConsentList' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/consents/{purposeId}/withdraw:
+    post:
+      operationId: withdrawPortalConsent
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Withdraw consent for one purpose (verified portal session).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. Source PRIVACY_CENTRE; stays available while a tenant is suspended.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: purposeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   # ------------------------------------------------------------------ planned (blueprint section 15)
   /privacy-requests:
     post:
