@@ -107,6 +107,8 @@ export interface Permission {
    * It still needs the module entitlement and the credential's own permission.
    */
   essentialRights?: boolean;
+  /** The route touches only the caller's own rows (see Resource.ownData). Tenant routes only. */
+  ownData?: boolean;
 }
 
 export type RouteDefinition =
@@ -136,6 +138,7 @@ const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
 const resourceOf = (permission: Permission) => ({
   module: permission.module,
   ...(permission.essentialRights ? { essentialRights: true } : {}),
+  ...(permission.ownData ? { ownData: true } : {}),
 });
 
 export function defineRoute<S extends z.ZodType | undefined = undefined>(

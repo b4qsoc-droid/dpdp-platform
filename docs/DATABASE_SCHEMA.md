@@ -1,13 +1,13 @@
 # Database schema: shared design for all modules
 
-| Field      | Value                                                                                                                                                                                                                                                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                            |
-| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                       |
-| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` |
-| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                    |
-| Verified   | `pnpm db:verify-security` → 34/34 checks pass (17 Dec 2026, local Docker)                                                                                                                                                                                    |
-| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                               |
+| Field      | Value                                                                                                                                                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                                                             |
+| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                                                        |
+| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` · `…_outbox_relay_notifications` |
+| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                                                     |
+| Verified   | `pnpm db:verify-security` → 37/37 checks pass (18 Dec 2026, local Docker)                                                                                                                                                                                                                     |
+| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                                                                |
 
 The ER diagram is in `docs/ER_DIAGRAM.md` (Step 9).
 
@@ -139,6 +139,30 @@ EXPIRED are frozen. `tenants.suspended_from_status` remembers the status to rest
 `app_platform_tenant_audit(...)` (`SECURITY DEFINER`, `EXECUTE` for `dpdp_platform` only) is the one
 way staff write to a tenant ledger: it accepts only `support_access.requested`, requires active
 staff, and checks that the grant belongs to that staff member and tenant.
+
+Outbox, relay and notifications (migration `…_outbox_relay_notifications`, M33):
+
+- `outbox_events` gained `next_attempt_at` (retry schedule) and `dead_lettered_at` (relay gave up), with
+  CHECK `ck_outbox_not_both_dispatched_and_dead`. `dpdp_app` is now SELECT and INSERT only on it: a tenant
+  context can append events but never edit or delete them. `app_apply_tenant_rls()` lists the table as
+  restricted so re-running it keeps this.
+- `last_error` on `outbox_events`, `notifications` and `job_runs` is CHECK-constrained to a short machine
+  code (`^[a-z0-9_]{1,64}$`), so a message (and any address inside it) cannot be stored there.
+- The relay has no tenant before it claims an event, so it works through `SECURITY DEFINER` functions
+  (`EXECUTE` for `dpdp_app` only, ids and counters returned, never the payload):
+  `app_outbox_claim(limit)` (`FOR UPDATE SKIP LOCKED`, due and not dispatched or dead-lettered),
+  `app_outbox_resolve(id, 'dispatched' | 'retry' | 'dead', error, retry_at)` (never reopens a dispatched
+  event), `app_reminder_candidates(now, windows…)` (trials ending soon, support requests nearing the 24 h
+  lapse; ids only) and `app_notification_email(tenant, user)` (the address of an ACTIVE member of the
+  current tenant, or of staff with a grant there; requires `app.tenant_id` to match; held in memory only).
+- `app_platform_outbox(...)` (`EXECUTE` for `dpdp_platform` only) is the one way staff write a tenant
+  outbox event. It accepts only `tenant.suspended`, `tenant.reactivated`, `subscription.changed` and
+  `support_access.requested`, requires active staff, and for support requests checks grant ownership.
+- Policy `tenant_trial_only_insert` (RESTRICTIVE, INSERT, `dpdp_app`) on `subscriptions`: a tenant context may
+  only start a `TRIALING` subscription on a plan with `is_trial = true`. Paid plans and ACTIVE status are
+  set by staff only (checks B22, B23; S12 covers the outbox grants).
+- `notifications` has the unique key `(tenant_id, dedupe_key)`: events and reminders insert with
+  `skipDuplicates`, so a redelivered event or a repeated reminder run creates nothing new.
 
 Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`,
 `processing_decisions`, `privacy_request_events`, `grievance_events`, `control_status_events`,

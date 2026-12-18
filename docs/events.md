@@ -1,11 +1,11 @@
 # Events: outbox catalogue and envelope
 
-| Field   | Value                                                                                                                                                                                                                         |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | v1 contract. Producers are built by the owning module. M02 (D1) emits `tenant.created` and `invitation.*`; D2 emits `notice.published`, `consent.granted`, `consent.declined`, `consent.withdrawn`; the rest do not emit yet. |
-| Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section                                                                                                                                        |
-| Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)                                                                                                                                       |
-| Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync                                                                                                                                |
+| Field   | Value                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status  | v1 contract. Producers are built by the owning module. D1 emits `tenant.created`, `invitation.*`, `tenant.suspended`, `tenant.reactivated`, `subscription.changed` and `support_access.*` today; D2 emits `notice.published`, `consent.granted`, `consent.declined` and `consent.withdrawn`; the rest do not emit yet. The relay and the notification consumer are built (`apps/worker`); webhook delivery is not. |
+| Schemas | `docs/openapi.yaml` → `components.schemas.*Event` and the top-level `webhooks` section                                                                                                                                                                                                                                                                                                                             |
+| Types   | `@dpdp/shared-types` (`EventType`, `EVENT_TYPES`, `EventEnvelope<T>`, `EVENT_VERSIONS`)                                                                                                                                                                                                                                                                                                                            |
+| Checks  | `packages/shared-types/test/contracts.test.ts` keeps this file, the spec and the types in sync                                                                                                                                                                                                                                                                                                                     |
 
 ## 1. Why an outbox
 
@@ -75,24 +75,38 @@ Every event, internal or delivered by webhook, has this shape:
 `Webhook` = may be delivered to client webhook endpoints that subscribe to it. Internal-only
 events drive workers and notifications.
 
-| Type                             | Ver | Owner | Trigger                                                                                                             | `subject_ref` | `data`                                                                                        | Webhook |
-| -------------------------------- | --- | ----- | ------------------------------------------------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------------- | ------- |
-| `consent.granted`                | 1   | D2    | Consent event with decision GRANTED is recorded                                                                     | subject       | `consent_event_id`, `purpose_id`, `purpose_version_id`, `notice_version_id`, `application_id` | yes     |
-| `consent.declined`               | 1   | D2    | Consent event with decision DECLINED is recorded                                                                    | subject       | same as `consent.granted`                                                                     | yes     |
-| `consent.withdrawn`              | 1   | D2    | Withdrawal recorded (`POST /consent/withdraw`, privacy centre, API)                                                 | subject       | same as `consent.granted`                                                                     | yes     |
-| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards). **Emitted** by `POST /notices/{id}/publish`, same transaction | null          | `notice_id`, `notice_version_id`, `locale`                                                    | yes     |
-| `privacy_request.created`        | 1   | D2    | A verified rights request is opened                                                                                 | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
-| `privacy_request.status_changed` | 1   | D2    | A guarded state transition of a rights request                                                                      | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
-| `grievance.created`              | 1   | D2    | A grievance is opened                                                                                               | subject       | `case_id`, `case_type`, `due_at`                                                              | yes     |
-| `grievance.status_changed`       | 1   | D2    | A guarded state transition of a grievance                                                                           | subject       | `case_id`, `from_status`, `to_status`                                                         | yes     |
-| `incident.created`               | 1   | D3    | An incident / personal data breach record is opened                                                                 | null          | `incident_id`, `severity`                                                                     | no      |
-| `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                                                                       | null          | `deletion_task_id`, `records_deleted`                                                         | no      |
-| `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                                                                   | null          | `membership_id`, `role`                                                                       | no      |
-| `report.ready`                   | 1   | D1    | An export / report job finishes                                                                                     | null          | `report_id`, `job_id`                                                                         | no      |
-| `tenant.created`                 | 1   | D1    | A workspace is provisioned (`POST /tenants`)                                                                        | null          | `tenant_id`, `membership_id`, `subscription_id`, `plan_id`, `default_controls_seeded`         | no      |
-| `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)                                                             | null          | `invitation_id`, `role`, `expires_at`                                                         | no      |
-| `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated                                                      | null          | `invitation_id`, `membership_id`, `role`                                                      | no      |
-| `invitation.revoked`             | 1   | D1    | An invitation is revoked by an admin or replaced by a newer one                                                     | null          | `invitation_id`, `role`, `reason` (`REVOKED_BY_ADMIN` \| `REPLACED`)                          | no      |
+| Type                             | Ver | Owner | Trigger                                                                                                             | `subject_ref` | `data`                                                                                                                                                           | Webhook |
+| -------------------------------- | --- | ----- | ------------------------------------------------------------------------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `consent.granted`                | 1   | D2    | Consent event with decision GRANTED is recorded                                                                     | subject       | `consent_event_id`, `purpose_id`, `purpose_version_id`, `notice_version_id`, `application_id`                                                                    | yes     |
+| `consent.declined`               | 1   | D2    | Consent event with decision DECLINED is recorded                                                                    | subject       | same as `consent.granted`                                                                                                                                        | yes     |
+| `consent.withdrawn`              | 1   | D2    | Withdrawal recorded (`POST /consent/withdraw`, privacy centre, API)                                                 | subject       | same as `consent.granted`                                                                                                                                        | yes     |
+| `notice.published`               | 1   | D2    | A notice version is published (immutable afterwards). **Emitted** by `POST /notices/{id}/publish`, same transaction | null          | `notice_id`, `notice_version_id`, `locale`                                                                                                                       | yes     |
+| `privacy_request.created`        | 1   | D2    | A verified rights request is opened                                                                                 | subject       | `case_id`, `case_type`, `due_at`                                                                                                                                 | yes     |
+| `privacy_request.status_changed` | 1   | D2    | A guarded state transition of a rights request                                                                      | subject       | `case_id`, `from_status`, `to_status`                                                                                                                            | yes     |
+| `grievance.created`              | 1   | D2    | A grievance is opened                                                                                               | subject       | `case_id`, `case_type`, `due_at`                                                                                                                                 | yes     |
+| `grievance.status_changed`       | 1   | D2    | A guarded state transition of a grievance                                                                           | subject       | `case_id`, `from_status`, `to_status`                                                                                                                            | yes     |
+| `incident.created`               | 1   | D3    | An incident / personal data breach record is opened                                                                 | null          | `incident_id`, `severity`                                                                                                                                        | no      |
+| `deletion_task.completed`        | 1   | D3    | A retention or erasure deletion task finishes                                                                       | null          | `deletion_task_id`, `records_deleted`                                                                                                                            | no      |
+| `membership.revoked`             | 1   | D1    | A workspace membership is revoked                                                                                   | null          | `membership_id`, `role`                                                                                                                                          | no      |
+| `report.ready`                   | 1   | D1    | An export / report job finishes                                                                                     | null          | `report_id`, `job_id`                                                                                                                                            | no      |
+| `tenant.created`                 | 1   | D1    | A workspace is provisioned (`POST /tenants`)                                                                        | null          | `tenant_id`, `membership_id`, `subscription_id`, `plan_id`, `default_controls_seeded`                                                                            | no      |
+| `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)                                                             | null          | `invitation_id`, `role`, `expires_at`                                                                                                                            | no      |
+| `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated                                                      | null          | `invitation_id`, `membership_id`, `role`                                                                                                                         | no      |
+| `invitation.revoked`             | 1   | D1    | An invitation is revoked by an admin or replaced by a newer one                                                     | null          | `invitation_id`, `role`, `reason` (`REVOKED_BY_ADMIN` \| `REPLACED`)                                                                                             | no      |
+| `tenant.suspended`               | 1   | D1    | Super Admin suspends a workspace                                                                                    | null          | `tenant_id`, `previous_status`                                                                                                                                   | no      |
+| `tenant.reactivated`             | 1   | D1    | Super Admin reactivates a suspended workspace                                                                       | null          | `tenant_id`, `restored_status`                                                                                                                                   | no      |
+| `subscription.changed`           | 1   | D1    | Super Admin activates a plan, extends a trial, sets/removes an entitlement override                                 | null          | `change` (`PLAN_ACTIVATED` \| `TRIAL_EXTENDED` \| `OVERRIDE_SET` \| `OVERRIDE_REMOVED`), `subscription_id`, `plan_id`, `feature_key` (null where not applicable) | no      |
+| `support_access.requested`       | 1   | D1    | Platform staff request time-bound access to a workspace                                                             | null          | `grant_id`, `requested_duration_minutes`                                                                                                                         | no      |
+| `support_access.approved`        | 1   | D1    | A client admin approves a request                                                                                   | null          | `grant_id`, `allow_write`, `expires_at`                                                                                                                          | no      |
+| `support_access.denied`          | 1   | D1    | A client admin denies a request                                                                                     | null          | `grant_id`                                                                                                                                                       | no      |
+| `support_access.revoked`         | 1   | D1    | A client admin revokes a live grant                                                                                 | null          | `grant_id`                                                                                                                                                       | no      |
+
+The M01/M03 events (`tenant.suspended`, `tenant.reactivated`, `subscription.changed`, `support_access.*`)
+are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason, a plan
+note, an override reason, the staff member's reason text or any name. When platform staff cause the
+event (suspend, reactivate, subscription change, support request) the actor is `PLATFORM_STAFF` and the
+row is written through `app_platform_outbox()`; when a tenant admin decides a support request the actor
+is that `USER`.
 
 `tenant.created` and `invitation.*` are internal (M02 onboarding). `data` carries ids, enum values, a
 count and an ISO timestamp only: never the invitee's email, the tenant name or the slug. The
@@ -129,5 +143,45 @@ catalogue and travel as `due_at`.
 - Receivers must treat `consent.withdrawn` as authoritative and stop processing for that purpose
   (blueprint: "verify consent revocation at client").
 
-These delivery rules are the contract the integrations work (D1) implements. None of it is
-built yet.
+These delivery rules are the contract the integrations work (D1) implements. Webhook delivery is
+not built yet; section 6 describes what is.
+
+## 6. Outbox relay and notification consumer (`apps/worker`)
+
+Built in M33. Start it with `pnpm worker:start` (needs Postgres, Redis and, for email, SMTP/Mailpit).
+
+1. **Relay.** Every second (configurable) a pass claims up to 100 undispatched events with
+   `FOR UPDATE SKIP LOCKED` through `app_outbox_claim()` (a `SECURITY DEFINER` function that returns
+   ids only; the payload is never read outside a tenant context). Each event is added to the BullMQ
+   queue `outbox-events` with **the event id as the job id**, and `app_outbox_resolve(…,'dispatched')`
+   runs in the same transaction, so two relays never hold the same row and a crash between the add and
+   the commit only repeats an add that BullMQ ignores. Each event therefore enters the queue once.
+2. **Retry and dead-letter.** A failed publish records a machine code in `last_error`, increments
+   `attempts` and sets `next_attempt_at` (1 s, 2 s, 4 s, … capped at 5 min). After 8 attempts the row gets
+   `dead_lettered_at` and is ignored by the relay; it needs an operator. `last_error` columns accept
+   only `[a-z0-9_]{1,64}` (CHECK), never message text.
+3. **Consumer.** Jobs on `outbox-events` run `withTenantJob(systemJobPayload(tenantId), …)`, read the
+   payload and map the event to notifications (§7). BullMQ retries a job 5 times with exponential
+   backoff; the consumer is idempotent (notification `dedupe_key`), so at-least-once delivery cannot
+   create a second notification. Events of a CLOSED tenant are dropped, not retried.
+4. **job_runs.** Every job is recorded in `job_runs` (queue, name, job id, status, attempts, ids only).
+
+## 7. Who is notified (M33)
+
+| Event                                          | Recipients                           | Channels      | Template                   |
+| ---------------------------------------------- | ------------------------------------ | ------------- | -------------------------- |
+| `tenant.created`                               | the creator                          | IN_APP, EMAIL | `workspace_ready`          |
+| `invitation.created`                           | CLIENT_ADMINs other than the inviter | IN_APP        | `invitation_issued`        |
+| `support_access.requested`                     | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_access_requested` |
+| `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`  |
+| trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`             |
+| support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`  |
+
+The invitee's own email is not sent from the worker: the single-use token is only known to the request
+that creates the invitation, which sends it (M02). Other events produce no notification.
+
+Email content is fixed per template: no workspace name, no person's name or address, no reason text. Links
+point only at `APP_BASE_URL`. The recipient address is read at send time through
+`app_notification_email()` (active member of the current tenant, or the staff member holding a grant
+there) and is never stored in a job, a delivery row or a log. Delivery history lives on the
+`notifications` row: `status`, `attempts`, `last_error` (code) and `sent_at`.

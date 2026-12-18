@@ -38,6 +38,13 @@ export interface Resource {
    * or offboarding (blueprint DFD L2 onboarding states).
    */
   essentialRights?: boolean;
+  /**
+   * The route reads or updates only the caller's OWN rows (their notifications). Any ACTIVE member of
+   * the workspace may do it whatever their role grants, and neither the module entitlement nor the
+   * subscription write-block applies. Tenant status still does (a suspended tenant's members cannot
+   * write), MFA still does, and platform staff under a support grant never qualify.
+   */
+  ownData?: boolean;
 }
 
 export type Decision =
@@ -192,6 +199,7 @@ function moduleEntitlement(
 /** Platform staff inside a tenant under a support grant: read, plus create/update only if allowed. */
 function supportCan(ctx: TenantRequestContext, action: Action, resource: Resource): Decision {
   if (!ctx.mfa) return deny('mfa_required');
+  if (resource.ownData) return deny('role_not_permitted'); // staff have no membership, so no own data
   const entitlement = moduleEntitlement(ctx, resource);
   if (entitlement) return entitlement;
   const allowed: readonly Action[] = ctx.support?.allowWrite
@@ -209,6 +217,7 @@ function tenantUserCan(ctx: TenantRequestContext, action: Action, resource: Reso
   if (!ctx.role) return deny('role_not_permitted');
   const decision = memberCan(ctx, ctx.role, action, resource);
   if (!decision.allowed) return decision;
+  if (resource.ownData) return ALLOW;
   return subscriptionDecision(ctx.billing, action, resource) ?? ALLOW;
 }
 
@@ -219,6 +228,9 @@ function memberCan(
   resource: Resource,
 ): Decision {
   if (MFA_REQUIRED_ROLES.has(role) && !ctx.mfa) return deny('mfa_required');
+  if (resource.ownData) {
+    return action === 'read' || action === 'update' ? ALLOW : deny('role_not_permitted');
+  }
   const entitlement = moduleEntitlement(ctx, resource);
   if (entitlement) return entitlement;
   if (action === 'delete' && NO_DELETE_MODULES.has(resource.module)) {

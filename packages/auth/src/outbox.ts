@@ -5,6 +5,9 @@
  */
 import {
   assertSafeAuditMetadata,
+  isUuid,
+  type PlatformContext,
+  type PlatformDb,
   type Prisma,
   type TenantContext,
   type TenantDb,
@@ -44,4 +47,31 @@ export async function writeOutboxEvent<T extends EventType>(
     },
     select: { id: true },
   });
+}
+
+/** Events platform staff may write for a tenant (must match app_platform_outbox in migration 0008). */
+export type PlatformOutboxType =
+  'tenant.suspended' | 'tenant.reactivated' | 'subscription.changed' | 'support_access.requested';
+
+/**
+ * Outbox event caused by platform staff. dpdp_platform has no table access to tenant data, so the row
+ * is written by the SECURITY DEFINER function app_platform_outbox(), which accepts four event types,
+ * checks that the caller is active staff and (for support requests) that the grant is theirs. Call it
+ * in the same withPlatform transaction as the change and its audit row.
+ */
+export async function writePlatformOutboxEvent<T extends PlatformOutboxType>(
+  db: PlatformDb,
+  ctx: PlatformContext,
+  tenantId: string,
+  input: OutboxEventInput<T>,
+): Promise<void> {
+  if (!isUuid(tenantId) || !isUuid(input.aggregateId)) {
+    throw new TypeError('tenantId and aggregateId must be UUIDs');
+  }
+  const data: unknown = input.data;
+  assertSafeAuditMetadata(data);
+  const json = JSON.stringify(data);
+  const version = EVENT_VERSIONS[input.type];
+  void ctx; // the actor is taken from app.user_id inside the function, not from the caller
+  await db.$executeRaw`SELECT app_platform_outbox(${tenantId}::uuid, ${input.type}, ${input.aggregateType}, ${input.aggregateId}::uuid, ${version}::integer, ${json}::jsonb)`;
 }

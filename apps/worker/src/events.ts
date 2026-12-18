@@ -1,0 +1,169 @@
+/**
+ * Outbox event consumer: maps an event to notification rows (docs/events.md section 7) and queues the
+ * email deliveries. Runs inside withTenantJob, so every query is under the event's tenant. It is
+ * idempotent: a retry or a second delivery of the same event creates no second notification.
+ */
+import { isUuid, withTenantJob, type TenantContext, type TenantDb } from '@dpdp/database';
+import type { Job } from 'bullmq';
+import type { WorkerEnv } from './env.js';
+import { PermanentJobError, toSafeError } from './errors.js';
+import { recordJobRun } from './job-runs.js';
+import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
+import { QUEUES, deliveryJobOptions, type EventJobData, type Queues } from './queues.js';
+
+interface StoredEvent {
+  id: string;
+  eventType: string;
+  payload: unknown;
+}
+
+function field(obj: unknown, key: string): unknown {
+  return typeof obj === 'object' && obj !== null
+    ? (obj as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/** Who is told about this event, and how. Unknown event types are not notified. */
+async function specsFor(
+  db: TenantDb,
+  ctx: TenantContext,
+  event: StoredEvent,
+): Promise<NotifySpec[]> {
+  const actor = field(event.payload, 'actor');
+  const actorId = field(actor, 'id');
+  const actorUser = field(actor, 'type') === 'USER' && isUuid(actorId) ? actorId : null;
+  const data = field(event.payload, 'data');
+  const base = (template: NotifySpec['template']) => `evt:${event.id}:${template}`;
+
+  switch (event.eventType) {
+    case 'tenant.created':
+      return actorUser
+        ? [
+            {
+              userId: actorUser,
+              template: 'workspace_ready',
+              channels: ['IN_APP', 'EMAIL'],
+              dedupe: base('workspace_ready'),
+              relatedType: 'tenant',
+              relatedId: ctx.tenantId,
+            },
+          ]
+        : [];
+    case 'invitation.created': {
+      const invitationId = field(data, 'invitation_id');
+      const admins = (await clientAdminIds(db, ctx)).filter((id) => id !== actorUser);
+      return admins.map((userId) => ({
+        userId,
+        template: 'invitation_issued' as const,
+        channels: ['IN_APP'] as const,
+        dedupe: base('invitation_issued'),
+        ...(isUuid(invitationId) ? { relatedType: 'invitation', relatedId: invitationId } : {}),
+      }));
+    }
+    case 'support_access.requested': {
+      const grantId = field(data, 'grant_id');
+      const admins = await clientAdminIds(db, ctx);
+      return admins.map((userId) => ({
+        userId,
+        template: 'support_access_requested' as const,
+        channels: ['IN_APP', 'EMAIL'] as const,
+        dedupe: base('support_access_requested'),
+        ...(isUuid(grantId) ? { relatedType: 'support_access_grant', relatedId: grantId } : {}),
+      }));
+    }
+    case 'support_access.approved': {
+      const grantId = field(data, 'grant_id');
+      if (!isUuid(grantId)) return [];
+      const grant = await db.supportAccessGrant.findFirst({
+        where: { id: grantId, tenantId: ctx.tenantId },
+        select: { staffUserId: true },
+      });
+      // The requesting staff member hears about it by email only; they have no inbox in the tenant.
+      return grant
+        ? [
+            {
+              userId: grant.staffUserId,
+              template: 'support_access_approved',
+              channels: ['EMAIL'],
+              dedupe: base('support_access_approved'),
+              relatedType: 'support_access_grant',
+              relatedId: grantId,
+            },
+          ]
+        : [];
+    }
+    default:
+      return [];
+  }
+}
+
+export interface EventOutcome {
+  created: number;
+  deliveriesQueued: number;
+}
+
+export async function processEvent(
+  job: Pick<Job<EventJobData>, 'data' | 'id' | 'attemptsMade' | 'opts'>,
+  env: WorkerEnv,
+  queues: Queues,
+): Promise<EventOutcome> {
+  const payload = {
+    tenantId: job.data.tenantId,
+    requestId: job.data.requestId,
+    triggeredBy: job.data.triggeredBy,
+  };
+  const jobId = String(job.id ?? job.data.outboxEventId);
+  const summary = { outboxEventId: job.data.outboxEventId, eventType: job.data.eventType };
+  const attempts = job.attemptsMade + 1;
+  const last = attempts >= (job.opts.attempts ?? 1);
+  try {
+    await recordJobRun(payload, {
+      queue: QUEUES.events,
+      jobName: 'outbox-event',
+      jobId,
+      status: 'RUNNING',
+      attempts,
+      summary,
+    });
+    const result = await withTenantJob(payload, async (db, ctx) => {
+      const event = await db.outboxEvent.findFirst({
+        where: { id: job.data.outboxEventId, tenantId: ctx.tenantId },
+        select: { id: true, eventType: true, payload: true },
+      });
+      if (!event) throw new PermanentJobError('event_not_found');
+      const specs = await specsFor(db, ctx, event);
+      return createNotifications(db, ctx, specs);
+    });
+    // After the commit. If this fails, the job is retried: the rows exist, still QUEUED, so they are
+    // found again here and queued; BullMQ ignores a second add with the same job id.
+    for (const id of result.pendingEmailIds) {
+      await queues.delivery.add(
+        'send-email',
+        { ...payload, notificationId: id },
+        deliveryJobOptions(env, id),
+      );
+    }
+    await recordJobRun(payload, {
+      queue: QUEUES.events,
+      jobName: 'outbox-event',
+      jobId,
+      status: 'SUCCEEDED',
+      attempts,
+      summary: { ...summary, created: result.created },
+    });
+    return { created: result.created, deliveriesQueued: result.pendingEmailIds.length };
+  } catch (err) {
+    const safe = toSafeError(err);
+    const permanent = safe instanceof PermanentJobError;
+    await recordJobRun(payload, {
+      queue: QUEUES.events,
+      jobName: 'outbox-event',
+      jobId,
+      status: permanent || last ? 'FAILED' : 'QUEUED',
+      attempts,
+      summary,
+      error: safe.code,
+    }).catch(() => undefined);
+    throw safe;
+  }
+}

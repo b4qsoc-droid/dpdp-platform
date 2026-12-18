@@ -51,6 +51,11 @@ export {
   resolveTenantContext,
   type ResolverDeps,
 } from './resolve.js';
-export { writeOutboxEvent, type OutboxEventInput } from './outbox.js';
+export {
+  writeOutboxEvent,
+  writePlatformOutboxEvent,
+  type OutboxEventInput,
+  type PlatformOutboxType,
+} from './outbox.js';
 export { createRoutes, type RouteDeps } from './routes.js';
 export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';

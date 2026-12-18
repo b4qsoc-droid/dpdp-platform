@@ -29,6 +29,11 @@ import {
 } from './platform-admin.js';
 import { defineRoute, parsePage, toPage, type RouteDefinition } from './http.js';
 import {
+  listNotifications,
+  markNotificationRead,
+  parseNotificationQuery,
+} from './notifications.js';
+import {
   acceptInvitation,
   acceptInvitationBody,
   inviteUser,
@@ -370,6 +375,25 @@ export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
     handler: async ({ ctx }) => ({ body: await getTenantSubscription(ctx) }),
   });
 
+  // The member's own notifications: any ACTIVE member, whatever their role (permission.ownData).
+  const notificationsList = defineRoute({
+    method: 'GET',
+    path: '/api/v1/tenant/notifications',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'tenant_admin', ownData: true },
+    handler: async ({ ctx, query }) => ({
+      body: await listNotifications(ctx, parsePage(query), parseNotificationQuery(query)),
+    }),
+  });
+
+  const notificationRead = defineRoute({
+    method: 'POST',
+    path: '/api/v1/tenant/notifications/:id/read',
+    auth: 'tenant',
+    permission: { action: 'update', module: 'tenant_admin', ownData: true },
+    handler: async ({ ctx, params }) => ({ body: await markNotificationRead(ctx, params.id) }),
+  });
+
   const supportAccessList = defineRoute({
     method: 'GET',
     path: '/api/v1/tenant/support-access',
@@ -521,6 +545,8 @@ export function createRoutes(auth: Auth, deps: RouteDeps): RouteDefinition[] {
     adminRequestSupport,
     adminVerifyAudit,
     tenantSubscription,
+    notificationsList,
+    notificationRead,
     supportAccessList,
     supportAccessApprove,
     supportAccessDeny,

@@ -40,6 +40,16 @@ export default tseslint.config(
       ],
     },
   },
+  // The worker's tests seed the database as the owner role through the test-support helpers.
+  {
+    files: ['apps/worker/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
+      ],
+    },
+  },
   {
     // Route tests and the local test-site seed script write through the owner client (test-support);
     // contexts are still never minted here.

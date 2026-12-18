@@ -28,6 +28,7 @@ import { z } from 'zod';
 import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from './context.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import { toPage, type PageRequest } from './http.js';
+import { writeOutboxEvent, writePlatformOutboxEvent } from './outbox.js';
 import { buildSupportContext, type ResolverDeps } from './resolve.js';
 
 const MINUTE_MS = 60 * 1000;
@@ -173,6 +174,12 @@ export async function requestSupportAccess(
       grantId: grant.id,
       metadata: { durationMinutes: body.duration_minutes },
     });
+    await writePlatformOutboxEvent(db, ctx.platform, tenantId, {
+      type: 'support_access.requested',
+      aggregateType: 'support_access_grant',
+      aggregateId: grant.id,
+      data: { grant_id: grant.id, requested_duration_minutes: body.duration_minutes },
+    });
     return toApi(grant, now);
   });
 }
@@ -269,6 +276,21 @@ async function decide(
       metadata,
     });
     await writePlatformAuditForTenantDecision(ctx.db, { action, targetId: grant.id, metadata });
+    if (decision === 'approve') {
+      await writeOutboxEvent(db, ctx.db, {
+        type: 'support_access.approved',
+        aggregateType: 'support_access_grant',
+        aggregateId: grant.id,
+        data: { grant_id: grant.id, allow_write: allowWrite, expires_at: expiresAt.toISOString() },
+      });
+    } else {
+      await writeOutboxEvent(db, ctx.db, {
+        type: 'support_access.denied',
+        aggregateType: 'support_access_grant',
+        aggregateId: grant.id,
+        data: { grant_id: grant.id },
+      });
+    }
     const updated = await db.supportAccessGrant.findFirstOrThrow({
       where: { id: grant.id, tenantId: ctx.tenantId },
       select: GRANT_SELECT,
@@ -319,6 +341,12 @@ export async function revokeSupportAccess(
       action: 'support_access.revoked',
       targetId: grant.id,
       metadata,
+    });
+    await writeOutboxEvent(db, ctx.db, {
+      type: 'support_access.revoked',
+      aggregateType: 'support_access_grant',
+      aggregateId: grant.id,
+      data: { grant_id: grant.id },
     });
     const updated = await db.supportAccessGrant.findFirstOrThrow({
       where: { id: grant.id, tenantId: ctx.tenantId },

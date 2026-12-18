@@ -890,6 +890,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenant/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in member's own notifications, newest first.
+         * @description Any ACTIVE member of the workspace, whatever their role. Only the caller's own notifications are
+         *     ever returned. `channel` defaults to `IN_APP`; `EMAIL` shows the email delivery history
+         *     (status, attempts, last error code, sent time). Reads keep working while the workspace is
+         *     suspended or its subscription has expired.
+         */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one of the member's own notifications as read (idempotent).
+         * @description Another member's notification, or one in another workspace, is 404. Not blocked by an expired
+         *     subscription; refused (403 `tenant_suspended`) while the workspace is suspended.
+         */
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sdk/config": {
         parameters: {
             query?: never;
@@ -1818,6 +1862,118 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "tenant.suspended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventTenantSuspended"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "tenant.reactivated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventTenantReactivated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "subscription.changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventSubscriptionChanged"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "support_access.requested": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventSupportAccessRequested"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "support_access.approved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventSupportAccessApproved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "support_access.denied": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventSupportAccessDenied"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "support_access.revoked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["eventSupportAccessRevoked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface components {
     schemas: {
@@ -1900,6 +2056,36 @@ export interface components {
                 /** Format: email */
                 email: string;
             };
+        };
+        /** @enum {string} */
+        NotificationChannel: "EMAIL" | "IN_APP";
+        /**
+         * @description IN_APP notifications are created `SENT`. An EMAIL notification is `QUEUED` until the worker sends it (`SENDING` while it does), `SENT` on success, `FAILED` after the last retry.
+         * @enum {string}
+         */
+        NotificationStatus: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "CANCELLED";
+        /** @description A notification addressed to the signed-in member. The text is generic on purpose (no workspace name, no personal data); `link` is a path inside this application. */
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            channel: components["schemas"]["NotificationChannel"];
+            template_key: string;
+            title: string;
+            status: components["schemas"]["NotificationStatus"];
+            attempts: number;
+            /** @description A machine code (for example `smtp_unreachable`), never a message. */
+            last_error: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            sent_at: string | null;
+            /** Format: date-time */
+            read_at: string | null;
+            /** @description A path such as /settings/support-access. */
+            link: string | null;
+        };
+        NotificationPage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["Notification"][];
         };
         MemberPage: components["schemas"]["PageInfo"] & {
             data: components["schemas"]["Member"][];
@@ -3085,7 +3271,7 @@ export interface components {
             note?: string;
         };
         /** @enum {string} */
-        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked";
+        EventType: "consent.granted" | "consent.declined" | "consent.withdrawn" | "notice.published" | "privacy_request.created" | "privacy_request.status_changed" | "grievance.created" | "grievance.status_changed" | "incident.created" | "deletion_task.completed" | "membership.revoked" | "report.ready" | "tenant.created" | "invitation.created" | "invitation.accepted" | "invitation.revoked" | "tenant.suspended" | "tenant.reactivated" | "subscription.changed" | "support_access.requested" | "support_access.approved" | "support_access.denied" | "support_access.revoked";
         EventActor: {
             /** @enum {string} */
             type: "USER" | "PLATFORM_STAFF" | "API_KEY" | "WEB_SDK" | "DATA_PRINCIPAL" | "SYSTEM";
@@ -3197,6 +3383,42 @@ export interface components {
             /** @enum {string} */
             reason: "REVOKED_BY_ADMIN" | "REPLACED";
         };
+        TenantSuspendedData: {
+            /** Format: uuid */
+            tenant_id: string;
+            previous_status: components["schemas"]["TenantStatus"];
+        };
+        TenantReactivatedData: {
+            /** Format: uuid */
+            tenant_id: string;
+            restored_status: components["schemas"]["TenantStatus"];
+        };
+        /** @description A Super Admin changed the workspace's plan, trial or entitlements. `feature_key` is set for the two override changes; `subscription_id` and `plan_id` for the two subscription changes. */
+        SubscriptionChangedData: {
+            /** @enum {string} */
+            change: "PLAN_ACTIVATED" | "TRIAL_EXTENDED" | "OVERRIDE_SET" | "OVERRIDE_REMOVED";
+            /** Format: uuid */
+            subscription_id: string | null;
+            /** Format: uuid */
+            plan_id: string | null;
+            feature_key: string | null;
+        };
+        SupportAccessRequestedData: {
+            /** Format: uuid */
+            grant_id: string;
+            requested_duration_minutes: number;
+        };
+        SupportAccessApprovedData: {
+            /** Format: uuid */
+            grant_id: string;
+            allow_write: boolean;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SupportAccessGrantRefData: {
+            /** Format: uuid */
+            grant_id: string;
+        };
         ConsentGrantedEvent: components["schemas"]["EventEnvelopeBase"] & {
             /** @constant */
             type: "consent.granted";
@@ -3276,6 +3498,41 @@ export interface components {
             /** @constant */
             type: "invitation.revoked";
             data: components["schemas"]["InvitationRevokedData"];
+        };
+        TenantSuspendedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "tenant.suspended";
+            data: components["schemas"]["TenantSuspendedData"];
+        };
+        TenantReactivatedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "tenant.reactivated";
+            data: components["schemas"]["TenantReactivatedData"];
+        };
+        SubscriptionChangedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "subscription.changed";
+            data: components["schemas"]["SubscriptionChangedData"];
+        };
+        SupportAccessRequestedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "support_access.requested";
+            data: components["schemas"]["SupportAccessRequestedData"];
+        };
+        SupportAccessApprovedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "support_access.approved";
+            data: components["schemas"]["SupportAccessApprovedData"];
+        };
+        SupportAccessDeniedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "support_access.denied";
+            data: components["schemas"]["SupportAccessGrantRefData"];
+        };
+        SupportAccessRevokedEvent: components["schemas"]["EventEnvelopeBase"] & {
+            /** @constant */
+            type: "support_access.revoked";
+            data: components["schemas"]["SupportAccessGrantRefData"];
         };
     };
     responses: {
@@ -4853,6 +5110,61 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listNotifications: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                channel?: components["schemas"]["NotificationChannel"];
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getSdkConfig: {
         parameters: {
             query?: {
@@ -6328,6 +6640,160 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InvitationRevokedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventTenantSuspended: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantSuspendedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventTenantReactivated: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantReactivatedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventSubscriptionChanged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionChangedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventSupportAccessRequested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessRequestedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventSupportAccessApproved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessApprovedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventSupportAccessDenied: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessDeniedEvent"];
+            };
+        };
+        responses: {
+            /** @description Accepted by the receiver. */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    eventSupportAccessRevoked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessRevokedEvent"];
             };
         };
         responses: {

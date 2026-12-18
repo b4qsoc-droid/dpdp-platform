@@ -77,19 +77,24 @@ model EncryptedCredential {
 /// Transactional outbox: written in the same transaction as the domain change and
 /// dispatched to BullMQ by the worker. Guarantees at-least-once delivery.
 model OutboxEvent {
-  id            String    @id @default(uuid(7)) @db.Uuid
-  tenantId      String    @map("tenant_id") @db.Uuid
-  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   /// e.g. "consent.withdrawn", "privacy_request.created", "incident.aware".
-  eventType     String    @map("event_type")
-  aggregateType String    @map("aggregate_type")
-  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType      String    @map("event_type")
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id") @db.Uuid
   /// Safe payload: identifiers and status only, no raw personal data.
-  payload       Json
-  occurredAt    DateTime  @default(now()) @map("occurred_at")
-  dispatchedAt  DateTime? @map("dispatched_at")
-  attempts      Int       @default(0)
-  lastError     String?   @map("last_error")
+  payload        Json
+  occurredAt     DateTime  @default(now()) @map("occurred_at")
+  dispatchedAt   DateTime? @map("dispatched_at")
+  attempts       Int       @default(0)
+  /// A short machine code (CHECK ck_outbox_last_error_code), never a message.
+  lastError      String?   @map("last_error")
+  /// Relay retry schedule (exponential backoff). Null = eligible now.
+  nextAttemptAt  DateTime? @map("next_attempt_at")
+  /// Set after the final relay attempt; the event is then ignored by the relay and needs an operator.
+  deadLetteredAt DateTime? @map("dead_lettered_at")
 
   webhookDeliveries WebhookDelivery[]
 
