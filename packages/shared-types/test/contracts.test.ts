@@ -3,7 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { EVENT_TYPES, EVENT_VERSIONS } from '../src/index.js';
+import {
+  CASE_CREATABLE_TYPES,
+  CASE_STATUSES,
+  CASE_TYPES,
+  EVENT_TYPES,
+  EVENT_VERSIONS,
+} from '../src/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const spec = parse(readFileSync(path.join(root, 'docs/openapi.yaml'), 'utf8')) as {
@@ -43,5 +49,38 @@ describe('event catalogue', () => {
 
   it('docs/events.md documents every event type', () => {
     for (const type of EVENT_TYPES) expect(eventsDoc, type).toContain(`\`${type}\``);
+  });
+});
+
+describe('case engine contract', () => {
+  const schemas = spec.components.schemas as Record<string, { enum?: string[] }>;
+
+  it('CASE_TYPES and CASE_CREATABLE_TYPES match the OpenAPI enums', () => {
+    expect([...CASE_TYPES].sort()).toEqual([...(schemas.CaseType?.enum ?? [])].sort());
+    expect([...CASE_CREATABLE_TYPES].sort()).toEqual(
+      [...(schemas.CaseCreatableType?.enum ?? [])].sort(),
+    );
+  });
+
+  it('has a state list for every case type, and no empty or duplicate states', () => {
+    expect(Object.keys(CASE_STATUSES).sort()).toEqual([...CASE_TYPES].sort());
+    for (const [type, list] of Object.entries(CASE_STATUSES)) {
+      expect(list.length, type).toBeGreaterThan(0);
+      expect(new Set(list).size, type).toBe(list.length);
+    }
+  });
+
+  it('the case migration CHECK mentions every state of every case type', () => {
+    const sql = readFileSync(
+      path.join(
+        root,
+        'packages/database/prisma/migrations/20261218130000_case_engine/migration.sql',
+      ),
+      'utf8',
+    );
+    const check = sql.slice(sql.indexOf('ck_case_status'), sql.indexOf('ck_case_counters'));
+    for (const [type, list] of Object.entries(CASE_STATUSES)) {
+      for (const status of list) expect(check, `${type}:${status}`).toContain(`'${status}'`);
+    }
   });
 });
