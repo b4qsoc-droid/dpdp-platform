@@ -33,6 +33,16 @@ export interface AuthServerOptions {
   evidencePort?: EvidencePort;
   /** Clock for the compliance module (tests). */
   now?: () => Date;
+  /**
+   * Routes owned by packages that depend on @dpdp/auth (@dpdp/consent, @dpdp/privacy) and so cannot
+   * be imported here. apps/web passes them in; they share this server's Redis, mailer and hasher.
+   */
+  extraRoutes?: (deps: {
+    env: AuthEnv;
+    mailer: Mailer;
+    hasher: LookupHasher;
+    redis: Redis;
+  }) => RouteDefinition[];
 }
 
 export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
@@ -55,6 +65,7 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
       ...(options.evidencePort ? { evidence: options.evidencePort } : {}),
       ...(options.now ? { now: options.now } : {}),
     }),
+    ...(options.extraRoutes?.({ env, mailer, hasher, redis }) ?? []),
   ];
   const router = createRouter({ auth, env, hasher }, allRoutes);
   return {

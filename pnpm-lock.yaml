@@ -218,6 +218,12 @@ importers:
       '@dpdp/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@dpdp/consent':
+        specifier: workspace:*
+        version: link:../../packages/consent
+      '@dpdp/privacy':
+        specifier: workspace:*
+        version: link:../../packages/privacy
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

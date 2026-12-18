@@ -12,8 +12,10 @@ const config: NextConfig = {
   // The workspace packages ship TypeScript source.
   transpilePackages: [
     '@dpdp/auth',
+    '@dpdp/consent',
     '@dpdp/crypto',
     '@dpdp/database',
+    '@dpdp/privacy',
     '@dpdp/shared-types',
     '@dpdp/ui',
   ],
