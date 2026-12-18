@@ -7,6 +7,7 @@ export type {
   RequestContext,
   SessionInfo,
   SessionRequestContext,
+  PrivacyCentreRequestContext,
   SiteKeyRequestContext,
   TenantRequestContext,
 } from './context.js';
@@ -44,6 +45,7 @@ export {
   clientIp,
   resolveApiKeyContext,
   resolvePlatformContext,
+  resolvePrivacyCentreContext,
   resolveSession,
   resolveSiteKeyContext,
   resolveTenantContext,
