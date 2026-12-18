@@ -40,15 +40,25 @@ export default tseslint.config(
       ],
     },
   },
-  // The worker's tests seed the database as the owner role through the test-support helpers.
+  // The worker's tests and the web e2e suite seed the database as the owner role through the test-support helpers.
   {
-    files: ['apps/worker/test/**'],
+    files: ['apps/worker/test/**', 'apps/web/e2e/**'],
     rules: {
       'no-restricted-imports': [
         'error',
         restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
       ],
     },
+  },
+  // Playwright fixtures are destructured from the first argument (`async ({}, testInfo) => …`), and the
+  // e2e preparation script reports its progress on stdout.
+  {
+    files: ['apps/web/e2e/**'],
+    rules: { 'no-empty-pattern': 'off' },
+  },
+  {
+    files: ['apps/web/e2e/prepare.ts'],
+    rules: { 'no-console': 'off' },
   },
   {
     files: ['packages/auth/src/**'],

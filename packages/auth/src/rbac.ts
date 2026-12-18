@@ -327,12 +327,16 @@ export type PlatformAction =
   | 'plans.manage'
   | 'staff.manage'
   | 'support.request'
-  | 'audit.verify';
+  | 'audit.verify'
+  | 'catalogue.read'
+  | 'catalogue.manage';
 
 /**
  * tenants.manage: suspend / reactivate. plans.manage: manual subscriptions and entitlement overrides.
  * support.request: ask a tenant for time-bound access (any staff role; the tenant still has to approve).
  * audit.verify: recompute the platform ledger's hash chain.
+ * catalogue.read: see catalogue versions (metadata and counts). catalogue.manage: import, publish, retire and
+ * delete draft catalogue versions. Publishing needs the GRC owner's approval first; only SUPER_ADMIN may do it.
  */
 const PLATFORM_GRANTS: Readonly<Record<PlatformRole, readonly PlatformAction[]>> = {
   SUPER_ADMIN: [
@@ -342,9 +346,11 @@ const PLATFORM_GRANTS: Readonly<Record<PlatformRole, readonly PlatformAction[]>>
     'staff.manage',
     'support.request',
     'audit.verify',
+    'catalogue.read',
+    'catalogue.manage',
   ],
-  OPERATOR: ['tenants.read', 'tenants.manage', 'support.request'],
-  SUPPORT: ['tenants.read', 'support.request'],
+  OPERATOR: ['tenants.read', 'tenants.manage', 'support.request', 'catalogue.read'],
+  SUPPORT: ['tenants.read', 'support.request', 'catalogue.read'],
 };
 
 /** Platform staff always need an MFA-verified session. */

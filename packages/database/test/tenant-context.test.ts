@@ -14,6 +14,7 @@ import {
 import {
   getClient,
   isVerifiedApplicationDomain,
+  isVerifiedSdkHostname,
   loadActiveMembership,
   mintPlatformContext,
   mintTenantContext,
@@ -303,5 +304,39 @@ describe('site key resolution', () => {
     expect(await isVerifiedApplicationDomain(tenantA, appA.id, 'www.b.example.test')).toBe(false);
     // Cross-tenant: B's application id under A's context is invisible.
     expect(await isVerifiedApplicationDomain(tenantA, appB.id, 'www.b.example.test')).toBe(false);
+  });
+
+  it('the CORS preflight check answers a boolean for verified domains of active applications only', async () => {
+    const host = (label: string) => `${label}-${randomUUID().slice(0, 8)}.example.test`;
+    const verified = host('ok');
+    await seedApplication(owner, tenantA, userA, verified);
+    expect(await isVerifiedSdkHostname(verified)).toBe(true);
+    expect(await isVerifiedSdkHostname(verified.toUpperCase())).toBe(true);
+    expect(await isVerifiedSdkHostname(host('unknown'))).toBe(false);
+    expect(await isVerifiedSdkHostname('not a hostname')).toBe(false);
+    expect(await isVerifiedSdkHostname('')).toBe(false);
+
+    const pending = host('pending');
+    const app = await seedApplication(owner, tenantA, userA);
+    await owner.applicationDomain.create({
+      data: {
+        tenantId: tenantA,
+        applicationId: app.id,
+        hostname: pending,
+        method: 'DNS_TXT',
+        verificationTokenHash: 'b'.repeat(64),
+        status: 'PENDING',
+      },
+    });
+    expect(await isVerifiedSdkHostname(pending)).toBe(false);
+
+    const disabled = host('disabled');
+    const off = await seedApplication(owner, tenantA, userA, disabled);
+    await owner.application.update({ where: { id: off.id }, data: { status: 'DISABLED' } });
+    expect(await isVerifiedSdkHostname(disabled)).toBe(false);
+
+    const closed = host('closed');
+    await seedApplication(owner, tenantClosed, userA, closed);
+    expect(await isVerifiedSdkHostname(closed)).toBe(false);
   });
 });

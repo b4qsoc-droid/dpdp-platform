@@ -93,7 +93,7 @@ events drive workers and notifications.
 | `invitation.created`             | 1   | D1    | A workspace invitation is issued (`POST /users/invite`)                             | null          | `invitation_id`, `role`, `expires_at`                                                                                                                            | no      |
 | `invitation.accepted`            | 1   | D1    | An invitee accepts and a membership is created or re-activated                      | null          | `invitation_id`, `membership_id`, `role`                                                                                                                         | no      |
 | `invitation.revoked`             | 1   | D1    | An invitation is revoked by an admin or replaced by a newer one                     | null          | `invitation_id`, `role`, `reason` (`REVOKED_BY_ADMIN` \| `REPLACED`)                                                                                             | no      |
-| `tenant.suspended`               | 1   | D1    | Super Admin suspends a workspace                                                    | null          | `tenant_id`, `previous_status`                                                                                                                                   | no      |
+| `tenant.suspended`               | 1   | D1    | Super Admin suspends a workspace                                                    | null          | `tenant_id`, `previous_status`, `reason_category`                                                                                                                | no      |
 | `tenant.reactivated`             | 1   | D1    | Super Admin reactivates a suspended workspace                                       | null          | `tenant_id`, `restored_status`                                                                                                                                   | no      |
 | `subscription.changed`           | 1   | D1    | Super Admin activates a plan, extends a trial, sets/removes an entitlement override | null          | `change` (`PLAN_ACTIVATED` \| `TRIAL_EXTENDED` \| `OVERRIDE_SET` \| `OVERRIDE_REMOVED`), `subscription_id`, `plan_id`, `feature_key` (null where not applicable) | no      |
 | `support_access.requested`       | 1   | D1    | Platform staff request time-bound access to a workspace                             | null          | `grant_id`, `requested_duration_minutes`                                                                                                                         | no      |
@@ -101,13 +101,25 @@ events drive workers and notifications.
 | `support_access.denied`          | 1   | D1    | A client admin denies a request                                                     | null          | `grant_id`                                                                                                                                                       | no      |
 | `support_access.revoked`         | 1   | D1    | A client admin revokes a live grant                                                 | null          | `grant_id`                                                                                                                                                       | no      |
 | `evidence.invalidated`           | 1   | D3    | Accepted evidence expired, or an accepted item was rejected                         | null          | `evidence_id`, `reason` (`EXPIRED` or `REJECTED`), `control_ids`                                                                                                 | no      |
+| `assessment.started`             | 1   | D1    | A tenant starts an assessment pinned to an approved catalogue version               | null          | `assessment_id`, `catalogue_version_id`, `version`, `control_count`                                                                                              | no      |
+| `control.status_changed`         | 1   | D1    | A control's status changes, or an approver confirms or withdraws a not-applicable   | null          | `control_id`, `assessment_id`, `from_status`, `to_status`, `from_applicability`, `to_applicability`                                                              | no      |
+| `task.status_changed`            | 1   | D1    | A task's status changes (including reopen)                                          | null          | `task_id`, `from_status`, `to_status`                                                                                                                            | no      |
+| `readiness.snapshot_created`     | 1   | D1    | A readiness snapshot is stored (`POST /readiness/snapshot`)                         | null          | `snapshot_id`, `assessment_id`, `catalogue_version_id`, `score_percent`, `open_mandatory_count`, `ready_for_final_assessment`                                    | no      |
 
 The M01/M03 events (`tenant.suspended`, `tenant.reactivated`, `subscription.changed`, `support_access.*`)
-are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason, a plan
+are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason (only its
+`reason_category`, a fixed enum), a plan
 note, an override reason, the staff member's reason text or any name. When platform staff cause the
 event (suspend, reactivate, subscription change, support request) the actor is `PLATFORM_STAFF` and the
 row is written through `app_platform_outbox()`; when a tenant admin decides a support request the actor
 is that `USER`.
+
+The compliance events (`assessment.started`, `control.status_changed`, `task.status_changed`,
+`readiness.snapshot_created`; M27, M36, M37, M40) are internal. `data` is ids, enum values, counts and the
+score only: never a rationale, a reason, a gap description, a task title or any catalogue text. The
+reason and rationale for a change live on the control's status event row. Re-deriving controls after an
+answer changes writes status events but no outbox rows (one answer can touch hundreds of controls).
+No notification is sent for them yet (docs/events.md section 7 lists who is told what).
 
 `tenant.created` and `invitation.*` are internal (M02 onboarding). `data` carries ids, enum values, a
 count and an ISO timestamp only: never the invitee's email, the tenant name or the slug. The
@@ -156,15 +168,17 @@ Built in M33. Start it with `pnpm worker:start` (needs Postgres, Redis and, for 
 
 ## 7. Who is notified (M33)
 
-| Event                                          | Recipients                           | Channels      | Template                   |
-| ---------------------------------------------- | ------------------------------------ | ------------- | -------------------------- |
-| `tenant.created`                               | the creator                          | IN_APP, EMAIL | `workspace_ready`          |
-| `invitation.created`                           | CLIENT_ADMINs other than the inviter | IN_APP        | `invitation_issued`        |
-| `support_access.requested`                     | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_access_requested` |
-| `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`  |
-| trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`             |
-| support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`  |
-| D3 governance reminders (below)                | CLIENT_ADMINs, PRIVACY_OFFICERs      | IN_APP, EMAIL | see below                  |
+| Event                                          | Recipients                           | Channels      | Template                         |
+| ---------------------------------------------- | ------------------------------------ | ------------- | -------------------------------- |
+| `tenant.created`                               | the creator                          | IN_APP, EMAIL | `workspace_ready`                |
+| `invitation.created`                           | CLIENT_ADMINs other than the inviter | IN_APP        | `invitation_issued`              |
+| `support_access.requested`                     | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_access_requested`       |
+| `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`        |
+| `tenant.suspended`                             | CLIENT_ADMINs                        | IN_APP, EMAIL | `workspace_suspended_<category>` |
+| `tenant.reactivated`                           | CLIENT_ADMINs                        | IN_APP, EMAIL | `workspace_reactivated`          |
+| trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`                   |
+| support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`        |
+| D3 governance reminders (below)                | CLIENT_ADMINs, PRIVACY_OFFICERs      | IN_APP, EMAIL | see below                        |
 
 **D3 governance reminders** are not outbox events: the scan finds open items (ids, kind and date only) and
 creates one notification per recipient and channel. Templates: `breach_initial_notice` (immediate notice
@@ -176,6 +190,10 @@ reminded again: the task itself shows as overdue.
 
 The invitee's own email is not sent from the worker: the single-use token is only known to the request
 that creates the invitation, which sends it (M02). Other events produce no notification.
+
+A suspension notice names only the operator's `reason_category` (BILLING, SECURITY, COMPLIANCE,
+CUSTOMER_REQUEST or OTHER) through one fixed template per category; the free-text reason is never in the
+event, the notification or the email. A suspended workspace's members can still read their inbox.
 
 Email content is fixed per template: no workspace name, no person's name or address, no reason text. Links
 point only at `APP_BASE_URL`. The recipient address is read at send time through

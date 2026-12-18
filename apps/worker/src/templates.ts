@@ -4,7 +4,7 @@
  * what the recipient already owns (they were told something happened in a workspace they belong to)
  * plus a link back into the authenticated app.
  *
- * Link paths are the routes the web app is expected to serve (apps/web is not built yet).
+ * Link paths are routes of apps/web (a test checks that every one of them is served).
  */
 export interface Template {
   title: string;
@@ -12,6 +12,33 @@ export interface Template {
   body: string;
   /** Path inside the application. */
   path: string;
+}
+
+/** The only suspension detail members get: a fixed category, one fixed template each. */
+export const SUSPENSION_LABELS = {
+  BILLING: 'billing',
+  SECURITY: 'security',
+  COMPLIANCE: 'compliance',
+  CUSTOMER_REQUEST: 'a customer request',
+  OTHER: 'another operational reason',
+} as const;
+export type SuspensionCategory = keyof typeof SUSPENSION_LABELS;
+
+export function suspensionTemplateKey(category: SuspensionCategory) {
+  return `workspace_suspended_${category.toLowerCase() as Lowercase<SuspensionCategory>}` as const;
+}
+
+function suspensionTemplates() {
+  return Object.fromEntries(
+    (Object.keys(SUSPENSION_LABELS) as SuspensionCategory[]).map((category) => [
+      suspensionTemplateKey(category),
+      {
+        title: 'Your workspace was suspended',
+        body: `Platform operations suspended your workspace (category: ${SUSPENSION_LABELS[category]}). You can still read your data and export it, but changes are paused until it is reactivated. Details:\n{link}\n`,
+        path: '/workspace',
+      } satisfies Template,
+    ]),
+  ) as Record<`workspace_suspended_${Lowercase<SuspensionCategory>}`, Template>;
 }
 
 export const TEMPLATES = {
@@ -33,7 +60,7 @@ export const TEMPLATES = {
   support_access_approved: {
     title: 'Your support access request was approved',
     body: 'Your support access request was approved. The access window is limited and can be revoked at any time. Open the console here:\n{link}\n',
-    path: '/admin/support',
+    path: '/admin',
   },
   trial_ending: {
     title: 'Your trial ends soon',
@@ -77,6 +104,12 @@ export const TEMPLATES = {
     body: 'An audit finding in your workspace is past its remediation due date. Review it here:\n{link}\n',
     path: '/audits',
   },
+  workspace_reactivated: {
+    title: 'Your workspace was reactivated',
+    body: 'Platform operations reactivated your workspace. Changes are possible again. Open it here:\n{link}\n',
+    path: '/workspace',
+  },
+  ...suspensionTemplates(),
 } as const satisfies Record<string, Template>;
 
 export type TemplateKey = keyof typeof TEMPLATES;
