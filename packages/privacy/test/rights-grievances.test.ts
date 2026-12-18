@@ -117,6 +117,9 @@ async function newRequest(
 
 const patch = <T = Schemas['PrivacyRequestSummary']>(b: Browser, id: string, body: unknown) =>
   staff<T>(b, 'PATCH', `/privacy-requests/${id}`, body);
+const patchG = <T = Schemas['GrievanceSummary']>(b: Browser, id: string, body: unknown) =>
+  staff<T>(b, 'PATCH', `/grievances/${id}`, body);
+
 /** Drives a VERIFIED request to IN_PROGRESS as the officer. */
 async function work(id: string) {
   expect(
@@ -741,7 +744,7 @@ describe('M15 roles and isolation', () => {
     expect((await patch(deptA.browser, mine.id, { action: 'escalate' })).body.is_escalated).toBe(
       true,
     );
-    // Cannot open requests.
+    // Cannot open requests, and has no grievances module.
     expect(
       (
         await staff(deptA.browser, 'POST', '/privacy-requests', {
@@ -752,6 +755,7 @@ describe('M15 roles and isolation', () => {
         })
       ).status,
     ).toBe(403);
+    expect((await staff(deptA.browser, 'GET', '/grievances')).status).toBe(403);
   });
 
   it('other roles, anonymous callers and other credentials are refused', async () => {
@@ -766,7 +770,7 @@ describe('M15 roles and isolation', () => {
 
     // Portal cookie, site key and API key are not staff credentials.
     const portalUser = await verifyAs(`cred-${hex()}@example.test`, 'privacy_request');
-    for (const path of ['/privacy-requests', `/privacy-requests/${id}`]) {
+    for (const path of ['/privacy-requests', `/privacy-requests/${id}`, '/grievances']) {
       expect((await api(path, { browser: portalUser.browser })).status, `portal ${path}`).toBe(401);
       expect((await api(path, { headers: { 'x-site-key': siteKey } })).status, `site ${path}`).toBe(
         401,
@@ -873,6 +877,217 @@ describe('M15 roles and isolation', () => {
       (await portal(s, '/me/requests', { body: { type: 'ACCESS', details: 'x'.repeat(5000) } }))
         .status,
     ).toBe(201);
+  });
+});
+
+describe('M16 grievances', () => {
+  const create = (s: Session, over: Record<string, unknown> = {}) =>
+    portal<Schemas['PortalGrievance']>(s, '/me/grievances', {
+      body: { category: 'CONSENT', description: `${MARK} my complaint`, ...over },
+    });
+
+  it('opens a grievance with due_at from the tenant setting and staff work it to closure', async () => {
+    await owner.tenantProfile.update({
+      where: { tenantId: tenantA },
+      data: { grievanceSlaDays: 14 },
+    });
+    try {
+      const s = await verifyAs(`gr-${hex()}@example.test`, 'grievance');
+      const res = await create(s);
+      expect(res.status).toBe(201);
+      expect(res.body.reference).toMatch(/^GR-\d{4}-\d{6}$/);
+      expect(res.body.status).toBe('RECEIVED');
+      expect(new Date(res.body.due_at).getTime() - new Date(res.body.received_at).getTime()).toBe(
+        14 * 24 * 3600 * 1000,
+      );
+      const id = res.body.id;
+
+      const row = await owner.grievance.findUniqueOrThrow({ where: { id } });
+      expect(Buffer.from(row.descriptionEnc!).includes(MARK)).toBe(false);
+      expect(Buffer.from(row.complainantEmailEnc!).includes(s.email)).toBe(false);
+      const created = await owner.outboxEvent.findFirstOrThrow({
+        where: { aggregateId: id, eventType: 'grievance.created' },
+      });
+      expect((created.payload as { data: unknown }).data).toEqual({
+        case_id: id,
+        case_type: 'GRIEVANCE',
+        due_at: res.body.due_at,
+      });
+
+      const detail = await staff<Schemas['GrievanceDetail']>(
+        officerA.browser,
+        'GET',
+        `/grievances/${id}`,
+      );
+      expect(detail.body).toMatchObject({
+        description: `${MARK} my complaint`,
+        complainant_email: s.email,
+        status: 'RECEIVED',
+      });
+      expect(
+        (
+          await staff<Schemas['GrievanceList']>(
+            officerA.browser,
+            'GET',
+            '/grievances?status=RECEIVED',
+          )
+        ).body.data.map((g) => g.id),
+      ).toContain(id);
+
+      for (const body of [
+        { action: 'start' },
+        { action: 'resolve', summary: 'x' },
+        { action: 'close' },
+      ]) {
+        const r = await patchG(officerA.browser, id, body);
+        expect(r.status, JSON.stringify(body)).toBe(409);
+        expect(message(r)).toContain('RECEIVED');
+      }
+      expect(
+        (await patchG(officerA.browser, id, { action: 'assign', assignee_user_id: randomUUID() }))
+          .status,
+      ).toBe(400);
+      for (const [body, status] of [
+        [{ action: 'assign', assignee_user_id: officerA.userId }, 'ASSIGNED'],
+        [{ action: 'start' }, 'IN_PROGRESS'],
+        [{ action: 'resolve', summary: `${MARK} we have fixed it` }, 'RESOLVED'],
+        [{ action: 'close' }, 'CLOSED'],
+      ] as const) {
+        const r = await patchG(officerA.browser, id, body);
+        expect(r.status, JSON.stringify(body)).toBe(200);
+        expect(r.body.status).toBe(status);
+      }
+      // The resolution reaches the person in the portal; the email says only that an update exists.
+      const mine = await portal<Schemas['PortalGrievanceDetail']>(s, `/me/grievances/${id}`);
+      expect(mine.body.communications.map((c) => c.body)).toEqual([`${MARK} we have fixed it`]);
+      const n = await owner.notification.findFirstOrThrow({
+        where: { tenantId: tenantA, relatedId: id },
+      });
+      expect(n).toMatchObject({ channel: 'EMAIL', templateKey: 'portal_update', status: 'QUEUED' });
+      expect(JSON.stringify(n)).not.toMatch(/MARK|gr-/);
+      expect(
+        (await owner.grievance.findUniqueOrThrow({ where: { id } })).resolutionSummary,
+      ).toMatch(/^enc1:/);
+
+      // Reopen keeps the history; escalate flags without changing the status.
+      expect(
+        (await patchG(officerA.browser, id, { action: 'reopen', reason: 'complainant disagrees' }))
+          .body.status,
+      ).toBe('IN_PROGRESS');
+      const esc = await patchG(officerA.browser, id, { action: 'escalate' });
+      expect(esc.body).toMatchObject({ status: 'IN_PROGRESS', is_escalated: true });
+      expect(esc.body.escalated_at).not.toBeNull();
+      expect((await patchG(officerA.browser, id, { action: 'escalate' })).status).toBe(409);
+      const events = await owner.grievanceEvent.findMany({
+        where: { grievanceId: id },
+        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      });
+      expect(events.map((e) => e.eventType)).toEqual([
+        'CREATED',
+        'TRANSITION',
+        'TRANSITION',
+        'TRANSITION',
+        'TRANSITION',
+        'REOPENED',
+        'ESCALATED',
+      ]);
+      expect(
+        await owner.outboxEvent.count({
+          where: { aggregateId: id, eventType: 'grievance.status_changed' },
+        }),
+      ).toBe(6);
+    } finally {
+      await owner.tenantProfile.update({
+        where: { tenantId: tenantA },
+        data: { grievanceSlaDays: 30 },
+      });
+    }
+  });
+
+  it('the published period is 1 to 90 days: the database refuses more, and the boundaries work', async () => {
+    const s = await verifyAs(`gr-sla-${hex()}@example.test`, 'grievance');
+    for (const days of [91, 0, 365]) {
+      await expect(
+        owner.tenantProfile.update({
+          where: { tenantId: tenantA },
+          data: { grievanceSlaDays: days },
+        }),
+      ).rejects.toThrow(/ck_grievance_sla_max_90/);
+    }
+    try {
+      for (const days of [1, 90]) {
+        await owner.tenantProfile.update({
+          where: { tenantId: tenantA },
+          data: { grievanceSlaDays: days },
+        });
+        const r = await create(s);
+        expect(r.status, String(days)).toBe(201);
+        expect(new Date(r.body.due_at).getTime() - new Date(r.body.received_at).getTime()).toBe(
+          days * 24 * 3600 * 1000,
+        );
+      }
+    } finally {
+      await owner.tenantProfile.update({
+        where: { tenantId: tenantA },
+        data: { grievanceSlaDays: 30 },
+      });
+    }
+  });
+
+  it('links only the subject own request and is isolated per subject and tenant', async () => {
+    const a = await newRequest('ACCESS', {}, 'ga');
+    const sa = await verifyAs(a.s.email, 'grievance');
+    const linked = await create(sa, { privacy_request_id: a.id });
+    expect(linked.status).toBe(201);
+    expect(
+      (await owner.grievance.findUniqueOrThrow({ where: { id: linked.body.id } })).privacyRequestId,
+    ).toBe(a.id);
+
+    const other = await verifyAs(`gb-${hex()}@example.test`, 'grievance');
+    const stolen = await create(other, { privacy_request_id: a.id });
+    expect(stolen.status).toBe(400);
+    expect(code(stolen)).toBe('invalid_privacy_request');
+    expect((await create(other, { privacy_request_id: randomUUID() })).status).toBe(400);
+
+    expect((await portal(other, `/me/grievances/${linked.body.id}`)).status).toBe(404);
+    expect(
+      (await portal<Schemas['PortalGrievanceList']>(other, '/me/grievances')).body.data,
+    ).toEqual([]);
+    expect(
+      (await portal<Schemas['PortalGrievanceList']>(sa, '/me/grievances')).body.data.map(
+        (g) => g.id,
+      ),
+    ).toEqual([linked.body.id]);
+    expect((await staff(adminB, 'GET', `/grievances/${linked.body.id}`)).status).toBe(404);
+    expect((await patchG(adminB, linked.body.id, { action: 'start' })).status).toBe(404);
+    expect(
+      (await staff<Schemas['GrievanceList']>(adminB, 'GET', '/grievances')).body.data.map(
+        (g) => g.id,
+      ),
+    ).not.toContain(linked.body.id);
+
+    // CSRF, purpose and body validation.
+    expect(
+      (
+        await portal(sa, '/me/grievances', {
+          body: { category: 'CONSENT', description: 'x' },
+          csrf: false,
+        })
+      ).status,
+    ).toBe(403);
+    const wrong = await portal(a.s, '/me/grievances', {
+      body: { category: 'CONSENT', description: 'x' },
+    });
+    expect(code(wrong)).toBe('wrong_purpose');
+    for (const body of [
+      { category: 'FREE TEXT', description: 'x' },
+      { category: 'CONSENT' },
+      { category: 'CONSENT', description: '' },
+      { category: 'CONSENT', description: 'x', status: 'CLOSED' },
+    ]) {
+      expect((await portal(sa, '/me/grievances', { body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await staff(auditorA, 'GET', '/grievances')).status).toBe(403);
   });
 });
 

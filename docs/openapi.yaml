@@ -4780,6 +4780,90 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/grievances:
+    get:
+      operationId: listPortalGrievances
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The verified Data Principal's own grievances."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createPortalGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Open a grievance (verified portal session, purpose `grievance`).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. `due_at` = received + the tenant's published
+        `grievance_sla_days` (1 to 90; 409 `sla_invalid` otherwise). Emits `grievance.created`.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievance' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/grievances/{id}:
+    get:
+      operationId: getPortalGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "One of the caller's own grievances, with the resolution staff sent."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /privacy-requests:
     get:
       operationId: listPrivacyRequests
@@ -4883,6 +4967,81 @@ paths:
           description: OK
           content:
             { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /grievances:
+    get:
+      operationId: listGrievances
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: grievances }
+      summary: 'Grievances (staff session, `grievances` module).'
+      description: |
+        Grievances are opened by the Data Principal in the privacy centre.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/GrievanceStatus' },
+          }
+        - { name: assignee, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /grievances/{id}:
+    get:
+      operationId: getGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: grievances }
+      summary: 'One grievance with history. Decrypting reads are audited.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: grievances }
+      summary: 'Guarded action on a grievance.'
+      description: |
+        Writes a `grievance_events` row, an audit event and `grievance.status_changed`. `resolve` stores an
+        encrypted OUTBOUND communication and queues an email that says only that an update exists.
+        `escalate` keeps the status and sets `is_escalated`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceUpdate' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceSummary' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }

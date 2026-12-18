@@ -3,6 +3,7 @@ import { EnvelopeCipher, LocalKeyProvider, LookupHasher } from '@dpdp/crypto';
 import type { Redis } from 'ioredis';
 import { centreRoutes } from './centre.js';
 import { meRoutes } from './me.js';
+import { grievancePortalRoutes, grievanceStaffRoutes } from './grievances.js';
 import { readRoutes } from './read.js';
 import { rightsPortalRoutes } from './rights-portal.js';
 import { rightsStaffRoutes } from './rights-staff.js';
@@ -35,5 +36,7 @@ export function createPrivacyRoutes(options: PrivacyRoutesOptions): RouteDefinit
     ...meRoutes(runtime),
     ...rightsPortalRoutes(runtime),
     ...rightsStaffRoutes(runtime),
+    ...grievancePortalRoutes(runtime),
+    ...grievanceStaffRoutes(runtime),
   ];
 }

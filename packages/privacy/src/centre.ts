@@ -3,6 +3,7 @@ import { HttpError, defineRoute, notFound } from '@dpdp/auth';
 import { withTenant, writeAuditEvent, type TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { brandingSchema, updateCentreBody, type Branding } from './branding.js';
+import { GRIEVANCE_SLA_MAX_DAYS, validGrievanceSla } from './case-support.js';
 import { conflictOnUnique, iso } from './util.js';
 
 const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
@@ -115,13 +116,25 @@ export function centreRoutes() {
           if (publish) {
             const profile = await db.tenantProfile.findUnique({
               where: { tenantId: ctx.tenantId },
-              select: { privacyContactName: true, privacyContactEmail: true },
+              select: {
+                privacyContactName: true,
+                privacyContactEmail: true,
+                grievanceSlaDays: true,
+              },
             });
             if (!profile?.privacyContactName?.trim() || !profile.privacyContactEmail?.trim()) {
               throw new HttpError(
                 400,
                 'privacy_contact_required',
                 'Set the privacy contact name and email in the organisation profile first',
+              );
+            }
+            // The published grievance period must be 1 to 90 days (Rule 14): never publish a longer one.
+            if (!validGrievanceSla(profile.grievanceSlaDays)) {
+              throw new HttpError(
+                400,
+                'grievance_sla_invalid',
+                `Set the grievance response period to between 1 and ${GRIEVANCE_SLA_MAX_DAYS} days in the organisation profile first`,
               );
             }
             noticeCount = await db.noticeVersion.count({
