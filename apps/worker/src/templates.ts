@@ -75,22 +75,22 @@ export const TEMPLATES = {
   grievance_due_7d: {
     title: 'A grievance is due in 7 days',
     body: 'A grievance assigned to you is due for a response within 7 days. Review it here:\n{link}\n',
-    path: '/privacy/grievances',
+    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
   },
   grievance_due_1d: {
     title: 'A grievance is due in 1 day',
     body: 'A grievance assigned to you is due for a response within 1 day. Review it here:\n{link}\n',
-    path: '/privacy/grievances',
+    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
   },
   grievance_overdue: {
     title: 'A grievance is overdue and was escalated',
     body: 'A grievance has passed its due date and was escalated. Review it here:\n{link}\n',
-    path: '/privacy/grievances',
+    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
   },
   request_overdue: {
     title: 'A rights request is overdue and was escalated',
     body: 'A rights request has passed its due date and was escalated. Review it here:\n{link}\n',
-    path: '/privacy/requests',
+    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/requests when they exist
   },
   /**
    * To a Data Principal (no account): says only that an update exists. The link is the privacy centre
@@ -99,7 +99,7 @@ export const TEMPLATES = {
   portal_update: {
     title: 'You have an update from the privacy centre',
     body: 'There is an update on a request or grievance you sent. To read it, open the privacy centre and verify your email:\n{link}\n',
-    path: '/p',
+    path: '/workspace', // never used: delivery.ts takes the stored privacy-centre link for a Data Principal
   },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
