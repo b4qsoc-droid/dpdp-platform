@@ -16,8 +16,16 @@ import type {
   TenantRequestContext,
 } from './context.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
-import { can, canPlatform, type Action, type ModuleKey, type PlatformAction } from './rbac.js';
 import {
+  can,
+  canPlatform,
+  type Action,
+  type Decision,
+  type ModuleKey,
+  type PlatformAction,
+} from './rbac.js';
+import {
+  recordSupportUse,
   resolveApiKeyContext,
   resolvePlatformContext,
   resolveSession,
@@ -91,6 +99,14 @@ interface BaseRoute<C, S extends z.ZodType | undefined> {
 export interface Permission {
   action: Action;
   module: ModuleKey;
+  /**
+   * Data Principal rights or consent withdrawal (privacy centre, withdrawal). Such a route stays
+   * reachable while the tenant is suspended or offboarding and when its subscription has expired.
+   * It still needs the module entitlement and the credential's own permission.
+   */
+  essentialRights?: boolean;
+  /** The route touches only the caller's own rows (see Resource.ownData). Tenant routes only. */
+  ownData?: boolean;
 }
 
 export type RouteDefinition =
@@ -116,6 +132,12 @@ export type RouteDefinition =
 type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
+
+const resourceOf = (permission: Permission) => ({
+  module: permission.module,
+  ...(permission.essentialRights ? { essentialRights: true } : {}),
+  ...(permission.ownData ? { ownData: true } : {}),
+});
 
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<PublicRequestContext, S> & { auth: 'public' },
@@ -187,6 +209,7 @@ function json(
   body: unknown,
   requestId: string,
   setCookie: string[] = [],
+  extraHeaders: Record<string, string> = {},
 ): Response {
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
@@ -194,6 +217,7 @@ function json(
     'x-request-id': requestId,
   });
   for (const c of setCookie) headers.append('set-cookie', c);
+  for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
   return new Response(
     JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     { status, headers },
@@ -204,7 +228,32 @@ function errorResponse(error: HttpError, requestId: string): Response {
   const body: ErrorEnvelope = {
     error: { code: error.code, message: error.message, request_id: requestId },
   };
-  return json(error.status, body, requestId);
+  return json(
+    error.status,
+    body,
+    requestId,
+    [],
+    error.retryAfter === undefined ? {} : { 'retry-after': String(error.retryAfter) },
+  );
+}
+
+/**
+ * Maps a refused authorisation decision to its HTTP error. A plan that lacks the module is
+ * `entitlement_required` (403); a lapsed subscription is `subscription_expired` (402).
+ */
+export function decisionError(reason: Extract<Decision, { allowed: false }>['reason']): HttpError {
+  switch (reason) {
+    case 'module_not_entitled':
+      return forbidden('entitlement_required', 'Your plan does not include this module');
+    case 'subscription_expired':
+      return new HttpError(
+        402,
+        'subscription_expired',
+        'Your subscription has expired: existing data stays readable, but changes are paused',
+      );
+    default:
+      return forbidden(reason);
+  }
 }
 
 export interface Router {
@@ -291,8 +340,9 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           });
         } else if (route.auth === 'tenant') {
           const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
-          const decision = can(ctx, route.permission.action, { module: route.permission.module });
-          if (!decision.allowed) throw forbidden(decision.reason);
+          const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+          if (!decision.allowed) throw decisionError(decision.reason);
+          await recordSupportUse(ctx, request.method, route.path);
           result = await call(ctx);
         } else {
           const ctx = await resolvePlatformContext(deps, resolved.session, request, requestId);
@@ -304,15 +354,15 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
       case 'api_key': {
         const ctx = await resolveApiKeyContext(deps, request, requestId);
-        const decision = can(ctx, route.permission.action, { module: route.permission.module });
-        if (!decision.allowed) throw forbidden(decision.reason);
+        const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+        if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
         break;
       }
       case 'site_key': {
         const ctx = await resolveSiteKeyContext(deps, request, requestId);
-        const decision = can(ctx, route.permission.action, { module: route.permission.module });
-        if (!decision.allowed) throw forbidden(decision.reason);
+        const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+        if (!decision.allowed) throw decisionError(decision.reason);
         result = await call(ctx);
         break;
       }

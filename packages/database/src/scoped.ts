@@ -114,6 +114,19 @@ export class TenantJobError extends Error {
   }
 }
 
+/**
+ * Payload for a job about a tenant the producer learned from a trusted source (a claimed outbox row,
+ * the reminder scan), where no request context exists. The tenant id is validated here and again by
+ * withTenantJob.
+ */
+export function systemJobPayload(
+  tenantId: string,
+  requestId: string | null = null,
+): TenantJobPayload {
+  if (!isUuid(tenantId)) throw new TenantContextError('tenantId must be a UUID');
+  return { tenantId, requestId, triggeredBy: null };
+}
+
 /** Builds a job payload from the enqueuing request's context (never from request input). */
 export function tenantJobPayload(ctx: TenantContext): TenantJobPayload {
   assertTenantContext(ctx);

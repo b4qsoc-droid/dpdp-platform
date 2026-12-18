@@ -9,6 +9,7 @@
  *
  * Contexts are minted only by @dpdp/auth (session, API key, site key) or by withTenantJob.
  */
+export { disconnectDatabase } from './clients.js';
 export {
   TenantContextError,
   isUuid,
@@ -19,6 +20,7 @@ export {
 } from './context.js';
 export {
   TenantJobError,
+  systemJobPayload,
   tenantJobPayload,
   withPlatform,
   withTenant,
@@ -31,10 +33,36 @@ export {
   type UserDb,
 } from './scoped.js';
 export {
+  computeBilling,
+  effectiveSubscriptionStatus,
+  enabledKeys,
+  loadTenantBilling,
+  type BillingSubscription,
+  type EntitlementValue,
+  type RawBilling,
+  type TenantBilling,
+} from './billing.js';
+export {
+  RelayError,
+  backoffDelayMs,
+  listReminderCandidates,
+  resolveNotificationEmail,
+  runOutboxRelayPass,
+  type ClaimedOutboxEvent,
+  type ReminderCandidate,
+  type ReminderKind,
+  type ReminderWindows,
+  type RelayOptions,
+  type RelayResult,
+} from './outbox-relay.js';
+export {
   AuditMetadataError,
   assertSafeAuditMetadata,
+  verifyPlatformAuditChain,
   writeAuditEvent,
+  writePlatformAuditForTenantDecision,
   writePlatformAuditEvent,
+  writeTenantAuditAsPlatform,
   type AuditEventInput,
   type AuditMetadata,
   type AuditMetadataValue,

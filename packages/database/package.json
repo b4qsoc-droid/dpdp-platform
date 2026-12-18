@@ -18,6 +18,7 @@
     "db:status": "prisma migrate status",
     "db:studio": "prisma studio",
     "db:verify-security": "tsx scripts/verify-security.ts",
+    "db:seed": "tsx scripts/seed-reference-data.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

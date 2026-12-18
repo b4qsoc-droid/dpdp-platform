@@ -31,6 +31,17 @@ export const EVENT_TYPES = [
   'membership.revoked',
   'report.ready',
   'evidence.invalidated',
+  'tenant.created',
+  'invitation.created',
+  'invitation.accepted',
+  'invitation.revoked',
+  'tenant.suspended',
+  'tenant.reactivated',
+  'subscription.changed',
+  'support_access.requested',
+  'support_access.approved',
+  'support_access.denied',
+  'support_access.revoked',
 ] as const satisfies readonly EventType[];
 
 // Compile-time check that EVENT_TYPES covers the whole EventType enum.
@@ -52,6 +63,17 @@ export interface EventByType {
   'membership.revoked': Schemas['MembershipRevokedEvent'];
   'report.ready': Schemas['ReportReadyEvent'];
   'evidence.invalidated': Schemas['EvidenceInvalidatedEvent'];
+  'tenant.created': Schemas['TenantCreatedEvent'];
+  'invitation.created': Schemas['InvitationCreatedEvent'];
+  'invitation.accepted': Schemas['InvitationAcceptedEvent'];
+  'invitation.revoked': Schemas['InvitationRevokedEvent'];
+  'tenant.suspended': Schemas['TenantSuspendedEvent'];
+  'tenant.reactivated': Schemas['TenantReactivatedEvent'];
+  'subscription.changed': Schemas['SubscriptionChangedEvent'];
+  'support_access.requested': Schemas['SupportAccessRequestedEvent'];
+  'support_access.approved': Schemas['SupportAccessApprovedEvent'];
+  'support_access.denied': Schemas['SupportAccessDeniedEvent'];
+  'support_access.revoked': Schemas['SupportAccessRevokedEvent'];
 }
 
 export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
@@ -71,4 +93,15 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'membership.revoked': 1,
   'report.ready': 1,
   'evidence.invalidated': 1,
+  'tenant.created': 1,
+  'invitation.created': 1,
+  'invitation.accepted': 1,
+  'invitation.revoked': 1,
+  'tenant.suspended': 1,
+  'tenant.reactivated': 1,
+  'subscription.changed': 1,
+  'support_access.requested': 1,
+  'support_access.approved': 1,
+  'support_access.denied': 1,
+  'support_access.revoked': 1,
 });

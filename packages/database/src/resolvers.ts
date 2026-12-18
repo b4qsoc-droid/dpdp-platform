@@ -3,6 +3,7 @@
  * credential (session membership, API key, site key). Exported only via
  * "@dpdp/database/internal".
  */
+import { enabledKeys, loadTenantBilling, type TenantBilling } from './billing.js';
 import { getClient } from './clients.js';
 import { isUuid } from './context.js';
 import type {
@@ -25,6 +26,8 @@ export interface SessionMembership {
   scopes: MembershipScopeRow[];
   /** Enabled feature keys, e.g. "module.consent". Plan entitlements + unexpired overrides. */
   entitlements: string[];
+  /** Effective subscription and entitlement values (see billing.ts). */
+  billing: TenantBilling;
 }
 
 /**
@@ -51,35 +54,7 @@ export async function loadActiveMembership(
     });
     if (!membership || membership.status !== 'ACTIVE') return null;
 
-    const subscription = await tx.subscription.findFirst({
-      where: {
-        tenantId,
-        status: { in: ['TRIALING', 'ACTIVE'] },
-        startsAt: { lte: now },
-        AND: [
-          { OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }] },
-          { OR: [{ status: 'ACTIVE' }, { trialEndsAt: null }, { trialEndsAt: { gt: now } }] },
-        ],
-      },
-      orderBy: { startsAt: 'desc' },
-      select: {
-        plan: {
-          select: { isActive: true, entitlements: { select: { featureKey: true, enabled: true } } },
-        },
-      },
-    });
-    const enabled = new Set<string>();
-    if (subscription?.plan.isActive) {
-      for (const e of subscription.plan.entitlements) if (e.enabled) enabled.add(e.featureKey);
-    }
-    const overrides = await tx.entitlementOverride.findMany({
-      where: { tenantId, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-      select: { featureKey: true, enabled: true },
-    });
-    for (const o of overrides) {
-      if (o.enabled) enabled.add(o.featureKey);
-      else enabled.delete(o.featureKey);
-    }
+    const billing = await loadTenantBilling(tx, tenantId, now);
 
     return {
       membershipId: membership.id,
@@ -89,8 +64,78 @@ export async function loadActiveMembership(
       scopes: membership.scopes
         .filter((s) => s.expiresAt === null || s.expiresAt > now)
         .map((s) => ({ type: s.scopeType, value: s.scopeValue })),
-      entitlements: [...enabled].sort(),
+      entitlements: enabledKeys(billing),
+      billing,
     };
+  });
+}
+
+export interface SupportAccess {
+  grantId: string;
+  tenantId: string;
+  allowWrite: boolean;
+  expiresAt: Date;
+  tenantStatus: TenantStatus;
+  entitlements: string[];
+  billing: TenantBilling;
+}
+
+/**
+ * The APPROVED, unexpired, unrevoked support grant that lets this platform staff member work inside
+ * the tenant, or null. This is the ONLY way staff reach tenant data: the tenant id used afterwards
+ * comes from this grant row (which the tenant's own admin approved), never from the request.
+ */
+export async function loadSupportAccess(
+  userId: string,
+  tenantId: string,
+): Promise<SupportAccess | null> {
+  if (!isUuid(userId) || !isUuid(tenantId)) return null;
+  const now = new Date();
+  const platform = getClient('platform');
+  const staff = await platform.platformStaff.findUnique({
+    where: { userId },
+    select: { isActive: true },
+  });
+  if (!staff?.isActive) return null;
+  const grant = await platform.supportAccessGrant.findFirst({
+    where: {
+      tenantId,
+      staffUserId: userId,
+      status: 'APPROVED',
+      revokedAt: null,
+      startsAt: { lte: now },
+      expiresAt: { gt: now },
+    },
+    orderBy: { startsAt: 'desc' },
+    select: { id: true, allowWrite: true, expiresAt: true },
+  });
+  if (!grant?.expiresAt) return null;
+  return getClient('app').$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', ${userId}, true)`;
+    const tenant = await tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: { status: true },
+    });
+    if (!tenant) return null;
+    const billing = await loadTenantBilling(tx, tenantId, now);
+    return {
+      grantId: grant.id,
+      tenantId,
+      allowWrite: grant.allowWrite,
+      expiresAt: grant.expiresAt!,
+      tenantStatus: tenant.status,
+      entitlements: enabledKeys(billing),
+      billing,
+    };
+  });
+}
+
+/** Billing state for an API key or site key context (the tenant came from the credential). */
+export async function loadBillingForTenant(tenantId: string): Promise<TenantBilling> {
+  if (!isUuid(tenantId)) throw new Error('tenantId must be a UUID');
+  return getClient('app').$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT set_config('app.tenant_id', ${tenantId}, true), set_config('app.user_id', '', true)`;
+    return loadTenantBilling(tx, tenantId);
   });
 }
 
@@ -179,6 +224,46 @@ export async function isVerifiedApplicationDomain(
     });
     return domain !== null;
   });
+}
+
+export interface ResolvedInvitation {
+  tenantId: string;
+  invitationId: string;
+  email: string;
+  role: MembershipRole;
+  status: string;
+  expiresAt: Date;
+}
+
+/**
+ * Finds an invitation by the SHA-256 hash of its token (SECURITY DEFINER resolver). The tenant is
+ * derived from the stored invitation, never from the request. Callers must still compare the
+ * invited email with the signed-in user before using the result.
+ */
+export async function resolveInvitationTokenHash(
+  tokenHash: string,
+): Promise<ResolvedInvitation | null> {
+  if (!/^[0-9a-f]{64}$/.test(tokenHash)) return null;
+  const rows = await getClient('app').$queryRaw<
+    {
+      tenant_id: string;
+      invitation_id: string;
+      email: string;
+      role: MembershipRole;
+      status: string;
+      expires_at: Date;
+    }[]
+  >`SELECT * FROM app_resolve_invitation(${tokenHash})`;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    tenantId: r.tenant_id,
+    invitationId: r.invitation_id,
+    email: r.email,
+    role: r.role,
+    status: r.status,
+    expiresAt: r.expires_at,
+  };
 }
 
 export interface ActivePlatformStaff {

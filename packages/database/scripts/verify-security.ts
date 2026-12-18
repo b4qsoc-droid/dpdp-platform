@@ -204,6 +204,56 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
   const authOnTenantData = await priv('dpdp_auth', 'consent_events', 'SELECT');
   check('S8 auth role has no access to tenant business data', !authOnTenantData);
 
+  // M01/M03: billing and support-access writes are limited to the roles that own them.
+  const wrongPrivileges: string[] = [];
+  const expectPriv = async (role: string, table: string, p: string, expected: boolean) => {
+    if ((await priv(role, table, p)) !== expected) {
+      wrongPrivileges.push(`${role}:${table}:${p}`);
+    }
+  };
+  await expectPriv('dpdp_app', 'entitlement_overrides', 'INSERT', false);
+  await expectPriv('dpdp_app', 'entitlement_overrides', 'UPDATE', false);
+  await expectPriv('dpdp_app', 'entitlement_overrides', 'DELETE', false);
+  await expectPriv('dpdp_app', 'subscriptions', 'UPDATE', false);
+  await expectPriv('dpdp_app', 'subscriptions', 'DELETE', false);
+  await expectPriv('dpdp_app', 'support_access_grants', 'INSERT', false);
+  await expectPriv('dpdp_app', 'support_access_grants', 'DELETE', false);
+  await expectPriv('dpdp_platform', 'support_access_grants', 'UPDATE', false);
+  await expectPriv('dpdp_platform', 'support_access_grants', 'DELETE', false);
+  await expectPriv('dpdp_platform', 'platform_audit_events', 'UPDATE', false);
+  await expectPriv('dpdp_platform', 'platform_audit_events', 'DELETE', false);
+  check(
+    'S10 tenants cannot grant themselves plans or write support grants; staff cannot decide them',
+    wrongPrivileges.length === 0,
+    wrongPrivileges.join(', '),
+  );
+
+  const grantPolicies = await owner.query<{ policyname: string; cmd: string }>(
+    `SELECT policyname, cmd FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'support_access_grants' AND 'dpdp_platform' = ANY(roles)`,
+  );
+  check(
+    'S11 platform role may only read and request support grants (no broad policy)',
+    grantPolicies.rows.length === 2 &&
+      grantPolicies.rows.some((r) => r.policyname === 'platform_read' && r.cmd === 'SELECT') &&
+      grantPolicies.rows.some((r) => r.policyname === 'platform_request' && r.cmd === 'INSERT'),
+    grantPolicies.rows.map((r) => `${r.policyname}/${r.cmd}`).join(', '),
+  );
+
+  // M33: the relay reaches outbox_events only through its SECURITY DEFINER functions.
+  const outboxWrong: string[] = [];
+  for (const p of ['UPDATE', 'DELETE']) {
+    if (await priv('dpdp_app', 'outbox_events', p)) outboxWrong.push(`dpdp_app:${p}`);
+  }
+  for (const p of ['SELECT', 'INSERT']) {
+    if (!(await priv('dpdp_app', 'outbox_events', p))) outboxWrong.push(`dpdp_app:${p} missing`);
+  }
+  check(
+    'S12 the application role can append and read outbox events but never update or delete them',
+    outboxWrong.length === 0,
+    outboxWrong.join(', '),
+  );
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies
@@ -531,6 +581,193 @@ async function tamperDetectionCheck(owner: pg.Client): Promise<void> {
   }
 }
 
+/**
+ * Support-access grants: the platform role may only file a REQUEST, and only as active staff.
+ * Uses a committed synthetic tenant + staff member (removed in finally); every attempt runs in a
+ * rolled-back transaction.
+ */
+async function supportGrantChecks(owner: pg.Client, platform: pg.Client): Promise<void> {
+  const user = randomUUID();
+  const outsider = randomUUID();
+  const tenant = randomUUID();
+  const now = new Date();
+  for (const id of [user, outsider]) {
+    await owner.query(
+      `INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'Verify Test', $2, true, $3, $3)`,
+      [id, `verify-${id}@example.invalid`, now],
+    );
+  }
+  try {
+    await owner.query(
+      `INSERT INTO tenants (id, slug, name, status, provisioning_key, created_by_id, created_at, updated_at)
+       VALUES ($1, $2, 'Verify Grants', 'ACTIVE', $3, $4, now(), now())`,
+      [tenant, `verify-grants-${tenant}`, `prov-${tenant}`, user],
+    );
+    await owner.query(
+      `INSERT INTO platform_staff (id, user_id, role, is_active, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'SUPPORT', true, now(), now())`,
+      [user],
+    );
+
+    const attempt = async (
+      asUser: string,
+      columns: string,
+      values: string,
+    ): Promise<string | null> => {
+      await platform.query('BEGIN');
+      try {
+        await platform.query(`SELECT set_config('app.user_id', $1, true)`, [asUser]);
+        await platform.query(
+          `INSERT INTO support_access_grants (id, tenant_id, staff_user_id, reason, requested_duration_minutes${columns})
+           VALUES (uuidv7(), $1, $2, 'synthetic verification reason', 30${values})`,
+          [tenant, asUser],
+        );
+        return null;
+      } catch (err) {
+        return (err as { code?: string }).code ?? 'UNKNOWN';
+      } finally {
+        await platform.query('ROLLBACK');
+      }
+    };
+
+    const plain = await attempt(user, '', '');
+    const preApproved = await attempt(
+      user,
+      ', status, starts_at, expires_at',
+      ", 'APPROVED', now(), now() + interval '1 hour'",
+    );
+    const writable = await attempt(user, ', allow_write', ', true');
+    const notStaff = await attempt(outsider, '', '');
+    check(
+      'B18 platform staff can file a read-only REQUEST for support access',
+      plain === null,
+      `code=${plain}`,
+    );
+    check(
+      'B19 platform role cannot insert a pre-approved or writable grant (42501)',
+      preApproved === '42501' && writable === '42501',
+      `approved=${preApproved} writable=${writable}`,
+    );
+    check(
+      'B20 a user who is not active platform staff cannot file a request (42501)',
+      notStaff === '42501',
+      `code=${notStaff}`,
+    );
+  } finally {
+    await owner.query(`DELETE FROM support_access_grants WHERE tenant_id = $1`, [tenant]);
+    await owner.query(`DELETE FROM platform_staff WHERE user_id = $1`, [user]);
+    await owner.query(`DELETE FROM tenants WHERE id = $1`, [tenant]);
+    await owner.query(`DELETE FROM users WHERE id IN ($1, $2)`, [user, outsider]);
+  }
+}
+
+/**
+ * PR 2 follow-up: with a tenant context the application role may only start a TRIALING
+ * subscription on a trial plan (RESTRICTIVE policy tenant_trial_only_insert). Uses a committed
+ * synthetic tenant and two INACTIVE plans (so onboarding never picks them), removed in finally;
+ * every attempt runs in a rolled-back transaction.
+ */
+async function trialOnlySubscriptionCheck(owner: pg.Client, app: pg.Client): Promise<void> {
+  const user = randomUUID();
+  const tenant = randomUUID();
+  const trialPlan = randomUUID();
+  const paidPlan = randomUUID();
+  const now = new Date();
+  await owner.query(
+    `INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'Verify Test', $2, true, $3, $3)`,
+    [user, `verify-${user}@example.invalid`, now],
+  );
+  try {
+    await owner.query(
+      `INSERT INTO tenants (id, slug, name, status, provisioning_key, created_by_id, created_at, updated_at)
+       VALUES ($1, $2, 'Verify Trial Only', 'ACTIVE', $3, $4, now(), now())`,
+      [tenant, `verify-trial-${tenant}`, `prov-${tenant}`, user],
+    );
+    for (const [id, trial] of [
+      [trialPlan, true],
+      [paidPlan, false],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO plans (id, code, name, is_trial, trial_days, is_active, created_at, updated_at)
+         VALUES ($1, $2, 'Verify', $3, $4, false, now(), now())`,
+        [id, `VERIFY-${id}`, trial, trial ? 14 : null],
+      );
+    }
+    const attempt = async (status: string, planId: string): Promise<string | null> => {
+      await app.query('BEGIN');
+      try {
+        await app.query(
+          `SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)`,
+          [tenant, user],
+        );
+        await app.query(
+          `INSERT INTO subscriptions (id, tenant_id, plan_id, status, starts_at, created_at, updated_at)
+           VALUES (uuidv7(), $1, $2, $3::"SubscriptionStatus", now(), now(), now())`,
+          [tenant, planId, status],
+        );
+        return null;
+      } catch (err) {
+        return (err as { code?: string }).code ?? 'UNKNOWN';
+      } finally {
+        await app.query('ROLLBACK');
+      }
+    };
+    const activePaid = await attempt('ACTIVE', paidPlan);
+    const activeTrialPlan = await attempt('ACTIVE', trialPlan);
+    const trialingPaid = await attempt('TRIALING', paidPlan);
+    const trialingTrial = await attempt('TRIALING', trialPlan);
+    check(
+      'B22 a tenant context cannot insert an ACTIVE subscription or a trial on a paid plan (42501)',
+      activePaid === '42501' && activeTrialPlan === '42501' && trialingPaid === '42501',
+      `activePaid=${activePaid} activeTrialPlan=${activeTrialPlan} trialingPaid=${trialingPaid}`,
+    );
+    check(
+      'B23 a tenant context may still start a TRIALING subscription on a trial plan',
+      trialingTrial === null,
+      `code=${trialingTrial}`,
+    );
+  } finally {
+    await owner.query(`DELETE FROM subscriptions WHERE tenant_id = $1`, [tenant]);
+    await owner.query(`DELETE FROM plans WHERE id IN ($1, $2)`, [trialPlan, paidPlan]);
+    await owner.query(`DELETE FROM tenants WHERE id = $1`, [tenant]);
+    await owner.query(`DELETE FROM users WHERE id = $1`, [user]);
+  }
+}
+
+/** Platform ledger: same proof as B17 for the cross-tenant staff ledger. Rolled back. */
+async function platformTamperCheck(owner: pg.Client): Promise<void> {
+  await owner.query('BEGIN');
+  try {
+    for (const action of ['verify.one', 'verify.two', 'verify.three']) {
+      await owner.query(
+        `INSERT INTO platform_audit_events (id, actor_type, action) VALUES (uuidv7(), 'SYSTEM', $1)`,
+        [action],
+      );
+    }
+    const before = await owner.query<{ ok: boolean }>(
+      `SELECT * FROM app_verify_platform_audit_chain()`,
+    );
+    const target = await owner.query<{ seq: string }>(
+      `SELECT seq FROM platform_audit_events WHERE action = 'verify.two' ORDER BY seq DESC LIMIT 1`,
+    );
+    await owner.query(`SET LOCAL session_replication_role = replica`);
+    await owner.query(`UPDATE platform_audit_events SET action = 'verify.forged' WHERE seq = $1`, [
+      target.rows[0]!.seq,
+    ]);
+    await owner.query(`SET LOCAL session_replication_role = origin`);
+    const after = await owner.query<{ ok: boolean; first_bad_seq: string }>(
+      `SELECT * FROM app_verify_platform_audit_chain()`,
+    );
+    check(
+      'B21 tampering with a stored platform audit event is detected at the altered row',
+      before.rows[0]?.ok === true &&
+        after.rows[0]?.ok === false &&
+        after.rows[0].first_bad_seq === target.rows[0]!.seq,
+    );
+  } finally {
+    await owner.query('ROLLBACK');
+  }
+}
+
 async function main(): Promise<void> {
   const owner = new pg.Client({ connectionString: requireEnv('DATABASE_MIGRATION_URL') });
   const app = new pg.Client({ connectionString: requireEnv('DATABASE_URL') });
@@ -541,6 +778,8 @@ async function main(): Promise<void> {
   try {
     await structuralChecks(owner);
     await behaviouralChecks(app, auth, platform);
+    await supportGrantChecks(owner, platform);
+    await trialOnlySubscriptionCheck(owner, app);
     if (
       (
         await owner.query<{ s: boolean }>(
@@ -549,6 +788,7 @@ async function main(): Promise<void> {
       ).rows[0]?.s
     ) {
       await tamperDetectionCheck(owner);
+      await platformTamperCheck(owner);
     }
     const leftovers = await owner.query<{ t: number; u: number }>(
       `SELECT (SELECT count(*) FROM tenants WHERE slug LIKE 'verify-%' OR slug LIKE 'tamper-%')::int AS t,

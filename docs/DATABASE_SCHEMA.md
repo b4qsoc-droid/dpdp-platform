@@ -1,13 +1,13 @@
 # Database schema: shared design for all modules
 
-| Field      | Value                                                                                                                                               |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                   |
-| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                              |
-| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` |
-| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                           |
-| Verified   | `pnpm db:verify-security` → 28/28 checks pass (17 Dec 2026, local Docker)                                                                           |
-| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                      |
+| Field      | Value                                                                                                                                                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine     | PostgreSQL 18 (local: `postgres:18.7-alpine3.25`)                                                                                                                                                                                                                                             |
+| ORM        | Prisma 7.10.1, multi-file schema in `packages/database/prisma/schema/`                                                                                                                                                                                                                        |
+| Migrations | `…_init` (tables) · `…_security_rls` (RLS, roles, triggers, checks) · `…_auth_better_auth_1_7` · `…_auth_session_mfa` · `…_rls_user_scope_policies` · `…_agreement_document_body` · `…_entitlements_super_admin` · `…_support_request_requires_active_staff` · `…_outbox_relay_notifications` |
+| Size       | 108 tables: 88 tenant-owned + 20 platform/global (+ `_prisma_migrations`)                                                                                                                                                                                                                     |
+| Verified   | `pnpm db:verify-security` → 37/37 checks pass (18 Dec 2026, local Docker)                                                                                                                                                                                                                     |
+| Owner      | Developer 1. Changes need a PR reviewed by D1.                                                                                                                                                                                                                                                |
 
 The ER diagram is in `docs/ER_DIAGRAM.md` (Step 9).
 
@@ -110,12 +110,59 @@ Additional policies:
 
 ## 4. Roles and privileges
 
-| Role            | Login (local)            | Privileges                                                                                               |
-| --------------- | ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `dpdp_owner`    | `DATABASE_MIGRATION_URL` | Owns schema. Migrations only. Superuser in local Docker only. In production it is a non-superuser owner. |
-| `dpdp_app`      | `DATABASE_URL`           | Tenant tables via RLS. Append-only ledgers: SELECT, INSERT. Reference data: SELECT. Resolvers: EXECUTE.  |
-| `dpdp_auth`     | `DATABASE_AUTH_URL`      | `users`, `sessions`, `accounts`, `verifications`, `two_factors` only                                     |
-| `dpdp_platform` | `DATABASE_PLATFORM_URL`  | Tenant lifecycle and platform tables. No consent, request, evidence, audit or other business data.       |
+| Role            | Login (local)            | Privileges                                                                                                                                                   |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dpdp_owner`    | `DATABASE_MIGRATION_URL` | Owns schema. Migrations only. Superuser in local Docker only. In production it is a non-superuser owner.                                                     |
+| `dpdp_app`      | `DATABASE_URL`           | Tenant tables via RLS. Append-only ledgers: SELECT, INSERT. Reference data: SELECT. Resolvers: EXECUTE. Billing and support tables are narrowed (see below). |
+| `dpdp_auth`     | `DATABASE_AUTH_URL`      | `users`, `sessions`, `accounts`, `verifications`, `two_factors` only                                                                                         |
+| `dpdp_platform` | `DATABASE_PLATFORM_URL`  | Tenant lifecycle and platform tables. No consent, request, evidence, audit or other business data.                                                           |
+
+Narrowed grants (migration `…_entitlements_super_admin`):
+
+| Table                   | `dpdp_app` (tenant)                                         | `dpdp_platform` (staff)                                                             |
+| ----------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `entitlement_overrides` | SELECT only (a tenant cannot grant itself a feature)        | SELECT, INSERT, UPDATE, DELETE                                                      |
+| `subscriptions`         | SELECT, INSERT (self-serve trial at onboarding), no UPDATE  | full (manual activation, trial extension)                                           |
+| `support_access_grants` | SELECT, UPDATE (approve, deny, revoke). No INSERT or DELETE | SELECT, INSERT of a REQUESTED, read-only grant by active staff. No UPDATE or DELETE |
+
+Policy `platform_request` (INSERT) requires `status = REQUESTED`, `allow_write = false`, no decision,
+window or revoke fields, `staff_user_id = app_current_user()` and `app_is_active_platform_staff()`
+(added by `…_support_request_requires_active_staff`, because the first policy accepted any user id).
+
+Support grants are a one-way state machine, enforced by trigger `trg_support_access_grants_guard`
+for the runtime roles (the owner can still repair data): request fields are immutable;
+REQUESTED → APPROVED or DENIED only; the approved window starts at the decision and may not exceed
+`requested_duration_minutes` (1–480, CHECK `ck_support_grant_duration`); APPROVED → REVOKED or
+EXPIRED only, with window and `allow_write` unchanged and `revoked_at` set; DENIED, REVOKED and
+EXPIRED are frozen. `tenants.suspended_from_status` remembers the status to restore on reactivate.
+
+`app_platform_tenant_audit(...)` (`SECURITY DEFINER`, `EXECUTE` for `dpdp_platform` only) is the one
+way staff write to a tenant ledger: it accepts only `support_access.requested`, requires active
+staff, and checks that the grant belongs to that staff member and tenant.
+
+Outbox, relay and notifications (migration `…_outbox_relay_notifications`, M33):
+
+- `outbox_events` gained `next_attempt_at` (retry schedule) and `dead_lettered_at` (relay gave up), with
+  CHECK `ck_outbox_not_both_dispatched_and_dead`. `dpdp_app` is now SELECT and INSERT only on it: a tenant
+  context can append events but never edit or delete them. `app_apply_tenant_rls()` lists the table as
+  restricted so re-running it keeps this.
+- `last_error` on `outbox_events`, `notifications` and `job_runs` is CHECK-constrained to a short machine
+  code (`^[a-z0-9_]{1,64}$`), so a message (and any address inside it) cannot be stored there.
+- The relay has no tenant before it claims an event, so it works through `SECURITY DEFINER` functions
+  (`EXECUTE` for `dpdp_app` only, ids and counters returned, never the payload):
+  `app_outbox_claim(limit)` (`FOR UPDATE SKIP LOCKED`, due and not dispatched or dead-lettered),
+  `app_outbox_resolve(id, 'dispatched' | 'retry' | 'dead', error, retry_at)` (never reopens a dispatched
+  event), `app_reminder_candidates(now, windows…)` (trials ending soon, support requests nearing the 24 h
+  lapse; ids only) and `app_notification_email(tenant, user)` (the address of an ACTIVE member of the
+  current tenant, or of staff with a grant there; requires `app.tenant_id` to match; held in memory only).
+- `app_platform_outbox(...)` (`EXECUTE` for `dpdp_platform` only) is the one way staff write a tenant
+  outbox event. It accepts only `tenant.suspended`, `tenant.reactivated`, `subscription.changed` and
+  `support_access.requested`, requires active staff, and for support requests checks grant ownership.
+- Policy `tenant_trial_only_insert` (RESTRICTIVE, INSERT, `dpdp_app`) on `subscriptions`: a tenant context may
+  only start a `TRIALING` subscription on a plan with `is_trial = true`. Paid plans and ACTIVE status are
+  set by staff only (checks B22, B23; S12 covers the outbox grants).
+- `notifications` has the unique key `(tenant_id, dedupe_key)`: events and reminders insert with
+  `skipDuplicates`, so a redelivered event or a repeated reminder run creates nothing new.
 
 Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`,
 `processing_decisions`, `privacy_request_events`, `grievance_events`, `control_status_events`,
@@ -125,11 +172,11 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 
 ## 5. Ledgers and tamper evidence
 
-| Ledger                  | Chain scope           | Trigger                                                 | Verifier                                    |
-| ----------------------- | --------------------- | ------------------------------------------------------- | ------------------------------------------- |
-| `audit_events`          | per tenant            | `trg_audit_events_chain` (advisory lock per tenant)     | `app_verify_audit_chain(tenant)`            |
-| `consent_events`        | per (tenant, subject) | `trg_consent_events_chain` + `trg_consent_events_state` | `app_verify_consent_chain(tenant, subject)` |
-| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | not yet (planned with the operator console) |
+| Ledger                  | Chain scope           | Trigger                                                 | Verifier                                                                            |
+| ----------------------- | --------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `audit_events`          | per tenant            | `trg_audit_events_chain` (advisory lock per tenant)     | `app_verify_audit_chain(tenant)`                                                    |
+| `consent_events`        | per (tenant, subject) | `trg_consent_events_chain` + `trg_consent_events_state` | `app_verify_consent_chain(tenant, subject)`                                         |
+| `platform_audit_events` | platform-wide         | `trg_platform_audit_events_chain`                       | `app_verify_platform_audit_chain()` (`GET /api/v1/admin/audit/verify`, SUPER_ADMIN) |
 
 - `hash = SHA-256(prev_hash | seq | canonical fields | timestamps)`. The genesis `prev_hash` is 64
   zeros. The same SQL function computes the hash for the trigger and for the verifier.
@@ -163,26 +210,26 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 
 ## 6. State machines and integrity rules
 
-| Object             | States                                                                                                                                          | Database enforcement                                                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Tenant             | PENDING_VERIFICATION → PROVISIONED → CONFIGURING → ACTIVE; SUSPENDED / OFFBOARDING / CLOSED                                                     | tenant cannot self-change suspension states                                                                          |
-| Notice version     | DRAFT → APPROVED → PUBLISHED → SUPERSEDED                                                                                                       | hash + approver required after DRAFT. Immutable once published. Single published per locale.                         |
-| Purpose version    | DRAFT → PENDING_APPROVAL → APPROVED → RETIRED                                                                                                   | approval fields required. APPROVED can only be retired. LEGITIMATE_USE needs an S7 clause and rationale.             |
-| Privacy request    | RECEIVED → IDENTITY_PENDING → VERIFIED → ASSIGNED → IN_PROGRESS → ACTION_APPROVED / REFUSED → RESPONDED → CLOSED (reopen/escalate with history) | REFUSED needs `refusal_reason`. Transitions are enforced in `packages/privacy`.                                      |
-| Grievance          | RECEIVED → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED; ESCALATED                                                                                | `grievance_sla_days` 1–90                                                                                            |
-| Control            | UNKNOWN → GAP/PARTIAL → IN_REVIEW → VERIFIED / FAILED / EXPIRED; applicability UNDETERMINED / APPLICABLE / N/A proposed / N/A approved          | VERIFIED needs `verified_at`. Approved N/A needs rationale + approver.                                               |
-| Readiness          | computed snapshot                                                                                                                               | `ready_for_final_assessment` impossible while `open_mandatory_count > 0`. Score 0–100.                               |
-| Evidence           | SUBMITTED → IN_REVIEW → ACCEPTED / REJECTED → EXPIRED / SUPERSEDED                                                                              | provenance immutable. Reviewer ≠ submitter. Must have a file, a URL, or be a system record/attestation.              |
-| Deletion task      | PENDING_REVIEW → (BLOCKED_BY_HOLD / AWAITING_ADVANCE_NOTICE) → APPROVED → IN_PROGRESS → COMPLETED / FAILED / CANCELLED                          | approval before execution. Executor + time on completion. A hold reference when blocked.                             |
-| Incident           | REPORTED → TRIAGE → CONFIRMED_BREACH / NOT_A_BREACH → CONTAINED → NOTIFYING → CLOSED                                                            | detailed report due ≤ awareness + 72 h. Board extension needs a reference. A SENT notification needs delivery proof. |
-| Catalogue version  | DRAFT → APPROVED → RETIRED                                                                                                                      | content frozen once not DRAFT                                                                                        |
-| Document version   | draft → approved                                                                                                                                | immutable once approved                                                                                              |
-| Agreement document | n/a                                                                                                                                             | immutable once created                                                                                               |
+| Object             | States                                                                                                                                          | Database enforcement                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tenant             | PENDING_VERIFICATION → PROVISIONED → CONFIGURING → ACTIVE; SUSPENDED / OFFBOARDING / CLOSED                                                     | tenant cannot self-change suspension states                                                                                                     |
+| Notice version     | DRAFT → APPROVED → PUBLISHED → SUPERSEDED                                                                                                       | hash + approver required after DRAFT. Immutable once published. Single published per locale.                                                    |
+| Purpose version    | DRAFT → PENDING_APPROVAL → APPROVED → RETIRED                                                                                                   | approval fields required. APPROVED can only be retired. LEGITIMATE_USE needs an S7 clause and rationale.                                        |
+| Privacy request    | RECEIVED → IDENTITY_PENDING → VERIFIED → ASSIGNED → IN_PROGRESS → ACTION_APPROVED / REFUSED → RESPONDED → CLOSED (reopen/escalate with history) | REFUSED needs `refusal_reason`. Transitions are enforced in `packages/privacy`.                                                                 |
+| Grievance          | RECEIVED → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED; ESCALATED                                                                                | `grievance_sla_days` 1–90                                                                                                                       |
+| Control            | UNKNOWN → GAP/PARTIAL → IN_REVIEW → VERIFIED / FAILED / EXPIRED; applicability UNDETERMINED / APPLICABLE / N/A proposed / N/A approved          | VERIFIED needs `verified_at`. Approved N/A needs rationale + approver.                                                                          |
+| Readiness          | computed snapshot                                                                                                                               | `ready_for_final_assessment` impossible while `open_mandatory_count > 0`. Score 0–100.                                                          |
+| Evidence           | SUBMITTED → IN_REVIEW → ACCEPTED / REJECTED → EXPIRED / SUPERSEDED                                                                              | provenance immutable. Reviewer ≠ submitter. Must have a file, a URL, or be a system record/attestation.                                         |
+| Deletion task      | PENDING_REVIEW → (BLOCKED_BY_HOLD / AWAITING_ADVANCE_NOTICE) → APPROVED → IN_PROGRESS → COMPLETED / FAILED / CANCELLED                          | approval before execution. Executor + time on completion. A hold reference when blocked.                                                        |
+| Incident           | REPORTED → TRIAGE → CONFIRMED_BREACH / NOT_A_BREACH → CONTAINED → NOTIFYING → CLOSED                                                            | detailed report due ≤ awareness + 72 h. Board extension needs a reference. A SENT notification needs delivery proof.                            |
+| Catalogue version  | DRAFT → APPROVED → RETIRED                                                                                                                      | content frozen once not DRAFT                                                                                                                   |
+| Document version   | draft → approved                                                                                                                                | immutable once approved                                                                                                                         |
+| Agreement document | n/a                                                                                                                                             | immutable once created, including `body` (write-once). When `body` is set, `content_hash` must be its SHA-256 (CHECK `ck_agreement_body_hash`). |
 
 Other CHECKs: lower-case hostnames, ≥1 API key scope, cookie category is essential or
 purpose-linked, risk score = likelihood × impact (1–5), evidence link has exactly one target,
 object key prefixed `t/{tenant_id}/`, revoked membership has `revoked_at`, approved support
-grant has a bounded window, webhook has ≥1 event type.
+grant has a bounded window and a duration of 1–480 minutes, webhook has ≥1 event type.
 
 ---
 

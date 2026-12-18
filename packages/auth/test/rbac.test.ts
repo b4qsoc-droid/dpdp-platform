@@ -5,6 +5,7 @@ import { mintPlatformContext, mintTenantContext } from '@dpdp/database/internal'
 import { describe, expect, it } from 'vitest';
 import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from '../src/context.js';
 import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
+import { testBilling } from './support/billing.js';
 
 const session = {} as SessionInfo;
 
@@ -14,6 +15,7 @@ function tenantCtx(
     mfa?: boolean;
     status?: TenantStatus;
     entitlements?: string[];
+    billing?: TenantRequestContext['billing'];
     scopes?: { type: 'DEPARTMENT' | 'MODULE' | 'AUDIT' | 'ASSESSMENT'; value: string }[];
   } = {},
 ): TenantRequestContext {
@@ -39,7 +41,8 @@ function tenantCtx(
     role,
     scopes: opts.scopes ?? [],
     tenantStatus: opts.status ?? 'ACTIVE',
-    entitlements: new Set(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    billing: opts.billing ?? testBilling(opts.entitlements ?? MODULES.map((m) => `module.${m}`)),
+    support: null,
     mfa: opts.mfa ?? true,
   };
 }
@@ -121,11 +124,12 @@ describe('can(): tenant users', () => {
     expect(can(ctx, 'read', { module: 'tenant_admin' })).toEqual({ allowed: true });
   });
 
-  it('tenant status: closed denies all, suspended allows read/export and essential rights only', () => {
+  it('tenant status: closed denies all, suspended allows read/export (and essential rights) but no writes', () => {
     expect(
       can(tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' }), 'read', { module: 'consent' }),
     ).toEqual({ allowed: false, reason: 'tenant_closed' });
     const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'export', { module: 'consent' })).toEqual({ allowed: true });
     expect(can(suspended, 'create', { module: 'consent' })).toEqual({
       allowed: false,
@@ -291,6 +295,57 @@ describe('can(): tenant users', () => {
       allowed: false,
       reason: 'role_not_permitted',
     });
+  });
+});
+
+describe('can(): own-data resources (notification inbox)', () => {
+  const inbox = { module: 'tenant_admin', ownData: true } as const;
+  const roles: MembershipRole[] = [
+    'CLIENT_ADMIN',
+    'PRIVACY_OFFICER',
+    'CONSULTANT',
+    'DEPARTMENT_OWNER',
+    'AUDITOR',
+  ];
+
+  it('any member may read and update, whatever the role grants, module entitlement or scopes', () => {
+    for (const role of roles) {
+      const ctx = tenantCtx(role, { entitlements: [] });
+      expect(can(ctx, 'read', inbox), role).toEqual({ allowed: true });
+      expect(can(ctx, 'update', inbox), role).toEqual({ allowed: true });
+    }
+  });
+
+  it('nothing beyond read and update, and still no MFA bypass', () => {
+    const ctx = tenantCtx('CLIENT_ADMIN');
+    for (const action of ['create', 'delete', 'approve', 'export', 'manage'] as const) {
+      expect(can(ctx, action, inbox), action).toEqual({
+        allowed: false,
+        reason: 'role_not_permitted',
+      });
+    }
+    expect(can(tenantCtx('AUDITOR', { mfa: false }), 'read', inbox)).toEqual({
+      allowed: false,
+      reason: 'mfa_required',
+    });
+  });
+
+  it('tenant status still applies: suspended keeps read only, closed refuses all', () => {
+    const suspended = tenantCtx('PRIVACY_OFFICER', { status: 'SUSPENDED' });
+    expect(can(suspended, 'read', inbox)).toEqual({ allowed: true });
+    expect(can(suspended, 'update', inbox)).toEqual({ allowed: false, reason: 'tenant_suspended' });
+    const closed = tenantCtx('CLIENT_ADMIN', { status: 'CLOSED' });
+    expect(can(closed, 'read', inbox)).toEqual({ allowed: false, reason: 'tenant_closed' });
+  });
+
+  it('a member without a role gets nothing', () => {
+    const ctx = { ...tenantCtx('CLIENT_ADMIN'), role: null };
+    expect(can(ctx, 'read', inbox)).toEqual({ allowed: false, reason: 'role_not_permitted' });
+  });
+
+  it('is not a back door: the flag is ignored for resources that do not set it', () => {
+    const ctx = tenantCtx('DEPARTMENT_OWNER', { entitlements: [] });
+    expect(can(ctx, 'read', { module: 'tenant_admin' }).allowed).toBe(false);
   });
 });
 

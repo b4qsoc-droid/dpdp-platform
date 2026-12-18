@@ -40,6 +40,16 @@ export default tseslint.config(
       ],
     },
   },
+  // The worker's tests seed the database as the owner role through the test-support helpers.
+  {
+    files: ['apps/worker/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
+      ],
+    },
+  },
   {
     files: ['packages/auth/src/**'],
     rules: {

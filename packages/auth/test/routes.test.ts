@@ -252,7 +252,7 @@ describe('POST /api/v1/tenant/members/:membershipId/revoke', () => {
     expect((await revoke(adminA, memberA.membershipId)).body.error?.code).toBe('already_revoked');
   });
 
-  it('suspended tenant: reads still work, changes are refused', async () => {
+  it('suspended tenant: reads still work, every write is refused with tenant_suspended', async () => {
     const extra = await newUser('suspended-target');
     const m = await seedMembership(owner, tenantA, extra.userId, 'AUDITOR');
     await owner.tenant.update({ where: { id: tenantA }, data: { status: 'SUSPENDED' } });
@@ -282,11 +282,20 @@ describe('GET /api/v1/admin/tenants (platform operator)', () => {
   it('lists tenants with counts only, paginated; the operator cannot enter a tenant workspace', async () => {
     const staff = await newUser('operator', true);
     await seedPlatformStaff(owner, staff.userId, 'OPERATOR');
-    const res = await staff.browser.json<Schemas['PlatformTenantPage']>(
-      '/api/v1/admin/tenants?limit=100',
-    );
-    expect(res.status).toBe(200);
-    const a = res.body.data.find((t) => t.id === tenantA)!;
+    // The test database is shared by every suite in the run, so follow the cursor until tenant A
+    // turns up instead of assuming it sits within the first 100 tenants.
+    let cursor: string | null = null;
+    let a: Schemas['PlatformTenant'] | undefined;
+    for (let page = 0; page < 200 && !a; page += 1) {
+      const res: { status: number; body: Schemas['PlatformTenantPage'] } = await staff.browser.json<
+        Schemas['PlatformTenantPage']
+      >(`/api/v1/admin/tenants?limit=100${cursor ? `&cursor=${cursor}` : ''}`);
+      expect(res.status).toBe(200);
+      a = res.body.data.find((t) => t.id === tenantA);
+      cursor = res.body.next_cursor;
+      if (!cursor) break;
+    }
+    if (!a) throw new Error('tenant A not listed');
     expect(Object.keys(a).sort()).toEqual([
       'active_members',
       'applications',
@@ -303,8 +312,9 @@ describe('GET /api/v1/admin/tenants (platform operator)', () => {
     expect(one.body.data).toHaveLength(1);
     expect(one.body.next_cursor).toBe(one.body.data[0]!.id);
 
-    // No membership -> no tenant context -> no tenant data.
-    expect((await selectTenant(staff.browser, tenantA)).status).toBe(403);
+    // No membership and no support grant -> no tenant context -> no tenant data (404, not 403:
+    // the workspace is not theirs to see).
+    expect((await selectTenant(staff.browser, tenantA)).status).toBe(404);
     expect((await staff.browser.json('/api/v1/tenant/members')).status).toBe(409);
   });
 });

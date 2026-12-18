@@ -16,10 +16,13 @@ info:
     Conventions (blueprint section 15):
       - JSON, snake_case fields, UTC ISO-8601 timestamps.
       - Errors use the envelope `{ "error": { "code", "message", "request_id" } }` with
-        400/401/403/404/405/409/429. Objects in another tenant return 404.
+        400/401/403/404/405/409/422/429/503. Objects in another tenant return 404.
       - List endpoints use cursor pagination: `?cursor=&limit=` (limit 1-100, default 50) and
         return `{ "data": [...], "next_cursor": string | null }`.
       - Create endpoints accept `Idempotency-Key`. Retries with the same key return the first result.
+        Exceptions: `POST /tenants` uses the body field `provisioning_key` (no tenant exists yet to scope an
+        `Idempotency-Key`), and `POST /users/invite` takes no key (a repeat invitation for the same email
+        replaces the pending one).
       - The tenant is never a request parameter. It comes from the session's selected workspace,
         the API key or the site key. A `tenant_id` sent in a body, path or query is ignored or rejected.
 
@@ -91,14 +94,25 @@ components:
     Conflict:
       description: State conflict.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    PaymentRequired:
+      description: >
+        The workspace's subscription is not TRIALING or ACTIVE (code `subscription_expired`). Reads and
+        tenant administration still work; other changes are refused. Data Principal routes are never blocked.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
     Unprocessable:
       description: >
-        A referenced record does not exist in this workspace, or a business rule was broken.
+        Well-formed request that is refused on its content: a referenced record does not exist in this
+        workspace, a business rule was broken, or a version is not current (for example an agreement version).
         `details` names fields and rule codes only, never submitted values.
       content:
         { application/json: { schema: { $ref: '#/components/schemas/UnprocessableEnvelope' } } }
     TooManyRequests:
       description: Rate limited. See `Retry-After`.
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    ServiceUnavailable:
+      description: >
+        A dependency is missing or unavailable (for example the trial plan or the current agreements are
+        not configured, or the invitation email could not be sent). Nothing was committed unless stated.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
 
   schemas:
@@ -185,7 +199,11 @@ components:
       required: [active_tenant_id, role, tenant_status]
       properties:
         active_tenant_id: { type: string, format: uuid }
-        role: { $ref: '#/components/schemas/MembershipRole' }
+        role:
+          oneOf:
+            - $ref: '#/components/schemas/MembershipRole'
+            - type: 'null'
+          description: Null for platform staff acting under a support grant.
         tenant_status: { $ref: '#/components/schemas/TenantStatus' }
 
     Member:
@@ -204,6 +222,55 @@ components:
             id: { type: string, format: uuid }
             name: { type: string }
             email: { type: string, format: email }
+    NotificationChannel:
+      type: string
+      enum: [EMAIL, IN_APP]
+    NotificationStatus:
+      type: string
+      description: >
+        IN_APP notifications are created `SENT`. An EMAIL notification is `QUEUED` until the worker sends
+        it (`SENDING` while it does), `SENT` on success, `FAILED` after the last retry.
+      enum: [QUEUED, SENDING, SENT, FAILED, CANCELLED]
+    Notification:
+      type: object
+      description: >
+        A notification addressed to the signed-in member. The text is generic on purpose (no workspace
+        name, no personal data); `link` is a path inside this application.
+      required:
+        [
+          id,
+          channel,
+          template_key,
+          title,
+          status,
+          attempts,
+          last_error,
+          created_at,
+          sent_at,
+          read_at,
+          link,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        channel: { $ref: '#/components/schemas/NotificationChannel' }
+        template_key: { type: string }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/NotificationStatus' }
+        attempts: { type: integer, minimum: 0 }
+        last_error:
+          type: [string, 'null']
+          description: A machine code (for example `smtp_unreachable`), never a message.
+        created_at: { type: string, format: date-time }
+        sent_at: { type: [string, 'null'], format: date-time }
+        read_at: { type: [string, 'null'], format: date-time }
+        link: { type: [string, 'null'], description: 'A path such as /settings/support-access.' }
+    NotificationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Notification' } }
     MemberPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -238,6 +305,527 @@ components:
           properties:
             data: { type: array, items: { $ref: '#/components/schemas/PlatformTenant' } }
 
+    # ---- M03 subscriptions and entitlements, M01 Super Admin ----
+    FeatureKey:
+      type: string
+      description: A plan feature. `module.<module>` switches a module on; `limit.*` carry a numeric cap in `limit`.
+      enum:
+        - module.tenant_admin
+        - module.consent
+        - module.notices
+        - module.privacy_requests
+        - module.grievances
+        - module.ropa
+        - module.vendors
+        - module.risk
+        - module.dpia
+        - module.incidents
+        - module.compliance
+        - module.evidence
+        - module.audits
+        - module.reports
+        - module.integrations
+        - limit.users
+        - limit.applications
+    EffectiveSubscriptionStatus:
+      type: string
+      description: Evaluated at read time. `NONE` means the tenant has no current subscription.
+      enum: [TRIALING, ACTIVE, EXPIRED, SUSPENDED, CANCELLED, NONE]
+    EffectiveEntitlement:
+      type: object
+      required: [feature_key, enabled, limit, source]
+      properties:
+        feature_key: { $ref: '#/components/schemas/FeatureKey' }
+        enabled: { type: boolean }
+        limit:
+          {
+            type: [integer, 'null'],
+            description: Numeric cap of a `limit.*` key; null for modules.,
+          }
+        source:
+          type: string
+          enum: [override, plan, always, none]
+          description: Where the value comes from. `none` = denied by default.
+    UsageMetric:
+      type: object
+      required: [metric, used, limit]
+      properties:
+        metric: { type: string, enum: [users, applications] }
+        used:
+          type: integer
+          description: 'users = ACTIVE memberships + pending, unexpired invitations; applications = applications.'
+        limit: { type: integer, description: The effective `limit.*` value (0 when not granted). }
+    TenantSubscription:
+      type: object
+      required:
+        [plan, status, writable, starts_at, trial_ends_at, current_period_end, entitlements, usage]
+      properties:
+        plan:
+          type: [object, 'null']
+          required: [code, name]
+          properties:
+            code: { type: string }
+            name: { type: string }
+        status: { $ref: '#/components/schemas/EffectiveSubscriptionStatus' }
+        writable:
+          type: boolean
+          description: 'False when the subscription is not TRIALING or ACTIVE: changes are refused with 402.'
+        starts_at: { type: [string, 'null'], format: date-time }
+        trial_ends_at: { type: [string, 'null'], format: date-time }
+        current_period_end: { type: [string, 'null'], format: date-time }
+        entitlements: { type: array, items: { $ref: '#/components/schemas/EffectiveEntitlement' } }
+        usage: { type: array, items: { $ref: '#/components/schemas/UsageMetric' } }
+
+    SupportAccessStatus:
+      type: string
+      description: >
+        `EXPIRED` is reported (computed on read; the stored status is not rewritten) for an APPROVED grant
+        whose window has passed, and for a REQUESTED grant nobody decided within 24 hours.
+      enum: [REQUESTED, APPROVED, DENIED, REVOKED, EXPIRED]
+    SupportAccessGrant:
+      type: object
+      required:
+        [
+          id,
+          staff_user_id,
+          reason,
+          status,
+          allow_write,
+          requested_duration_minutes,
+          requested_at,
+          decided_at,
+          starts_at,
+          expires_at,
+          revoked_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        staff_user_id: { type: string, format: uuid }
+        reason: { type: string }
+        status: { $ref: '#/components/schemas/SupportAccessStatus' }
+        allow_write: { type: boolean }
+        requested_duration_minutes: { type: integer, minimum: 1, maximum: 480 }
+        requested_at: { type: string, format: date-time }
+        decided_at: { type: [string, 'null'], format: date-time }
+        starts_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+    SupportAccessGrantPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/SupportAccessGrant' } }
+    ApproveSupportAccessRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        allow_write:
+          type: boolean
+          default: false
+          description: Read-only unless the client admin says otherwise.
+    RequestSupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, duration_minutes]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Why staff need access. Shown to the tenant admin. No personal data.
+        duration_minutes: { type: integer, minimum: 1, maximum: 480, description: At most 8 hours. }
+
+    PlatformSubscription:
+      type: object
+      required:
+        [
+          id,
+          plan_code,
+          plan_name,
+          status,
+          stored_status,
+          starts_at,
+          trial_ends_at,
+          current_period_end,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        plan_code: { type: string }
+        plan_name: { type: string }
+        status: { $ref: '#/components/schemas/SubscriptionStatus' }
+        stored_status: { $ref: '#/components/schemas/SubscriptionStatus' }
+        starts_at: { type: string, format: date-time }
+        trial_ends_at: { type: [string, 'null'], format: date-time }
+        current_period_end: { type: [string, 'null'], format: date-time }
+    PlatformEntitlementOverride:
+      type: object
+      required: [id, feature_key, enabled, limit_value, reason, expires_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        feature_key: { $ref: '#/components/schemas/FeatureKey' }
+        enabled: { type: boolean }
+        limit_value: { type: [integer, 'null'] }
+        reason: { type: string }
+        expires_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    PlatformSupportGrant:
+      type: object
+      required:
+        [
+          id,
+          status,
+          allow_write,
+          requested_duration_minutes,
+          requested_at,
+          decided_at,
+          starts_at,
+          expires_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/SupportAccessStatus' }
+        allow_write: { type: boolean }
+        requested_duration_minutes: { type: integer }
+        requested_at: { type: string, format: date-time }
+        decided_at: { type: [string, 'null'], format: date-time }
+        starts_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+    PlatformTenantDetail:
+      type: object
+      description: Lifecycle and subscription metadata only. Operators never see tenant content.
+      required:
+        [
+          id,
+          slug,
+          name,
+          status,
+          created_at,
+          suspended_at,
+          suspended_reason,
+          offboarding_at,
+          closed_at,
+          subscription,
+          entitlement_overrides,
+          support_access,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/TenantStatus' }
+        created_at: { type: string, format: date-time }
+        suspended_at: { type: [string, 'null'], format: date-time }
+        suspended_reason: { type: [string, 'null'] }
+        offboarding_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+        subscription:
+          oneOf:
+            - $ref: '#/components/schemas/PlatformSubscription'
+            - type: 'null'
+        entitlement_overrides:
+          type: array
+          items: { $ref: '#/components/schemas/PlatformEntitlementOverride' }
+        support_access:
+          type: array
+          description: The 20 most recent support access grants.
+          items: { $ref: '#/components/schemas/PlatformSupportGrant' }
+    SuspendTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500, description: No personal data. }
+    SetSubscriptionRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [mode, plan_code, current_period_end]
+          properties:
+            mode: { type: string, const: activate }
+            plan_code: { type: string, minLength: 1, maxLength: 64 }
+            current_period_end:
+              type: string
+              format: date-time
+              description: Must be in the future (at most 5 years ahead).
+            note: { type: string, maxLength: 500 }
+        - type: object
+          additionalProperties: false
+          required: [mode, trial_ends_at]
+          properties:
+            mode: { type: string, const: extend_trial }
+            trial_ends_at:
+              type: string
+              format: date-time
+              description: Later than the current end and at most 90 days from now.
+            note: { type: string, maxLength: 500 }
+      discriminator: { propertyName: mode }
+    SetEntitlementOverrideRequest:
+      type: object
+      additionalProperties: false
+      required: [feature_key, enabled, reason]
+      properties:
+        feature_key: { $ref: '#/components/schemas/FeatureKey' }
+        enabled: { type: boolean }
+        limit_value:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 1000000
+          description: 'Required for an enabled `limit.*` key; not allowed for `module.*`.'
+        reason: { type: string, minLength: 3, maxLength: 500 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    RemoveEntitlementOverrideRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    RemoveEntitlementOverrideResponse:
+      type: object
+      required: [feature_key, removed]
+      properties:
+        feature_key: { $ref: '#/components/schemas/FeatureKey' }
+        removed: { type: boolean, const: true }
+    PlatformAuditVerification:
+      type: object
+      required: [ok, checked, first_bad_seq]
+      properties:
+        ok: { type: boolean }
+        checked: { type: integer, description: Rows checked. }
+        first_bad_seq:
+          type: [integer, 'null']
+          description: Sequence number of the first row that fails.
+
+    # ---- M02 client onboarding: agreements, tenant provisioning, invitations ----
+    AgreementType:
+      type: string
+      enum:
+        [
+          TERMS_OF_SERVICE,
+          DATA_PROCESSING_AGREEMENT,
+          PLATFORM_PRIVACY_NOTICE,
+          ACCEPTABLE_USE_POLICY,
+        ]
+    SubscriptionStatus:
+      type: string
+      enum: [TRIALING, ACTIVE, EXPIRED, SUSPENDED, CANCELLED]
+    InvitationStatus:
+      type: string
+      description: >
+        `EXPIRED` is reported for a `PENDING` invitation whose `expires_at` has passed
+        (computed on read; the stored status is not rewritten).
+      enum: [PENDING, ACCEPTED, REVOKED, EXPIRED]
+    ScopeType:
+      type: string
+      enum: [DEPARTMENT, MODULE, AUDIT, ASSESSMENT]
+
+    AgreementVersion:
+      type: object
+      required:
+        [
+          agreement_document_id,
+          type,
+          version,
+          title,
+          content_hash,
+          effective_at,
+          acceptance_scope,
+          accepted,
+          accepted_at,
+        ]
+      properties:
+        agreement_document_id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/AgreementType' }
+        version: { type: string }
+        title: { type: string }
+        content_hash:
+          type: string
+          description: SHA-256 (hex) of the agreement text this version identifies.
+        effective_at: { type: string, format: date-time }
+        acceptance_scope:
+          type: string
+          enum: [USER, WORKSPACE]
+          description: >
+            `USER` versions are accepted with `POST /terms/accept` before a workspace can be created.
+            `WORKSPACE` versions (the DPA) are recorded for the new workspace by `POST /tenants`.
+        accepted:
+          type: boolean
+          description: Whether the signed-in user has accepted this exact version. Always false for `WORKSPACE`.
+        accepted_at: { type: [string, 'null'], format: date-time }
+    AgreementDocument:
+      description: One agreement version including its text.
+      allOf:
+        - $ref: '#/components/schemas/AgreementVersionBase'
+        - type: object
+          required: [body]
+          properties:
+            body:
+              type: [string, 'null']
+              description: >
+                The exact text the user is accepting; `content_hash` is its SHA-256 (hex of the UTF-8
+                bytes). Null only for a version whose text is not stored in the database.
+    AgreementVersionBase:
+      type: object
+      required: [agreement_document_id, type, version, title, content_hash, effective_at]
+      properties:
+        agreement_document_id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/AgreementType' }
+        version: { type: string }
+        title: { type: string }
+        content_hash: { type: string }
+        effective_at: { type: string, format: date-time }
+    CurrentTermsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          description: At most one entry per agreement type (the current effective version). Not paginated.
+          items: { $ref: '#/components/schemas/AgreementVersion' }
+    AcceptTermsRequest:
+      type: object
+      additionalProperties: false
+      required: [agreement_document_ids]
+      properties:
+        agreement_document_ids:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { type: string, format: uuid }
+    AcceptTermsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [agreement_document_id, type, version, accepted_at]
+            properties:
+              agreement_document_id: { type: string, format: uuid }
+              type: { $ref: '#/components/schemas/AgreementType' }
+              version: { type: string }
+              accepted_at: { type: string, format: date-time }
+
+    CreateTenantRequest:
+      type: object
+      additionalProperties: false
+      required: [name, slug, provisioning_key, accept_dpa_document_id]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        accept_dpa_document_id:
+          type: string
+          description: >
+            The `agreement_document_id` of the CURRENT effective data processing agreement (from
+            `GET /terms/current`, `acceptance_scope: WORKSPACE`). The workspace's agreement is recorded
+            from this explicit acceptance only. A missing, unknown or superseded id is refused with 422.
+        slug:
+          type: string
+          minLength: 3
+          maxLength: 40
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          description: Globally unique, lower-case. A short list of reserved words is refused.
+        provisioning_key:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{8,128}$'
+          description: >
+            Client-generated idempotency key (use a random UUID). Globally unique: the same key from
+            the same user returns the existing workspace; from another user it is a conflict.
+    CreateTenantResponse:
+      type: object
+      required: [tenant, membership, subscription]
+      properties:
+        tenant:
+          type: object
+          required: [id, slug, name, status, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            slug: { type: string }
+            name: { type: string }
+            status: { $ref: '#/components/schemas/TenantStatus' }
+            created_at: { type: string, format: date-time }
+        membership:
+          type: object
+          required: [id, role]
+          properties:
+            id: { type: string, format: uuid }
+            role: { $ref: '#/components/schemas/MembershipRole' }
+        subscription:
+          type: object
+          required: [id, status, plan_code, trial_ends_at]
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/SubscriptionStatus' }
+            plan_code: { type: string }
+            trial_ends_at: { type: [string, 'null'], format: date-time }
+
+    InvitationScope:
+      type: object
+      additionalProperties: false
+      required: [scope_type, scope_value]
+      properties:
+        scope_type: { $ref: '#/components/schemas/ScopeType' }
+        scope_value:
+          type: string
+          maxLength: 128
+          description: A department, audit or assessment id of this workspace, or a module key for `MODULE`.
+    InviteUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        scopes:
+          type: array
+          maxItems: 20
+          description: Optional. Not allowed for CLIENT_ADMIN or PRIVACY_OFFICER (their access is not scope-limited).
+          items: { $ref: '#/components/schemas/InvitationScope' }
+    Invitation:
+      type: object
+      required:
+        [id, email, role, status, scopes, expires_at, created_at, invited_by_id, accepted_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        status: { $ref: '#/components/schemas/InvitationStatus' }
+        scopes: { type: array, items: { $ref: '#/components/schemas/InvitationScope' } }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        invited_by_id: { type: string, format: uuid }
+        accepted_at: { type: [string, 'null'], format: date-time }
+    InvitationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Invitation' } }
+    AcceptInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,128}$'
+          description: The raw token from the invitation email. Only its SHA-256 hash is stored.
+    AcceptInvitationResponse:
+      type: object
+      required: [tenant_id, membership_id, role]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    RevokeInvitationResponse:
+      type: object
+      required: [invitation_id, status]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+
     # ---- Planned contracts (blueprint section 15). Minimal shapes; refined by the owning developer. ----
     JobAccepted:
       type: object
@@ -250,21 +838,6 @@ components:
       required: [id]
       properties:
         id: { type: string, format: uuid }
-    CreateTenantRequest:
-      type: object
-      additionalProperties: false
-      required: [name, legal_name]
-      properties:
-        name: { type: string, minLength: 2, maxLength: 120 }
-        legal_name: { type: string, minLength: 2, maxLength: 200 }
-        default_locale: { type: string, default: en-IN }
-    InviteUserRequest:
-      type: object
-      additionalProperties: false
-      required: [email, role]
-      properties:
-        email: { type: string, format: email }
-        role: { $ref: '#/components/schemas/MembershipRole' }
     CreateApplicationRequest:
       type: object
       additionalProperties: false
@@ -400,6 +973,17 @@ components:
         - membership.revoked
         - report.ready
         - evidence.invalidated
+        - tenant.created
+        - invitation.created
+        - invitation.accepted
+        - invitation.revoked
+        - tenant.suspended
+        - tenant.reactivated
+        - subscription.changed
+        - support_access.requested
+        - support_access.approved
+        - support_access.denied
+        - support_access.revoked
     EventActor:
       type: object
       required: [type, id]
@@ -476,6 +1060,78 @@ components:
       properties:
         report_id: { type: string, format: uuid }
         job_id: { type: string, format: uuid }
+    TenantCreatedData:
+      type: object
+      required: [tenant_id, membership_id, subscription_id, plan_id, default_controls_seeded]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        subscription_id: { type: string, format: uuid }
+        plan_id: { type: string, format: uuid }
+        default_controls_seeded: { type: integer, minimum: 0 }
+    InvitationCreatedData:
+      type: object
+      required: [invitation_id, role, expires_at]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        expires_at: { type: string, format: date-time }
+    InvitationAcceptedData:
+      type: object
+      required: [invitation_id, membership_id, role]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        membership_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+    InvitationRevokedData:
+      type: object
+      required: [invitation_id, role, reason]
+      properties:
+        invitation_id: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/MembershipRole' }
+        reason: { type: string, enum: [REVOKED_BY_ADMIN, REPLACED] }
+    TenantSuspendedData:
+      type: object
+      required: [tenant_id, previous_status]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        previous_status: { $ref: '#/components/schemas/TenantStatus' }
+    TenantReactivatedData:
+      type: object
+      required: [tenant_id, restored_status]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        restored_status: { $ref: '#/components/schemas/TenantStatus' }
+    SubscriptionChangedData:
+      type: object
+      description: >
+        A Super Admin changed the workspace's plan, trial or entitlements. `feature_key` is set for the
+        two override changes; `subscription_id` and `plan_id` for the two subscription changes.
+      required: [change, subscription_id, plan_id, feature_key]
+      properties:
+        change:
+          { type: string, enum: [PLAN_ACTIVATED, TRIAL_EXTENDED, OVERRIDE_SET, OVERRIDE_REMOVED] }
+        subscription_id: { type: [string, 'null'], format: uuid }
+        plan_id: { type: [string, 'null'], format: uuid }
+        feature_key: { type: [string, 'null'] }
+    SupportAccessRequestedData:
+      type: object
+      required: [grant_id, requested_duration_minutes]
+      properties:
+        grant_id: { type: string, format: uuid }
+        requested_duration_minutes: { type: integer, minimum: 1, maximum: 480 }
+    SupportAccessApprovedData:
+      type: object
+      required: [grant_id, allow_write, expires_at]
+      properties:
+        grant_id: { type: string, format: uuid }
+        allow_write: { type: boolean }
+        expires_at: { type: string, format: date-time }
+    SupportAccessGrantRefData:
+      type: object
+      required: [grant_id]
+      properties:
+        grant_id: { type: string, format: uuid }
 
     ConsentGrantedEvent:
       allOf:
@@ -591,6 +1247,94 @@ components:
           properties:
             type: { type: string, const: report.ready }
             data: { $ref: '#/components/schemas/ReportReadyData' }
+    TenantCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.created }
+            data: { $ref: '#/components/schemas/TenantCreatedData' }
+    InvitationCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.created }
+            data: { $ref: '#/components/schemas/InvitationCreatedData' }
+    InvitationAcceptedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.accepted }
+            data: { $ref: '#/components/schemas/InvitationAcceptedData' }
+    InvitationRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: invitation.revoked }
+            data: { $ref: '#/components/schemas/InvitationRevokedData' }
+    TenantSuspendedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.suspended }
+            data: { $ref: '#/components/schemas/TenantSuspendedData' }
+    TenantReactivatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: tenant.reactivated }
+            data: { $ref: '#/components/schemas/TenantReactivatedData' }
+    SubscriptionChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: subscription.changed }
+            data: { $ref: '#/components/schemas/SubscriptionChangedData' }
+    SupportAccessRequestedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.requested }
+            data: { $ref: '#/components/schemas/SupportAccessRequestedData' }
+    SupportAccessApprovedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.approved }
+            data: { $ref: '#/components/schemas/SupportAccessApprovedData' }
+    SupportAccessDeniedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.denied }
+            data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
+    SupportAccessRevokedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: support_access.revoked }
+            data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
 
     UnprocessableEnvelope:
       type: object
@@ -2412,6 +3156,10 @@ paths:
       tags: [identity]
       x-status: implemented
       summary: Select the workspace for this session.
+      description: |
+        Needs an ACTIVE membership. Active platform staff without one may select a workspace only while
+        they hold an APPROVED, unexpired support grant for it (then `role` is null and every request is
+        audited in both ledgers); without a grant the answer is 404.
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -2429,6 +3177,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /tenant/members:
     get:
       operationId: listMembers
@@ -2479,10 +3228,16 @@ paths:
       tags: [platform]
       x-status: implemented
       x-platform-permission: tenants.read
-      summary: Platform operator tenant list (lifecycle data and counts only).
+      summary: Platform operator tenant list (lifecycle data and counts only; audited).
       security: [{ session: [] }]
       parameters:
-        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Only tenants in this lifecycle status.
+          schema: { $ref: '#/components/schemas/TenantStatus' }
       responses:
         '200':
           {
@@ -2494,16 +3249,105 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  # ------------------------------------------------------------------ planned (blueprint section 15)
+  # ---- M02 client onboarding (implemented) ----
+  /terms/current:
+    get:
+      operationId: getCurrentTerms
+      tags: [identity]
+      x-status: implemented
+      summary: The current effective agreement versions and whether the signed-in user has accepted them.
+      description: >
+        The current version of a type is its newest document whose `effective_at` is not in the future.
+        A type with no document is omitted; workspace creation is then refused (`agreements_unavailable`).
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CurrentTermsResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /terms/{id}:
+    get:
+      operationId: getAgreementDocument
+      tags: [identity]
+      x-status: implemented
+      summary: The text of one agreement version.
+      description: >
+        Any signed-in user can read a version whose `effective_at` has passed, so they can read what
+        they are asked to accept. A version that is not yet effective, an unknown id and a malformed
+        id are all 404.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/AgreementDocument' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /terms/accept:
+    post:
+      operationId: acceptTerms
+      tags: [identity]
+      x-status: implemented
+      summary: Record the signed-in user's acceptance of current agreement versions (idempotent).
+      description: >
+        Only currently effective versions of user-scoped agreements (terms of service, platform privacy
+        notice) can be accepted. An older version, an unknown id or a workspace-scoped agreement is
+        refused with 422 and nothing is recorded. Re-accepting a version is a no-op that returns the
+        original `accepted_at`.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/AcceptTermsRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/AcceptTermsResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
   /tenants:
     post:
       operationId: createTenant
       tags: [tenant-admin]
-      x-status: planned
-      x-owner: D1
-      summary: Provision a tenant for a verified user (idempotent; tenant id derived server-side).
+      x-status: implemented
+      summary: Provision a workspace for a verified user (atomic and idempotent; tenant id derived server-side).
+      description: >
+        Requires a verified email, acceptance of the current terms of service and platform privacy
+        notice, and `accept_dpa_document_id` equal to the current DPA. In one transaction: tenant (PROVISIONED), CLIENT_ADMIN membership for the caller,
+        tenant agreement for the DPA the caller explicitly accepted, TRIALING subscription on the trial plan
+        (`trial_ends_at` = now + the plan's trial days) and the default-controls hook (which creates
+        nothing until the GRC-approved catalogue exists). Audit and outbox rows (`tenant.created`) are
+        written in the same transaction.
+
+        Rate limit: 3 workspace-creation attempts per user per 24 hours (429 with `Retry-After`). A replay
+        of an existing workspace and a request refused before any write (validation, unverified email,
+        missing terms, wrong DPA) do not count. Parallel duplicates each count until one wins.
+
+        Idempotency: the same `provisioning_key` from the same user returns the existing workspace with
+        200 (the other body fields are ignored on a replay); from another user it is a 409. Parallel
+        duplicates create exactly one workspace.
+
+        The call does not select the workspace. Use `PUT /session/tenant`; CLIENT_ADMIN actions then
+        need an MFA-verified session.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
@@ -2511,21 +3355,42 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/CreateTenantRequest' } } },
         }
       responses:
+        '200':
+          {
+            description: The workspace already existed for this key and user.,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CreateTenantResponse' } },
+              },
+          }
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CreateTenantResponse' } },
+              },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /users/invite:
     post:
       operationId: inviteUser
       tags: [tenant-admin]
-      x-status: planned
-      x-owner: D1
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Invite a user to the selected workspace by email (CLIENT_ADMIN only).
+      description: >
+        Stores only the SHA-256 hash of a single-use token that expires after 7 days and emails the raw
+        token to the invitee. A pending invitation for the same email is replaced (revoked, audited).
+        If the email cannot be sent the call returns 503 and the invitation stays pending but unusable
+        (nobody holds its token); invite again.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
@@ -2536,9 +3401,534 @@ paths:
         '201':
           {
             description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+            content: { application/json: { schema: { $ref: '#/components/schemas/Invitation' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      tags: [identity]
+      x-status: implemented
+      summary: Accept an invitation with the emailed token.
+      description: >
+        The signed-in user must have a verified email equal to the invited email. An unknown token, a
+        token for another email and a token of another workspace are all 404 (no existence leak). After
+        the email matches, an expired, revoked or already used token is a 409. Does not select the workspace.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/AcceptInvitationRequest' } },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/AcceptInvitationResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/invitations:
+    get:
+      operationId: listInvitations
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: Invitations of the selected workspace.
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/InvitationPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/invitations/{invitationId}/revoke:
+    post:
+      operationId: revokeInvitation
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Revoke a pending invitation of the selected workspace (audited).
+      security: [{ session: [] }]
+      parameters:
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/RevokeInvitationResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---- M03 subscriptions and entitlements (implemented) ----
+  /tenant/subscription:
+    get:
+      operationId: getTenantSubscription
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: Plan, status, trial end, effective entitlements and usage of the selected workspace.
+      description: |
+        Entitlements are evaluated on the server on every request: an active, unexpired per-tenant
+        override wins over the current plan's entitlement; a key that neither grants is denied.
+        A `TRIALING` subscription past `trial_ends_at`, or an `ACTIVE` one past `current_period_end`, is
+        reported as `EXPIRED` (`writable: false`): reads keep working and tenant administration stays
+        open, but every other create, update, delete or approve is refused with 402 `subscription_expired`.
+        A module the plan does not include is refused with 403 `entitlement_required`.
+        Plan limits and entitlements are PLACEHOLDER values pending the product owner.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/TenantSubscription' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---- M01 Super Admin: support access, tenant side (implemented) ----
+  /tenant/support-access:
+    get:
+      operationId: listSupportAccess
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: Support access requested by platform staff for the selected workspace, and their outcome.
+      security: [{ session: [] }]
+      parameters:
+        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/SupportAccessGrantPage' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/support-access/{grantId}/approve:
+    post:
+      operationId: approveSupportAccess
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Approve a staff support access request (client admin only; audited in both ledgers).
+      description: |
+        The access window starts now and lasts the duration the staff member asked for (at most 8 hours);
+        it cannot be lengthened. Access is read-only unless `allow_write` is true. The person who
+        requested the access cannot approve it. A request not decided within 24 hours has lapsed
+        (status `EXPIRED`): approving it returns 409 `request_lapsed`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/ApproveSupportAccessRequest' } },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/SupportAccessGrant' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/support-access/{grantId}/deny:
+    post:
+      operationId: denySupportAccess
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Deny a staff support access request (client admin only; audited in both ledgers).
+      description: A request not decided within 24 hours has lapsed (status `EXPIRED`); denying it returns 409 `request_lapsed`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/SupportAccessGrant' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/support-access/{grantId}/revoke:
+    post:
+      operationId: revokeSupportAccess
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: End an approved support access early (client admin only; audited in both ledgers).
+      security: [{ session: [] }]
+      parameters:
+        - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/SupportAccessGrant' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---- M01 Super Admin: platform console (implemented) ----
+  /admin/tenants/{id}:
+    get:
+      operationId: getPlatformTenant
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: tenants.read
+      summary: Lifecycle and subscription metadata of one tenant (never tenant content).
+      description: Audited in the platform ledger.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/PlatformTenantDetail' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/tenants/{id}/suspend:
+    post:
+      operationId: suspendTenant
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: tenants.manage
+      summary: Suspend a tenant (reason required; audited).
+      description: |
+        Members of a suspended tenant get 403 `tenant_suspended` on every tenant route except exporting
+        their own data. Data Principal rights routes (privacy centre, consent withdrawal) are exempt by
+        design (`essentialRights` in the authorisation layer); those routes are not built yet.
+        The reason is stored on the tenant row; the audit ledgers keep only its length.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/SuspendTenantRequest' } } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/PlatformTenantDetail' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/tenants/{id}/reactivate:
+    post:
+      operationId: reactivateTenant
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: tenants.manage
+      summary: Reactivate a suspended tenant to the status it had before suspension (audited).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/PlatformTenantDetail' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/tenants/{id}/subscription:
+    put:
+      operationId: setTenantSubscription
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: plans.manage
+      summary: Activate a plan manually or extend a trial (audited). Payments are not built.
+      description: |
+        `mode: activate` ends the current subscription and starts an `ACTIVE` one on the named plan until
+        `current_period_end`. `mode: extend_trial` moves `trial_ends_at` of a tenant on the trial plan later.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/SetSubscriptionRequest' } } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/PlatformSubscription' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /admin/tenants/{id}/entitlement-overrides:
+    post:
+      operationId: setEntitlementOverride
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: plans.manage
+      summary: Set (or replace) a per-tenant entitlement override with a reason and optional expiry (audited).
+      description: |
+        An active override wins over the plan. `limit.*` keys need `limit_value` when enabled; `module.*`
+        keys take none. `module.tenant_admin` is always granted and cannot be overridden.
+        Returns 201 when created and 200 when it replaced an existing override of the same key.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/SetEntitlementOverrideRequest' } },
+          }
+      responses:
+        '200':
+          {
+            description: Replaced,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/PlatformEntitlementOverride' } },
+              },
+          }
+        '201':
+          {
+            description: Created,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/PlatformEntitlementOverride' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /admin/tenants/{id}/entitlement-overrides/{featureKey}:
+    delete:
+      operationId: removeEntitlementOverride
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: plans.manage
+      summary: Remove a per-tenant entitlement override; the plan's value applies again (audited).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - {
+            name: featureKey,
+            in: path,
+            required: true,
+            schema: { $ref: '#/components/schemas/FeatureKey' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/RemoveEntitlementOverrideRequest' } },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/RemoveEntitlementOverrideResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/tenants/{id}/support-access:
+    post:
+      operationId: requestSupportAccess
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: support.request
+      summary: Ask the tenant's admin for time-bound access to its workspace (audited in both ledgers).
+      description: |
+        Staff can enter a tenant only with an APPROVED, unexpired, unrevoked grant. Once approved, the staff
+        member calls `PUT /session/tenant` with that tenant and then uses the ordinary tenant routes with
+        read-only rights (create/update only if the tenant allowed writes; never delete, approve, export or
+        administer). Every request made that way is written to both audit ledgers. Without a grant, tenant
+        routes answer 404. One open request or live grant per staff member and tenant.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/RequestSupportAccessRequest' } },
+          }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/SupportAccessGrant' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/audit/verify:
+    get:
+      operationId: verifyPlatformAuditChain
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: audit.verify
+      summary: Recompute the hash chain of the platform audit ledger and report the first broken row.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/PlatformAuditVerification' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /tenant/notifications:
+    get:
+      operationId: listNotifications
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin, ownData: true }
+      summary: The signed-in member's own notifications, newest first.
+      description: |
+        Any ACTIVE member of the workspace, whatever their role. Only the caller's own notifications are
+        ever returned. `channel` defaults to `IN_APP`; `EMAIL` shows the email delivery history
+        (status, attempts, last error code, sent time). Reads keep working while the workspace is
+        suspended or its subscription has expired.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: channel,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/NotificationChannel' },
+          }
+        - { name: unread, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/NotificationPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tenant/notifications/{id}/read:
+    post:
+      operationId: markNotificationRead
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: update, module: tenant_admin, ownData: true }
+      summary: Mark one of the member's own notifications as read (idempotent).
+      description: |
+        Another member's notification, or one in another workspace, is 404. Not blocked by an expired
+        subscription; refused (403 `tenant_suspended`) while the workspace is suspended.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/Notification' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ------------------------------------------------------------------ planned (blueprint section 15)
   /applications:
     post:
       operationId: createApplication
@@ -2563,6 +3953,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /purposes:
     post:
       operationId: createPurpose
@@ -2584,6 +3975,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /notices/{id}/publish:
     post:
       operationId: publishNotice
@@ -2601,6 +3993,7 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /sdk/config:
     get:
       operationId: getSdkConfig
@@ -2636,6 +4029,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /processing/validate:
     post:
       operationId: validateProcessing
@@ -2724,6 +4118,7 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-assets:
     get:
       operationId: listDataAssets
@@ -2778,6 +4173,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-assets/import:
     post:
       operationId: importDataAssets
@@ -2822,6 +4218,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ImportRejected' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-assets/{id}:
     get:
       operationId: getDataAsset
@@ -2870,6 +4267,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /classifications:
     get:
       operationId: listClassifications
@@ -2918,6 +4316,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /classifications/{id}:
     get:
       operationId: getClassification
@@ -2967,6 +4366,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /ropa:
     get:
       operationId: listRopa
@@ -3019,6 +4419,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /ropa/export:
     get:
       operationId: exportRopa
@@ -3083,6 +4484,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /ropa/{id}/transitions:
     post:
       operationId: transitionRopa
@@ -3112,6 +4514,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /recipients:
     get:
       operationId: listRecipients
@@ -3160,6 +4563,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention:
     get:
       operationId: listRetentionRules
@@ -3213,6 +4617,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention/{id}:
     get:
       operationId: getRetentionRule
@@ -3263,6 +4668,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention/{id}/approve:
     post:
       operationId: approveRetentionRule
@@ -3285,6 +4691,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention/{id}/review:
     post:
       operationId: reviewRetentionRule
@@ -3307,6 +4714,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /legal-holds:
     get:
       operationId: listLegalHolds
@@ -3361,6 +4769,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /legal-holds/{id}:
     get:
       operationId: getLegalHold
@@ -3402,6 +4811,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors:
     get:
       operationId: listVendors
@@ -3455,6 +4865,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors/{id}:
     get:
       operationId: getVendor
@@ -3502,6 +4913,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors/{id}/transitions:
     post:
       operationId: transitionVendor
@@ -3530,6 +4942,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors/{id}/contracts:
     get:
       operationId: listVendorContracts
@@ -3580,6 +4993,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors/{id}/assessments:
     get:
       operationId: listVendorAssessments
@@ -3633,6 +5047,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /risks:
     get:
       operationId: listRisks
@@ -3685,6 +5100,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /risks/{id}:
     get:
       operationId: getRisk
@@ -3732,6 +5148,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /risks/{id}/transitions:
     post:
       operationId: transitionRisk
@@ -3761,6 +5178,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /dpias:
     get:
       operationId: listDpias
@@ -3813,6 +5231,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /dpias/{id}:
     get:
       operationId: getDpia
@@ -3860,6 +5279,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /dpias/{id}/transitions:
     post:
       operationId: transitionDpia
@@ -3889,6 +5309,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure:
     get:
       operationId: listErasure
@@ -3958,6 +5379,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}:
     get:
       operationId: getErasure
@@ -4001,6 +5423,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/advance-notice:
     post:
       operationId: recordErasureAdvanceNotice
@@ -4024,6 +5447,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/approve:
     post:
       operationId: approveErasure
@@ -4047,6 +5471,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/start:
     post:
       operationId: startErasure
@@ -4070,6 +5495,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/complete:
     post:
       operationId: completeErasure
@@ -4099,6 +5525,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/fail:
     post:
       operationId: failErasure
@@ -4127,6 +5554,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/cancel:
     post:
       operationId: cancelErasure
@@ -4155,6 +5583,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/reopen:
     post:
       operationId: reopenErasure
@@ -4183,6 +5612,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /erasure/{id}/processor-tasks:
     post:
       operationId: createErasureProcessorTasks
@@ -4214,6 +5644,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents:
     get:
       operationId: listIncidents
@@ -4275,6 +5706,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}:
     get:
       operationId: getIncident
@@ -4323,6 +5755,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}/transitions:
     post:
       operationId: transitionIncident
@@ -4354,6 +5787,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}/extension:
     post:
       operationId: recordIncidentExtension
@@ -4383,6 +5817,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}/actions:
     get:
       operationId: listIncidentActions
@@ -4433,6 +5868,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}/notifications:
     get:
       operationId: listIncidentNotifications
@@ -4490,6 +5926,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents/{id}/notifications/{notificationId}/transitions:
     post:
       operationId: transitionIncidentNotification
@@ -4528,6 +5965,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /controls:
     get:
       operationId: listControls
@@ -4574,6 +6012,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence/uploads:
     post:
       operationId: startEvidenceUpload
@@ -4601,6 +6040,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence:
     get:
       operationId: listEvidence
@@ -4661,6 +6101,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence/{id}:
     get:
       operationId: getEvidence
@@ -4710,6 +6151,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence/{id}/review:
     post:
       operationId: reviewEvidence
@@ -4741,6 +6183,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence/{id}/download:
     get:
       operationId: downloadEvidence
@@ -4783,6 +6226,7 @@ paths:
             description: Accepted,
             content: { application/json: { schema: { $ref: '#/components/schemas/JobAccepted' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /webhooks:
     post:
       operationId: createWebhook
@@ -4804,6 +6248,7 @@ paths:
             content:
               { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
           }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
 
   # ------------------------------------------------------------------ D3 case engine (planned)
   /cases:
@@ -4856,6 +6301,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /cases/{id}:
     get:
       operationId: getCase
@@ -4924,6 +6370,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /cases/{id}/reopen:
     post:
       operationId: reopenCase
@@ -4951,6 +6398,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /cases/{id}/escalate:
     post:
       operationId: escalateCase
@@ -4978,6 +6426,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
 
   /audits:
     get:
@@ -5032,6 +6481,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /audits/{id}:
     get:
       operationId: getAudit
@@ -5079,6 +6529,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /audits/{id}/transitions:
     post:
       operationId: transitionAudit
@@ -5107,6 +6558,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /findings:
     get:
       operationId: listFindings
@@ -5162,6 +6614,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /findings/{id}:
     get:
       operationId: getFinding
@@ -5209,6 +6662,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /findings/{id}/transitions:
     post:
       operationId: transitionFinding
@@ -5238,6 +6692,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /findings/{id}/retest:
     post:
       operationId: retestFinding
@@ -5265,6 +6720,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-flows:
     get:
       operationId: listDataFlows
@@ -5317,6 +6773,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /data-flows/export:
     get:
       operationId: exportDataFlows
@@ -5381,6 +6838,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
     delete:
       operationId: deleteDataFlow
       tags: [governance]
@@ -5401,6 +6859,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
 
 # Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
 webhooks:
@@ -5566,5 +7025,150 @@ webhooks:
           required: true,
           content:
             { application/json: { schema: { $ref: '#/components/schemas/ReportReadyEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.created:
+    post:
+      operationId: eventTenantCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/TenantCreatedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.created:
+    post:
+      operationId: eventInvitationCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/InvitationCreatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.accepted:
+    post:
+      operationId: eventInvitationAccepted
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/InvitationAcceptedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  invitation.revoked:
+    post:
+      operationId: eventInvitationRevoked
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/InvitationRevokedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.suspended:
+    post:
+      operationId: eventTenantSuspended
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/TenantSuspendedEvent' } } },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  tenant.reactivated:
+    post:
+      operationId: eventTenantReactivated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/TenantReactivatedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  subscription.changed:
+    post:
+      operationId: eventSubscriptionChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubscriptionChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.requested:
+    post:
+      operationId: eventSupportAccessRequested
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessRequestedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.approved:
+    post:
+      operationId: eventSupportAccessApproved
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessApprovedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.denied:
+    post:
+      operationId: eventSupportAccessDenied
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessDeniedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  support_access.revoked:
+    post:
+      operationId: eventSupportAccessRevoked
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SupportAccessRevokedEvent' } },
+            },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
