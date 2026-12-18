@@ -238,6 +238,12 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" config
           --severity HIGH,CRITICAL --exit-code 1 --timeout 10m --skip-dirs /src/node_modules /src
 
+      # The runner has ~14 GB free; the build cache plus the exported image tarballs exceed it.
+      - name: Free disk space for the image scan (build cache only; the built images are kept)
+        run: |
+          docker builder prune --all --force
+          df -h /var/lib/docker "$RUNNER_TEMP"
+
       - name: Trivy scan of the images, fixes available (HIGH, CRITICAL)
         shell: bash
         run: |
@@ -249,6 +255,8 @@ jobs:
             docker run --rm -v "$RUNNER_TEMP:/work" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" image \
               --input "/work/$image.tar" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
             echo "::endgroup::"
+            # The worker image is ~1.9 GB: keep one exported tarball on disk at a time.
+            rm -f "$RUNNER_TEMP/$image.tar"
           done
 
   secret-scan:
