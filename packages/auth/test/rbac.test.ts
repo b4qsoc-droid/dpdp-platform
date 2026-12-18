@@ -421,11 +421,17 @@ describe('can(): inventory, retention and findings (D3 module keys)', () => {
     });
   });
 
-  it('a department owner may update findings they own, and nothing else in audits', () => {
+  it('a department owner may update findings they own and has no read access to audits or findings', () => {
     const owner = tenantCtx('DEPARTMENT_OWNER');
     const mine = { module: 'audits', ownerUserId: owner.userId } as const;
     expect(can(owner, 'update', mine)).toEqual({ allowed: true });
-    expect(can(owner, 'read', mine)).toEqual({ allowed: true });
+    // No read grant at all: not even their own finding, and not a module-level read.
+    expect(can(owner, 'read', mine)).toEqual({ allowed: false, reason: 'role_not_permitted' });
+    expect(can(owner, 'read', { module: 'audits' })).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    expect(ROLE_GRANTS.DEPARTMENT_OWNER.audits).toEqual(['update']);
     // somebody else's finding, and a resource with no owner (an audit engagement itself)
     expect(can(owner, 'update', { module: 'audits', ownerUserId: randomUUID() })).toEqual({
       allowed: false,
@@ -435,7 +441,7 @@ describe('can(): inventory, retention and findings (D3 module keys)', () => {
       allowed: false,
       reason: 'out_of_scope',
     });
-    for (const action of ['create', 'delete', 'approve', 'export', 'manage'] as const) {
+    for (const action of ['read', 'create', 'delete', 'approve', 'export', 'manage'] as const) {
       expect(can(owner, action, mine), action).toEqual({
         allowed: false,
         reason: 'role_not_permitted',

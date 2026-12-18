@@ -146,10 +146,12 @@ export const ROLE_GRANTS: Readonly<
       ['ropa', 'inventory', 'vendors', 'risk', 'compliance', 'evidence', 'incidents'],
       CONTRIBUTE,
     ),
-    // Findings they own (D3 findings sit under the audits module): read and update only, never create or
-    // delete, and only objects whose owner is the caller (the owner-scoped branch of memberCan). An
-    // audit engagement has no owner, so a department owner can never touch one.
-    audits: ['read', 'update'],
+    // Findings they own (D3 findings sit under the audits module): update only. There is deliberately no
+    // module-level 'read' on audits: a department owner cannot list or open audits or findings. The update
+    // grant works only through the owner-scoped branch of memberCan, so a handler must pass the finding's
+    // owner (can(ctx, 'update', { module: 'audits', ownerUserId: finding.ownerUserId })); a call without
+    // an owner (an audit engagement itself) or with someone else's is out_of_scope. Never create or delete.
+    audits: ['update'],
     // Only requests assigned to them (ownerUserId = assignee); see tenantUserCan.
     privacy_requests: ['read', 'update'],
   },
