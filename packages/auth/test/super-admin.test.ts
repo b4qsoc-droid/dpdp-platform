@@ -4,7 +4,7 @@
  * verifier. Every platform action must leave a PlatformAuditEvent carrying its request id.
  * Real Better Auth, Postgres, Redis. Synthetic @example.test identities only.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { LookupHasher } from '@dpdp/crypto';
 import {
   seedMembership,
@@ -34,7 +34,17 @@ type TenantStatus = Schemas['TenantStatus'];
 
 const DAY = 24 * 60 * 60 * 1000;
 const ALL_MODULES = MODULES.map((m) => `module.${m}`);
-const suffix = () => randomBytes(4).toString('hex');
+/**
+ * Plan codes end up in audit metadata, whose guard rejects any string with 7 or more consecutive digits
+ * (it could be a phone or account number). Six letters plus a number of at most two digits can never
+ * contain such a run, unlike random hex, which does by chance about 1 time in 30.
+ */
+const suffix = () => {
+  const letters = Array.from({ length: 6 }, () => 'abcdefghijklmnopqrstuvwxyz'[randomInt(26)]).join(
+    '',
+  );
+  return `${letters}${randomInt(100)}`;
+};
 
 let server: AuthServer;
 let moduleServer: AuthServer;
