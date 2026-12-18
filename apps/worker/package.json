@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dpdp/auth": "workspace:*",
+    "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "bullmq": "6.7.15",

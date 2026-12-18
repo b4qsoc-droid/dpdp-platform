@@ -12,6 +12,7 @@ import { redisConnection } from './connection.js';
 import { loadWorkerEnv } from './env.js';
 import { log } from './log.js';
 import { createQueues } from './queues.js';
+import { scheduleCaseDeadlines } from './case-deadlines.js';
 import { scheduleReminders } from './reminders.js';
 import { bullPublisher, startRelay } from './relay.js';
 import { startWorkers } from './workers.js';
@@ -28,6 +29,7 @@ const mailer = new SmtpMailer(env);
 const workers = startWorkers(env, connection, queues, mailer);
 
 await scheduleReminders(env, queues);
+await scheduleCaseDeadlines(env, queues);
 const relay = startRelay(env, bullPublisher(env, queues));
 log('info', 'worker_started', { queues: workers.map((w) => w.name).join(',') });
 

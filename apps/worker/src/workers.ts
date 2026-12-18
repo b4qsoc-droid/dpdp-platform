@@ -6,6 +6,7 @@ import { errorCode } from './errors.js';
 import { processEvent } from './events.js';
 import { log } from './log.js';
 import { QUEUES, type Queues } from './queues.js';
+import { runCaseDeadlineScan, CASE_DEADLINE_JOB } from './case-deadlines.js';
 import { runReminderScan } from './reminders.js';
 
 /** The three BullMQ workers: event consumer, email delivery, reminder scan. */
@@ -19,7 +20,15 @@ export function startWorkers(
   const workers = [
     new Worker(QUEUES.events, (job) => processEvent(job, env, queues), opts),
     new Worker(QUEUES.delivery, (job) => deliverNotification(job, env, mailer), opts),
-    new Worker(QUEUES.reminders, () => runReminderScan(env, queues), { ...opts, concurrency: 1 }),
+    // One queue, two repeatable jobs: the daily reminder scan and the hourly case-deadline scan.
+    new Worker(
+      QUEUES.reminders,
+      (job) =>
+        job.name === CASE_DEADLINE_JOB.name
+          ? runCaseDeadlineScan(env, queues)
+          : runReminderScan(env, queues),
+      { ...opts, concurrency: 1 },
+    ),
   ];
   for (const w of workers) {
     w.on('failed', (job, err) =>

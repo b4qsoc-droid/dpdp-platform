@@ -4,13 +4,14 @@
  * logged. The delivery history lives on the notification row: status, attempts, last_error (a code)
  * and sent_at.
  */
+import { EnvelopeCipher, LocalKeyProvider } from '@dpdp/crypto';
 import { withTenantJob, resolveNotificationEmail } from '@dpdp/database';
 import type { Mailer } from '@dpdp/auth';
 import type { Job } from 'bullmq';
 import type { WorkerEnv } from './env.js';
 import { JobError, mailErrorCode, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
-import { absoluteLink } from './links.js';
+import { absoluteLink, isSafePath } from './links.js';
 import { QUEUES, type DeliveryJobData } from './queues.js';
 import { TEMPLATES, isTemplateKey } from './templates.js';
 
@@ -19,10 +20,15 @@ export type DeliveryOutcome = 'sent' | 'skipped';
 type Prepared =
   { kind: 'skip' } | { kind: 'send'; to: string; title: string; body: string; attempts: number };
 
+/** Built on first use: the key provider is only needed for notifications to a Data Principal. */
+let defaultCipher: EnvelopeCipher | undefined;
+const envCipher = () => (defaultCipher ??= new EnvelopeCipher(LocalKeyProvider.fromEnv()));
+
 export async function deliverNotification(
   job: Pick<Job<DeliveryJobData>, 'data' | 'id' | 'attemptsMade' | 'opts'>,
-  env: Pick<WorkerEnv, 'APP_BASE_URL'>,
+  env: Pick<WorkerEnv, 'APP_BASE_URL'> & { PUBLIC_BASE_URL?: string | undefined },
   mailer: Mailer,
+  cipher: () => EnvelopeCipher = envCipher,
 ): Promise<DeliveryOutcome> {
   const payload = {
     tenantId: job.data.tenantId,
@@ -55,6 +61,8 @@ export async function deliverNotification(
           id: true,
           status: true,
           recipientUserId: true,
+          recipientAddressEnc: true,
+          payload: true,
           templateKey: true,
           attempts: true,
         },
@@ -67,9 +75,29 @@ export async function deliverNotification(
         });
         return { kind: 'skip' };
       };
-      if (!n.recipientUserId || !isTemplateKey(n.templateKey))
+      if (!isTemplateKey(n.templateKey)) return cancel('invalid_notification');
+      let to: string | null;
+      let link: string = TEMPLATES[n.templateKey].path;
+      let origin = env.APP_BASE_URL;
+      if (n.recipientUserId) {
+        to = await resolveNotificationEmail(db, ctx.tenantId, n.recipientUserId);
+      } else if (n.recipientAddressEnc) {
+        // A Data Principal has no account: the address is stored encrypted on the notification itself
+        // and decrypted here, in memory, for this send. The link points at their privacy centre.
+        to = (
+          await cipher().decrypt(
+            n.recipientAddressEnc,
+            `${ctx.tenantId}:notifications.recipient_address_enc`,
+          )
+        ).toString('utf8');
+        const stored = (n.payload as { link?: unknown } | null)?.link;
+        if (typeof stored !== 'string' || !isSafePath(stored))
+          return cancel('invalid_notification');
+        link = stored;
+        origin = env.PUBLIC_BASE_URL ?? env.APP_BASE_URL;
+      } else {
         return cancel('invalid_notification');
-      const to = await resolveNotificationEmail(db, ctx.tenantId, n.recipientUserId);
+      }
       // The person left the workspace (or never was a member) since the event: nothing to send.
       if (!to) return cancel('recipient_unavailable');
       const template = TEMPLATES[n.templateKey];
@@ -81,7 +109,7 @@ export async function deliverNotification(
         kind: 'send',
         to,
         title: template.title,
-        body: template.body.replace('{link}', absoluteLink(env.APP_BASE_URL, template.path)),
+        body: template.body.replace('{link}', absoluteLink(origin, link)),
         attempts: n.attempts + 1,
       };
     });

@@ -35,6 +35,10 @@ const schema = z.object({
 
   /** Daily reminder scan, UTC (default 06:00 UTC). */
   REMINDER_CRON: z.string().min(9).default('0 6 * * *'),
+  /** Hourly scan of grievance and rights-request deadlines (reminders and escalation), UTC. */
+  CASE_DEADLINE_CRON: z.string().min(9).default('0 * * * *'),
+  /** Origin of the public privacy centre. Links to Data Principals use it; defaults to APP_BASE_URL. */
+  PUBLIC_BASE_URL: z.url().optional(),
 });
 
 export type WorkerEnv = z.infer<typeof schema>;

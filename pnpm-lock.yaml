@@ -218,6 +218,9 @@ importers:
       '@dpdp/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@dpdp/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@dpdp/database':
         specifier: workspace:*
         version: link:../../packages/database

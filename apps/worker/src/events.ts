@@ -97,6 +97,31 @@ async function specsFor(
   }
 }
 
+const CASE_EVENTS = new Set(['privacy_request.status_changed', 'grievance.status_changed']);
+
+/** QUEUED emails to a Data Principal (no user) about the case this event is for. */
+async function pendingExternalEmails(
+  db: TenantDb,
+  ctx: TenantContext,
+  event: StoredEvent,
+): Promise<string[]> {
+  if (!CASE_EVENTS.has(event.eventType)) return [];
+  const caseId = field(field(event.payload, 'data'), 'case_id');
+  if (!isUuid(caseId)) return [];
+  const rows = await db.notification.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      channel: 'EMAIL',
+      status: 'QUEUED',
+      recipientUserId: null,
+      recipientAddressEnc: { not: null },
+      relatedId: caseId,
+    },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
 export interface EventOutcome {
   created: number;
   deliveriesQueued: number;
@@ -132,7 +157,14 @@ export async function processEvent(
       });
       if (!event) throw new PermanentJobError('event_not_found');
       const specs = await specsFor(db, ctx, event);
-      return createNotifications(db, ctx, specs);
+      const result = await createNotifications(db, ctx, specs);
+      // A response to a Data Principal was queued by the request in the same transaction as this event
+      // (it has no user to put in a spec). Find it by the case id so it is delivered exactly once.
+      const external = await pendingExternalEmails(db, ctx, event);
+      return {
+        ...result,
+        pendingEmailIds: [...new Set([...result.pendingEmailIds, ...external])],
+      };
     });
     // After the commit. If this fails, the job is retried: the rows exist, still QUEUED, so they are
     // found again here and queued; BullMQ ignores a second add with the same job id.

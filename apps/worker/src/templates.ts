@@ -45,6 +45,35 @@ export const TEMPLATES = {
     body: 'A support access request has not been decided and will lapse within hours. Review it here:\n{link}\n',
     path: '/settings/support-access',
   },
+  grievance_due_7d: {
+    title: 'A grievance is due in 7 days',
+    body: 'A grievance assigned to you is due for a response within 7 days. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  grievance_due_1d: {
+    title: 'A grievance is due in 1 day',
+    body: 'A grievance assigned to you is due for a response within 1 day. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  grievance_overdue: {
+    title: 'A grievance is overdue and was escalated',
+    body: 'A grievance has passed its due date and was escalated. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  request_overdue: {
+    title: 'A rights request is overdue and was escalated',
+    body: 'A rights request has passed its due date and was escalated. Review it here:\n{link}\n',
+    path: '/privacy/requests',
+  },
+  /**
+   * To a Data Principal (no account): says only that an update exists. The link is the privacy centre
+   * path stored on the notification; the message itself is read after the person verifies their email.
+   */
+  portal_update: {
+    title: 'You have an update from the privacy centre',
+    body: 'There is an update on a request or grievance you sent. To read it, open the privacy centre and verify your email:\n{link}\n',
+    path: '/p',
+  },
 } as const satisfies Record<string, Template>;
 
 export type TemplateKey = keyof typeof TEMPLATES;
