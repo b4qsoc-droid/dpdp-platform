@@ -16,6 +16,7 @@
     "@dpdp/database": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "@dpdp/storage": "workspace:*",
+    "@dpdp/webhooks": "workspace:*",
     "bullmq": "6.7.15",
     "dotenv": "18.0.10",
     "ioredis": "6.2.0",

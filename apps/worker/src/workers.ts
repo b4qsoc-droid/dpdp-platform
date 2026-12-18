@@ -8,6 +8,7 @@ import { processFileScanJob, runFileScanSweep, type FileScanDeps } from './files
 import { log } from './log.js';
 import { QUEUES, type FileScanJobData, type Queues } from './queues.js';
 import { processReportJob, type ReportDeps } from './reports.js';
+import { deliverWebhook, type WebhookDeps } from './webhooks.js';
 import { runCaseDeadlineScan, CASE_DEADLINE_JOB } from './case-deadlines.js';
 import { runReminderScan } from './reminders.js';
 
@@ -16,6 +17,8 @@ export interface WorkerExtras {
   reports?: ReportDeps;
   /** Present when FILE_SCANNER is not `off`: starts the `files` worker. */
   files?: FileScanDeps;
+  /** Transport, DNS and clock for webhook delivery; the defaults are the real ones. */
+  webhooks?: WebhookDeps;
 }
 
 /** The BullMQ workers: events, email delivery, reminders and, when configured, reports and file scans. */
@@ -24,12 +27,13 @@ export function startWorkers(
   connection: ConnectionOptions,
   queues: Queues,
   mailer: Mailer,
-  { reports, files }: WorkerExtras = {},
+  { reports, files, webhooks }: WorkerExtras = {},
 ): Worker[] {
   const opts = { connection, prefix: env.WORKER_QUEUE_PREFIX, concurrency: env.WORKER_CONCURRENCY };
   const workers = [
     new Worker(QUEUES.events, (job) => processEvent(job, env, queues), opts),
     new Worker(QUEUES.delivery, (job) => deliverNotification(job, env, mailer), opts),
+    new Worker(QUEUES.webhooks, (job) => deliverWebhook(job, env, queues, webhooks), opts),
     // One queue, two repeatable jobs: the daily reminder scan and the hourly case-deadline scan.
     new Worker(
       QUEUES.reminders,

@@ -62,6 +62,14 @@ const schema = z.object({
   FILE_SCAN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(120_000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
+  /** Webhook delivery (M32). Attempts per delivery series, counting the first. */
+  WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(8),
+  /** First retry gap; later gaps are fixed multiples of it (webhooks.ts), about 22 h 40 min in all. */
+  WEBHOOK_BACKOFF_BASE_MS: z.coerce.number().int().min(1).default(30_000),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(100).max(60_000).default(10_000),
+  /** Deliveries that end FAILED or DEAD_LETTERED in a row before the endpoint is disabled. */
+  WEBHOOK_DISABLE_AFTER: z.coerce.number().int().min(1).default(50),
+
   /** Daily reminder scan, UTC (default 06:00 UTC). */
   REMINDER_CRON: z.string().min(9).default('0 6 * * *'),
   /** Hourly scan of grievance and rights-request deadlines (reminders and escalation), UTC. */

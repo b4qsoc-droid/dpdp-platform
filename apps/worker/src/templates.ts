@@ -101,6 +101,11 @@ export const TEMPLATES = {
     body: 'There is an update on a request or grievance you sent. To read it, open the privacy centre and verify your email:\n{link}\n',
     path: '/workspace', // never used: delivery.ts takes the stored privacy-centre link for a Data Principal
   },
+  webhook_endpoint_disabled: {
+    title: 'A webhook endpoint was disabled',
+    body: 'A webhook endpoint failed repeatedly and was disabled, so it no longer receives events. Check the receiver, then enable the endpoint again. Details:\n{link}\n',
+    path: '/workspace', // ponytail: no webhook settings screen in apps/web yet (API only); point it there when it exists
+  },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
     body: 'Platform operations reactivated your workspace. Changes are possible again. Open it here:\n{link}\n',

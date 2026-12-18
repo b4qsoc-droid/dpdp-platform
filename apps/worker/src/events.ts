@@ -10,6 +10,7 @@ import type { WorkerEnv } from './env.js';
 import { PermanentJobError, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
 import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
+import { enqueueWebhookJobs, planWebhookDeliveries } from './webhooks.js';
 import {
   QUEUES,
   deliveryJobOptions,
@@ -171,6 +172,8 @@ export interface EventOutcome {
   deliveriesQueued: number;
   /** Report jobs added to the `reports` queue (event `report.requested`). */
   reportsQueued?: number;
+  /** Webhook deliveries queued for this event (M32). */
+  webhooksQueued?: number;
   /** Controls moved out of VERIFIED (event `evidence.invalidated`). */
   controlsMoved?: number;
 }
@@ -255,7 +258,10 @@ export async function processEvent(
       // A response to a Data Principal was queued by the request in the same transaction as this event
       // (it has no user to put in a spec). Find it by the case id so it is delivered exactly once.
       const external = await pendingExternalEmails(db, ctx, event);
+      // Customer webhooks (M32): one first-attempt row per matching endpoint, in this transaction.
+      const webhooks = await planWebhookDeliveries(db, ctx, event);
       return {
+        webhooks,
         ...result,
         pendingEmailIds: [...new Set([...result.pendingEmailIds, ...external])],
         ...applied,
@@ -279,6 +285,8 @@ export async function processEvent(
         reportJobOptions(env, result.reportId),
       );
     }
+    // And the webhook attempts: the rows exist, so a retry of this job adds the same job ids again.
+    await enqueueWebhookJobs(env, queues, payload, result.webhooks);
     await recordJobRun(payload, {
       queue: QUEUES.events,
       jobName: 'outbox-event',
@@ -291,6 +299,7 @@ export async function processEvent(
       created: result.created,
       deliveriesQueued: result.pendingEmailIds.length,
       ...(result.reportId ? { reportsQueued: 1 } : {}),
+      ...(result.webhooks.length ? { webhooksQueued: result.webhooks.length } : {}),
       ...(result.controlsMoved !== undefined ? { controlsMoved: result.controlsMoved } : {}),
     };
   } catch (err) {
