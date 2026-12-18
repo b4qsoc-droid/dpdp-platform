@@ -30,6 +30,7 @@ import {
   type TestTenant,
 } from './support/fixtures.js';
 import { createMemoryStorage } from './support/memory-storage.js';
+import { billingWith } from './support/billing.js';
 
 const HOUR = 3_600_000;
 const T0 = new Date('2027-01-05T10:00:00.000Z');
@@ -658,7 +659,8 @@ describe('route permissions', () => {
       role,
       scopes: role === 'AUDITOR' ? [{ type: 'AUDIT' as const, value: randomUUID() }] : [],
       tenantStatus: 'ACTIVE' as const,
-      entitlements: new Set(['module.ropa']),
+      billing: billingWith(['module.ropa']),
+      support: null,
       mfa: true,
     };
   }

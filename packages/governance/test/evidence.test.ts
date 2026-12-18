@@ -25,6 +25,7 @@ import {
   type TestTenant,
 } from './support/fixtures.js';
 import { PDF_BYTES, createMemoryStorage, sha256Hex } from './support/memory-storage.js';
+import { billingWith } from './support/billing.js';
 
 const storage = createMemoryStorage();
 const NOW = new Date('2027-01-05T10:00:00.000Z');
@@ -737,7 +738,8 @@ describe('route permissions', () => {
       role,
       scopes: role === 'AUDITOR' ? [{ type: 'AUDIT' as const, value: randomUUID() }] : [],
       tenantStatus: 'ACTIVE' as const,
-      entitlements: new Set(['module.evidence']),
+      billing: billingWith(['module.evidence']),
+      support: null,
       mfa: true,
     };
   }

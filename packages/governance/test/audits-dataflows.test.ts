@@ -36,6 +36,7 @@ import {
   type TestTenant,
 } from './support/fixtures.js';
 import { createMemoryStorage } from './support/memory-storage.js';
+import { billingWith } from './support/billing.js';
 
 const T0 = new Date('2027-01-05T10:00:00.000Z');
 const FUTURE = '2027-06-01T00:00:00.000Z';
@@ -618,9 +619,10 @@ describe('route permissions and scopes (M39: the consultant workspace reuses D1 
       role,
       scopes: over.scopes ?? [],
       tenantStatus: 'ACTIVE' as const,
-      entitlements: new Set(
+      billing: billingWith(
         over.entitlements ?? ['module.audits', 'module.ropa', 'module.evidence'],
       ),
+      support: null,
       mfa: true,
     };
   }

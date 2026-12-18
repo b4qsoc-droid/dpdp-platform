@@ -41,7 +41,7 @@ const MODULE = 'audits' as const;
 
 type Ctx = Parameters<typeof can>[0] & {
   db: Parameters<typeof withTenant>[0];
-  role: string;
+  role: string | null;
   scopes: readonly { type: string; value: string }[];
 };
 

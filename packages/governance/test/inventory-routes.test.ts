@@ -5,6 +5,7 @@ import { withTenant } from '@dpdp/database';
 import { seedMembership, seedUser, type OwnerClient } from '@dpdp/database/test-support';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createInventoryRoutes } from '../src/routes.js';
+import { billingWith } from './support/billing.js';
 import {
   createTestTenant,
   ownerClient,
@@ -67,7 +68,8 @@ function requestCtx(
     role,
     scopes: extra.scopes ?? [],
     tenantStatus: 'ACTIVE' as const,
-    entitlements: new Set(['module.ropa']),
+    billing: billingWith(['module.ropa']),
+    support: null,
     mfa: extra.mfa ?? true,
   };
 }
@@ -153,7 +155,7 @@ describe('route table', () => {
 
   it('an unentitled tenant, an MFA-less admin and a suspended tenant are denied', () => {
     const base = requestCtx(A, ctxA, 'CLIENT_ADMIN', randomUUID());
-    expect(can({ ...base, entitlements: new Set() }, 'read', { module: 'ropa' })).toMatchObject({
+    expect(can({ ...base, billing: billingWith([]) }, 'read', { module: 'ropa' })).toMatchObject({
       allowed: false,
       reason: 'module_not_entitled',
     });

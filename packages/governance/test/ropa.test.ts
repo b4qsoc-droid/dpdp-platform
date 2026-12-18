@@ -23,6 +23,7 @@ import {
 } from '../src/index.js';
 import { createGovernanceRoutes } from '../src/routes.js';
 import { createMemoryStorage } from './support/memory-storage.js';
+import { billingWith } from './support/billing.js';
 import {
   createTestTenant,
   ownerClient,
@@ -489,7 +490,8 @@ describe('route permissions', () => {
       role,
       scopes: role === 'AUDITOR' ? [{ type: 'AUDIT' as const, value: randomUUID() }] : [],
       tenantStatus: 'ACTIVE' as const,
-      entitlements: new Set(['module.ropa']),
+      billing: billingWith(['module.ropa']),
+      support: null,
       mfa: true,
     };
   }
