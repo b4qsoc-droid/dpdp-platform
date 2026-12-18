@@ -15,7 +15,7 @@ export interface ApiResult<T> {
  * reacts to the answer (401, 403, 404...). Writes carry our own Origin, as a browser's would.
  */
 export async function api<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<ApiResult<T>> {

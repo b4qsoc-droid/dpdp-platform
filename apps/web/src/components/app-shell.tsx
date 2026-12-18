@@ -8,6 +8,7 @@ import type { Workspace } from '@/lib/session';
 
 const NAV = [
   { href: '/workspace', label: 'Home' },
+  { href: '/compliance', label: 'Compliance' },
   { href: '/settings/team', label: 'Team' },
   { href: '/settings/subscription', label: 'Plan' },
   { href: '/settings/support-access', label: 'Support access' },

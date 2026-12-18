@@ -130,7 +130,7 @@ dpdp-platform/
 │  ├─ privacy/             Privacy centre, rights, grievances, nominations (D2)
 │  ├─ web-sdk/             Browser SDK (versioned, framework-free) (D2)
 │  ├─ governance/          Inventory, RoPA, retention, erasure, vendors, risk, breach (D3)
-│  ├─ compliance/          Catalogue, assessments, controls, evidence, readiness, reports (D1/D3)
+│  ├─ compliance/          Catalogue import, assessments, controls, tasks, readiness (M27, M36, M37, M40)  [created]; evidence, reports later (D1/D3)
 │  └─ integrations/        Connector framework, webhook signing, credential vault access (D1)
 ├─ templates/              GRC-approved template content (25 essential templates)
 ├─ tests/                  e2e (Playwright), cross-package integration, security smoke
@@ -351,6 +351,42 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
 - **Tests:** Playwright (`apps/web/e2e`) runs the production build with the worker, against `dpdp_test_e2e`, Redis db 3 and
   port 13100: onboarding, invitations and role limits, the Super Admin console, and security (CSP, cookies, CSRF, CORS,
   secrets). `pnpm e2e:screenshots` regenerates `docs/screenshots/`.
+
+### 5.11 Compliance engine (`packages/compliance`)
+
+One service for M27 (DPDP assessment), M36 (Rule 6 safeguards structure), M37 (implementation tasks) and
+M40 (readiness), on the existing `30-compliance` schema. It contains **no statutory content**: the catalogue
+(requirements, controls, questions, rules) is data the GRC owner supplies (`docs/CATALOGUE_FORMAT.md`).
+
+- **Catalogue (platform staff, M01).** `dpdp-catalogue/1` JSON/YAML is validated with Zod and imported as `DRAFT`
+  (all or nothing, `422 invalid_catalogue` with every issue); publishing (`APPROVED`, SUPER_ADMIN, with an explicit
+  GRC-approval confirmation) makes it immutable **in the database** (triggers); `RETIRED` is final. Runs as
+  `dpdp_platform`, which sees no tenant data.
+- **Assessment (tenant).** Pinned to one `APPROVED` version (trigger-enforced). One open assessment per workspace;
+  archiving closes it so version + 1 can start. Answers are validated against the question's type; the engine derives each
+  control's applicability with three-valued logic: rule holds → `APPLICABLE`; cannot hold → `NOT_APPLICABLE_PROPOSED`
+  (an approver confirms with a rationale; the database refuses an approval without approver and rationale); an answer
+  missing → `UNDETERMINED` (status stays `UNKNOWN`, never "not applicable").
+- **Control state machine** (`state-machine.ts`): UNKNOWN → GAP/PARTIAL/IN_REVIEW; GAP ↔ PARTIAL; → IN_REVIEW →
+  VERIFIED/FAILED; VERIFIED → EXPIRED. Every change is a row in the append-only `control_status_events` (actor, reason).
+  VERIFIED, FAILED and EXPIRED need `approve`; VERIFIED also needs valid evidence from the **`EvidencePort`**.
+- **Evidence port.** D3 owns evidence. The engine asks `EvidencePort.validEvidence(db, tenant, controlIds, now)`:
+  `InMemoryEvidencePort` for tests; the server's default adapter (`createEvidenceLinksPort`) is a read-only query of
+  `evidence_links` → `evidence` (ACCEPTED and unexpired), implementing the rule stated on the `Evidence` model.
+  `TODO(D3)`: replace it when M29/M38 land. A VERIFIED control whose evidence lapses is read as EXPIRED at once and
+  recorded (SYSTEM event) the next time anything writes; there is no expiry job yet.
+- **Tasks (M37).** Generated once per applicable, not-yet-verified control (`tasks.dedupe_key = 'control:<id>'`, unique
+  per tenant, `createMany skipDuplicates`, advisory-locked). Completing a task never changes its control.
+- **Readiness (M40).** score = verified applicable ÷ all applicable (undetermined and merely proposed N/A stay in the
+  denominator; only an **approved** N/A leaves it). Any open mandatory control blocks "ready for final assessment", as
+  does any undetermined control and an assessment with nothing applicable. Snapshots store the catalogue version, counts,
+  blockers and a limitations list. Every surface labels it "Readiness score, not a legal opinion".
+- **API/RBAC.** Entitlement `module.compliance`. `CLIENT_ADMIN`/`PRIVACY_OFFICER` run it; `CONSULTANT` contributes (no approve);
+  `DEPARTMENT_OWNER` sees and updates only controls/tasks they own (route flag `objectScoped`); `AUDITOR` reads under an audit
+  scope. Cross-tenant ids answer 404. Audit and outbox payloads hold ids, enums and counts, never reasons or rationales
+  (events `assessment.started`, `control.status_changed`, `task.status_changed`, `readiness.snapshot_created`).
+- **Web.** `/compliance` (overview, questionnaire, controls + detail, tasks, readiness). With no approved catalogue and no
+  assessment the module shows only "No approved catalogue loaded yet".
 
 ---
 

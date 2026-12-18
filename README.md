@@ -29,7 +29,7 @@ pnpm setup:env            # creates .env with random local secrets (never commit
 pnpm infra:up             # starts Postgres 18, Redis 8, RustFS (S3) and Mailpit
 pnpm db:deploy            # applies migrations
 pnpm db:generate          # generates the Prisma client
-pnpm db:verify-security   # expect: "38/38 checks passed."
+pnpm db:verify-security   # expect: "43/43 checks passed."
 ```
 
 Local services (bound to 127.0.0.1 only):
@@ -110,6 +110,19 @@ Optional tuning, all with defaults: `WORKER_CONCURRENCY`, `RELAY_BATCH_SIZE`, `R
 `DELIVERY_ATTEMPTS`, `REMINDER_CRON` (default `0 6 * * *`, UTC), `WORKER_QUEUE_PREFIX`. Logs are JSON, one
 line each, and never contain email addresses. Design: `docs/events.md` §6–7.
 
+## Compliance catalogue (no content ships with the repository)
+
+The compliance module (assessment, controls, tasks, readiness) shows "No approved catalogue loaded yet" until
+platform staff import and publish a catalogue. The content comes from the GRC owner, never from engineers.
+Format and rules: `docs/CATALOGUE_FORMAT.md`. As a SUPER_ADMIN (`pnpm db:grant-staff <email> SUPER_ADMIN`, then MFA):
+
+```
+POST /api/v1/admin/catalogue/versions                  { "format": "json" | "yaml", "content": "..." }   # imports a DRAFT
+POST /api/v1/admin/catalogue/versions/{id}/publish     { "confirm_grc_approval": true }                  # APPROVED, immutable
+```
+
+There is no console screen for this yet; the API is the interface.
+
 ## Everyday commands
 
 ```powershell
@@ -142,6 +155,7 @@ Mailpit. They never touch the `dpdp` development database.
 - `docs/ARCHITECTURE.md`: system architecture, decisions, versions
 - `docs/DATABASE_SCHEMA.md`: shared schema, isolation and ledger design
 - `docs/openapi.yaml`: REST contract (OpenAPI 3.1); `docs/events.md`: outbox event catalogue
+- `docs/CATALOGUE_FORMAT.md`: the regulatory catalogue document format (import, publish, immutability)
 - `docs/adr/`: architecture decision records
 - Further documents (PRD, DFD, API contracts, developer tasks, roadmap, acceptance criteria)
   are added in later foundation steps.
