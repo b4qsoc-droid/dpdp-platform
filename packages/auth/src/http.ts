@@ -4,7 +4,8 @@
  * site-key routes must also declare the permission they need. Undeclared = refused.
  */
 import { randomUUID } from 'node:crypto';
-import { AuditMetadataError, TenantContextError, isUuid } from '@dpdp/database';
+import { errorFields } from '@dpdp/logging';
+import { isUuid } from '@dpdp/database';
 import { PAGINATION, type ErrorEnvelope } from '@dpdp/shared-types';
 import type { z } from 'zod';
 import type {
@@ -17,6 +18,7 @@ import type {
 } from './context.js';
 import { applyCors, answerPreflight, type CorsState } from './cors.js';
 import { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
+import { logger } from './log.js';
 import {
   can,
   canPlatform,
@@ -282,7 +284,12 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   const compiled = routes.map(compile);
   const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
 
-  async function dispatch(request: Request, requestId: string, cors: CorsState): Promise<Response> {
+  async function dispatch(
+    request: Request,
+    requestId: string,
+    cors: CorsState,
+    meta: { route: string | null },
+  ): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
       return deps.auth.handler(request);
@@ -321,6 +328,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         : errorResponse(notFound(), requestId);
     }
     const { route, names } = match.c;
+    meta.route = route.path;
     cors.vary = route.auth === 'site_key';
     const params = Object.freeze(
       Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(match!.values[i] ?? '')])),
@@ -414,20 +422,37 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
   return {
     async handle(request: Request): Promise<Response> {
       const requestId = randomUUID();
+      const startedAt = performance.now();
+      const meta: { route: string | null } = { route: null };
       const cors: CorsState = { vary: false, allowOrigin: null };
+      // One structured line per request: method, the matched route TEMPLATE (never the raw path or
+      // query, which can carry ids and tokens), status, duration and the request id. No headers, no body.
+      const finish = (response: Response, failure?: unknown): Response => {
+        const path = new URL(request.url).pathname;
+        const route = meta.route ?? (path.startsWith('/api/auth/') ? '/api/auth/*' : null);
+        logger[response.status >= 500 ? 'error' : 'info']('http_request', {
+          request_id: requestId,
+          method: request.method,
+          route,
+          status: response.status,
+          duration_ms: Math.round(performance.now() - startedAt),
+          ...(failure === undefined ? {} : errorFields(failure)),
+        });
+        return response;
+      };
       try {
-        return applyCors(await dispatch(request, requestId, cors), cors);
+        return finish(applyCors(await dispatch(request, requestId, cors, meta), cors));
       } catch (error) {
-        if (error instanceof HttpError) return applyCors(errorResponse(error, requestId), cors);
-        // Log the error class and request id only: messages can contain query values.
-        const kind =
-          error instanceof TenantContextError || error instanceof AuditMetadataError
-            ? error.name
-            : 'UnhandledError';
-        console.error(`[${requestId}] ${kind}`, error instanceof Error ? error.name : typeof error);
-        return applyCors(
-          errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId),
-          cors,
+        if (error instanceof HttpError) {
+          return finish(applyCors(errorResponse(error, requestId), cors));
+        }
+        // Class and machine code only: messages can contain query values.
+        return finish(
+          applyCors(
+            errorResponse(new HttpError(500, 'internal_error', 'Internal error'), requestId),
+            cors,
+          ),
+          error,
         );
       }
     },

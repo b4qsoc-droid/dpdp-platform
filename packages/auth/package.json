@@ -15,6 +15,7 @@
     "@dpdp/compliance": "workspace:*",
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
+    "@dpdp/logging": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "@dpdp/storage": "workspace:*",
     "better-auth": "1.7.30",
