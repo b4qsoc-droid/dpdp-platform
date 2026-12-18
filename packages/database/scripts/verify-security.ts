@@ -62,6 +62,7 @@ const APPEND_ONLY = [
   'grievance_events',
   'control_status_events',
   'ledger_checkpoints',
+  'case_events',
 ];
 
 type Result = { name: string; ok: boolean; detail?: string };
@@ -531,6 +532,89 @@ async function behaviouralChecks(
       'B16 platform role is denied tenant consent data',
       platformRead === '42501',
       `code=${platformRead}`,
+    );
+
+    // Case engine (D3 proposal): cases and the append-only case_events.
+    await setContext(app, tenantB, userB);
+    const caseB = (
+      await app.query<{ id: string }>(
+        `INSERT INTO cases (id, tenant_id, case_type, status, title, created_by_id, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'RETENTION_REVIEW', 'open', 'Verify case', $2, now(), now()) RETURNING id`,
+        [tenantB, userB],
+      )
+    ).rows[0]!.id;
+    await app.query(
+      `INSERT INTO case_events (id, tenant_id, case_id, kind, to_status, actor_user_id)
+       VALUES (gen_random_uuid(), $1, $2, 'CREATED', 'open', $3)`,
+      [tenantB, caseB, userB],
+    );
+    await setContext(app, tenantA, userA);
+    const caseSeenByA = await app.query(`SELECT id FROM cases WHERE id = $1`, [caseB]);
+    const eventsSeenByA = await app.query(`SELECT id FROM case_events WHERE case_id = $1`, [caseB]);
+    const caseForeignInsert = await expectError(app, () =>
+      app.query(
+        `INSERT INTO cases (id, tenant_id, case_type, status, title, created_by_id, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'RETENTION_REVIEW', 'open', 'x', $2, now(), now())`,
+        [tenantB, userA],
+      ),
+    );
+    const caseTakeover = await app.query(`UPDATE cases SET title = 'hijack' WHERE id = $1`, [
+      caseB,
+    ]);
+    check(
+      'K1 case engine: tenant A cannot read, insert into or change tenant B cases and case events',
+      caseSeenByA.rowCount === 0 &&
+        eventsSeenByA.rowCount === 0 &&
+        caseForeignInsert === '42501' &&
+        caseTakeover.rowCount === 0,
+      `insert=${caseForeignInsert}`,
+    );
+
+    const crossTenantEvent = await expectError(app, () =>
+      app.query(
+        `INSERT INTO case_events (id, tenant_id, case_id, kind, to_status, actor_user_id)
+         VALUES (gen_random_uuid(), $1, $2, 'TRANSITION', 'closed', $3)`,
+        [tenantA, caseB, userA],
+      ),
+    );
+    const outsiderAssignee = await expectError(app, () =>
+      app.query(
+        `INSERT INTO cases (id, tenant_id, case_type, status, title, assignee_user_id, created_by_id, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'RETENTION_REVIEW', 'open', 'x', $2, $3, now(), now())`,
+        [tenantA, userB, userA],
+      ),
+    );
+    check(
+      "K2 case engine composite foreign keys: an event cannot point at another tenant's case, a case cannot be assigned to a non-member",
+      crossTenantEvent === '23503' && outsiderAssignee === '23503',
+      `event=${crossTenantEvent} assignee=${outsiderAssignee}`,
+    );
+
+    const wrongState = await expectError(app, () =>
+      app.query(
+        `INSERT INTO cases (id, tenant_id, case_type, status, title, created_by_id, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, 'BREACH', 'open', 'x', $2, now(), now())`,
+        [tenantA, userA],
+      ),
+    );
+    check(
+      "K3 case engine: a case state must belong to its case type (a BREACH case cannot be 'open')",
+      wrongState === '23514',
+      `code=${wrongState}`,
+    );
+
+    await setContext(app, tenantB, userB);
+    const eventUpdate = await expectError(app, () =>
+      app.query(`UPDATE case_events SET to_status = 'closed' WHERE case_id = $1`, [caseB]),
+    );
+    const eventDelete = await expectError(app, () =>
+      app.query(`DELETE FROM case_events WHERE case_id = $1`, [caseB]),
+    );
+    const eventsLeft = await app.query(`SELECT id FROM case_events WHERE case_id = $1`, [caseB]);
+    check(
+      'K4 case engine: history rejects UPDATE and DELETE and keeps its rows',
+      eventUpdate === '42501' && eventDelete === '42501' && eventsLeft.rowCount === 1,
+      `update=${eventUpdate} delete=${eventDelete}`,
     );
   } finally {
     await app.query('ROLLBACK').catch(() => undefined);

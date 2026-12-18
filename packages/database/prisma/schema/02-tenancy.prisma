@@ -106,6 +106,8 @@ model Tenant {
   controlStatusEvents          ControlStatusEvent[]
   readinessResults             ReadinessResult[]
   tasks                        Task[]
+  cases                        Case[]
+  caseEvents                   CaseEvent[]
   documents                    Document[]
   documentVersions             DocumentVersion[]
   documentControls             DocumentControl[]
@@ -235,6 +237,7 @@ model Membership {
   ledIncidents              Incident[]           @relation("IncidentLead")
   ownedControls             Control[]            @relation("ControlOwner")
   assignedTasks             Task[]               @relation("TaskAssignee")
+  assignedCases             Case[]               @relation("CaseAssignee")
   ownedDocuments            Document[]           @relation("DocumentOwner")
   ownedFindings             Finding[]            @relation("FindingOwner")
   evidenceReviews           EvidenceReview[]     @relation("EvidenceReviewer")
