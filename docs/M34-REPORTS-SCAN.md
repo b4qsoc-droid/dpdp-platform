@@ -101,8 +101,12 @@ Controls that were already moved by the evidence module are left alone but still
 - The scan recorder is interim (see §3). The real `EvidencePort` adapter, `createGovernanceRoutes` and the
   object-level auditor check are D3's separate work and are not part of this change.
 - Real ClamAV was exercised only as noted in the hand-over report; CI has no daemon.
-- `@aws-sdk/*` packages are listed in `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, as in D3's branch;
-  whether to keep that exclusion is a decision for the owner of the supply-chain policy.
+- `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are pinned to 3.1192.0, the newest release that already
+  satisfies pnpm's `minimumReleaseAge` (1440 minutes; 3.1193.0 was younger). No `@aws-sdk/*` exclusion is needed:
+  the lockfile was resolved with `minimumReleaseAgeStrict`, and every `@aws-sdk/*` version in it is older than 24 h.
+- A department owner may update findings they own (D3 findings sit under the `audits` module) but has no `read`
+  grant on `audits`; the update works only per object, so a handler must pass the finding's owner to `can()`.
+  No findings handler exists on this branch (D3 builds it).
 - The audit-trail export reads the tenant's own `audit_events` only (not platform audit), page by page by
   sequence number, and stops with `export_too_large` above 100 000 rows.
 - PDF layout is plain on purpose; branding/wording is for the GRC owner.

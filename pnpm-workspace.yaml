@@ -16,21 +16,6 @@ allowBuilds:
 # binaries) are allowed through; the exclusion names versions, so a later bump is checked again. Review
 # and remove each entry once the release is old enough.
 minimumReleaseAgeExclude:
-  - '@aws-sdk/checksums@3.1002.11'
-  - '@aws-sdk/client-s3@3.1192.0'
-  - '@aws-sdk/core@3.982.1'
-  - '@aws-sdk/credential-provider-env@3.972.90'
-  - '@aws-sdk/credential-provider-http@3.973.1'
-  - '@aws-sdk/credential-provider-ini@3.974.1'
-  - '@aws-sdk/credential-provider-login@3.973.1'
-  - '@aws-sdk/credential-provider-node@3.973.1'
-  - '@aws-sdk/credential-provider-process@3.972.90'
-  - '@aws-sdk/credential-provider-sso@3.974.1'
-  - '@aws-sdk/credential-provider-web-identity@3.973.1'
-  - '@aws-sdk/middleware-sdk-s3@3.972.97'
-  - '@aws-sdk/nested-clients@3.998.9'
-  - '@aws-sdk/s3-request-presigner@3.1192.0'
-  - '@aws-sdk/token-providers@3.1192.0'
   - '@next/env@16.5.3'
   - '@next/swc-darwin-arm64@16.5.3'
   - '@next/swc-darwin-x64@16.5.3'
@@ -42,9 +27,6 @@ minimumReleaseAgeExclude:
   - '@next/swc-win32-x64-msvc@16.5.3'
   - lucide-react@1.94.0
   - next@16.5.3
-
-# The @aws-sdk entries are the exact versions D3 (feature/privacy-ops) recorded for the S3 client and presigner; they
-# are younger than the minimum release age. Same list as D3 so the two branches merge. Needs an explicit decision.
 
 # openapi-typescript 7.13.0 declares a TypeScript ^5 peer. It generates correctly with
 # TypeScript 6.0.3 (the generated file typechecks, and CI regenerates it and checks it is unchanged).
