@@ -36,7 +36,11 @@
     "lint:fix": "eslint . --fix",
     "test": "pnpm -r --if-present run test",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "release:check": "node scripts/release-check.mjs",
+    "release:images": "node scripts/release-check.mjs --images-only",
+    "backup:restore-drill": "bash infrastructure/backup/restore-drill.sh",
+    "staging:env": "bash infrastructure/staging/generate-env.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
