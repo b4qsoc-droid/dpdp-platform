@@ -153,3 +153,42 @@ export async function resolveNotificationEmail(
   >`SELECT app_notification_email(${tenantId}::uuid, ${userId}::uuid) AS email`;
   return rows[0]?.email ?? null;
 }
+
+/** Tenants a scheduled (nightly) job may run in. Ids only. */
+export async function listActiveTenantIds(): Promise<string[]> {
+  const rows = await getClient('app').$queryRaw<
+    { tenant_id: string }[]
+  >`SELECT tenant_id FROM app_active_tenant_ids()`;
+  return rows.map((r) => r.tenant_id);
+}
+
+export type GovernanceReminderKind =
+  | 'breach_initial_notice'
+  | 'breach_report_due_24h'
+  | 'breach_report_due_6h'
+  | 'retention_review_due'
+  | 'vendor_review_due'
+  | 'finding_remediation_overdue';
+
+export interface GovernanceReminderCandidate {
+  tenantId: string;
+  kind: GovernanceReminderKind;
+  /** The incident, retention rule, vendor or finding the reminder is about. */
+  itemId: string;
+  dueAt: Date;
+}
+
+/** Open D3 items that are due or about to be (ids, kind and date only). */
+export async function listGovernanceReminderCandidates(
+  now: Date,
+): Promise<GovernanceReminderCandidate[]> {
+  const rows = await getClient('app').$queryRaw<
+    { tenant_id: string; kind: GovernanceReminderKind; item_id: string; due_at: Date }[]
+  >`SELECT * FROM app_governance_reminder_candidates(${now.toISOString()}::timestamp)`;
+  return rows.map((r) => ({
+    tenantId: r.tenant_id,
+    kind: r.kind,
+    itemId: r.item_id,
+    dueAt: r.due_at,
+  }));
+}
