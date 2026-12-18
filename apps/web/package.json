@@ -1,0 +1,41 @@
+{
+  "name": "@dpdp/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Next.js app: tenant workspace, Super Admin console and the REST API (/api/v1, /api/auth). Owner: shared.",
+  "scripts": {
+    "dev": "next dev --webpack --port 3000",
+    "build": "next build --webpack",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "e2e:prepare": "tsx e2e/prepare.ts",
+    "e2e": "pnpm run e2e:prepare && playwright test --project=e2e",
+    "e2e:screenshots": "pnpm run e2e:prepare && playwright test --project=screenshots"
+  },
+  "dependencies": {
+    "@dpdp/auth": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "@dpdp/ui": "workspace:*",
+    "@next/env": "16.5.3",
+    "next": "16.5.3",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@dpdp/database": "workspace:*",
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "dotenv": "18.0.10",
+    "ioredis": "6.2.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3"
+  }
+}

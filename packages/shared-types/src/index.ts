@@ -41,6 +41,10 @@ export const EVENT_TYPES = [
   'support_access.approved',
   'support_access.denied',
   'support_access.revoked',
+  'assessment.started',
+  'control.status_changed',
+  'task.status_changed',
+  'readiness.snapshot_created',
 ] as const satisfies readonly EventType[];
 
 // Compile-time check that EVENT_TYPES covers the whole EventType enum.
@@ -72,6 +76,10 @@ export interface EventByType {
   'support_access.approved': Schemas['SupportAccessApprovedEvent'];
   'support_access.denied': Schemas['SupportAccessDeniedEvent'];
   'support_access.revoked': Schemas['SupportAccessRevokedEvent'];
+  'assessment.started': Schemas['AssessmentStartedEvent'];
+  'control.status_changed': Schemas['ControlStatusChangedEvent'];
+  'task.status_changed': Schemas['TaskStatusChangedEvent'];
+  'readiness.snapshot_created': Schemas['ReadinessSnapshotCreatedEvent'];
 }
 
 export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
@@ -101,4 +109,8 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'support_access.approved': 1,
   'support_access.denied': 1,
   'support_access.revoked': 1,
+  'assessment.started': 1,
+  'control.status_changed': 1,
+  'task.status_changed': 1,
+  'readiness.snapshot_created': 1,
 });

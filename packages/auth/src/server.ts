@@ -6,7 +6,9 @@ import { seedDefaultControls, type SeedDefaultControls } from './default-control
 import { createRouter, type RouteDefinition } from './http.js';
 import { SmtpMailer, type Mailer } from './mailer.js';
 import { RedisRateLimiter } from './rate-limit.js';
+import { createComplianceRoutes } from './compliance-routes.js';
 import { createRoutes } from './routes.js';
+import type { EvidencePort } from '@dpdp/compliance';
 
 export interface AuthServer {
   auth: Auth;
@@ -27,6 +29,10 @@ export interface AuthServerOptions {
    * nothing; the compliance module supplies the real one once the GRC catalogue is approved.
    */
   seedDefaultControls?: SeedDefaultControls;
+  /** Where the compliance module asks for accepted evidence. Defaults to the read-only evidence_links adapter. */
+  evidencePort?: EvidencePort;
+  /** Clock for the compliance module (tests). */
+  now?: () => Date;
 }
 
 export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
@@ -43,11 +49,18 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
     limiter,
     seedDefaultControls: options.seedDefaultControls ?? seedDefaultControls,
   });
-  const router = createRouter({ auth, env, hasher }, routes);
+  const allRoutes = [
+    ...routes,
+    ...createComplianceRoutes({
+      ...(options.evidencePort ? { evidence: options.evidencePort } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    }),
+  ];
+  const router = createRouter({ auth, env, hasher }, allRoutes);
   return {
     auth,
     env,
-    routes,
+    routes: allRoutes,
     handle: (request) => router.handle(request),
     async close() {
       if (!options.redis) await redis.quit();

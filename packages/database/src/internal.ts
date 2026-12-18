@@ -10,6 +10,7 @@ export { mintPlatformContext, mintTenantContext, mintUserContext } from './conte
 export {
   findActivePlatformStaff,
   isVerifiedApplicationDomain,
+  isVerifiedSdkHostname,
   loadActiveMembership,
   loadBillingForTenant,
   loadSupportAccess,

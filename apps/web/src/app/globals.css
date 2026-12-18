@@ -1,0 +1,4 @@
+@import 'tailwindcss';
+@import '@dpdp/ui/styles.css';
+/* Tailwind scans the design system's source too (it lives outside this app). */
+@source '../../../../packages/ui/src';

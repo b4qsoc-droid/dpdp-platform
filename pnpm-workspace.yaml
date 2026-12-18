@@ -11,6 +11,23 @@ allowBuilds:
   # BullMQ's optional native accelerator for msgpackr. Not needed (pure JS fallback); no install script runs.
   msgpackr-extract: false
 
+# apps/web (Next.js 16.5.3) and lucide-react 1.94.0 were younger than the repository's minimum release age
+# when they were added, so pnpm refused them. These exact versions (and Next's per-platform compiler
+# binaries) are allowed through; the exclusion names versions, so a later bump is checked again. Review
+# and remove each entry once the release is old enough.
+minimumReleaseAgeExclude:
+  - '@next/env@16.5.3'
+  - '@next/swc-darwin-arm64@16.5.3'
+  - '@next/swc-darwin-x64@16.5.3'
+  - '@next/swc-linux-arm64-gnu@16.5.3'
+  - '@next/swc-linux-arm64-musl@16.5.3'
+  - '@next/swc-linux-x64-gnu@16.5.3'
+  - '@next/swc-linux-x64-musl@16.5.3'
+  - '@next/swc-win32-arm64-msvc@16.5.3'
+  - '@next/swc-win32-x64-msvc@16.5.3'
+  - lucide-react@1.94.0
+  - next@16.5.3
+
 # openapi-typescript 7.13.0 declares a TypeScript ^5 peer. It generates correctly with
 # TypeScript 6.0.3 (the generated file typechecks, and CI regenerates it and checks it is unchanged).
 # This rewrites only that package's typescript peer range. Remove when it supports TypeScript 6.

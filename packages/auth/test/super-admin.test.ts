@@ -341,6 +341,48 @@ describe('platform console authorisation', () => {
 
 // ---- List and detail ---------------------------------------------------------------------
 
+describe('platform role in /me and GET /api/v1/admin/plans', () => {
+  it('/me tells staff their platform role and everyone else null', async () => {
+    const me = (who: Actor) => call<Schemas['MeResponse']>(who, 'GET', '/api/v1/me');
+    expect((await me(superAdmin)).body.platform_role).toBe('SUPER_ADMIN');
+    expect((await me(operator)).body.platform_role).toBe('OPERATOR');
+    expect((await me(support)).body.platform_role).toBe('SUPPORT');
+    expect((await me(await newTenant('me-role'))).body.platform_role).toBeNull();
+    // Staff who were deactivated are not staff any more.
+    const former = await newStaff('OPERATOR');
+    await owner.platformStaff.update({
+      where: { userId: former.userId },
+      data: { isActive: false },
+    });
+    expect((await me(former)).body.platform_role).toBeNull();
+  });
+
+  it('lists the plans for any active staff role, audited, and refuses everyone else', async () => {
+    const plan = await makePlan({ keys: ['module.consent'] });
+    for (const who of [superAdmin, operator, support]) {
+      const res = await call<Schemas['PlatformPlanList']>(who, 'GET', '/api/v1/admin/plans');
+      expect(res.status).toBe(200);
+      const found = res.body.data.find((p) => p.code === plan.code);
+      expect(found).toEqual({
+        code: plan.code,
+        name: 'Paid (test)',
+        description: null,
+        is_trial: false,
+        trial_days: null,
+        is_active: true,
+      });
+      const [event] = await platformAudit(res.requestId);
+      expect(event).toMatchObject({ action: 'plan.list_viewed', actorId: who.userId });
+      expect(event!.metadata).toEqual({ count: res.body.data.length });
+    }
+    const tenantAdmin = await newTenant('plans-denied');
+    expect((await call(tenantAdmin, 'GET', '/api/v1/admin/plans')).status).toBe(403);
+    expect((await call(noMfaOperator, 'GET', '/api/v1/admin/plans')).status).toBe(403);
+    const anonymous = { browser: new Browser(server) };
+    expect((await call(anonymous, 'GET', '/api/v1/admin/plans')).status).toBe(401);
+  });
+});
+
 describe('GET /api/v1/admin/tenants and /admin/tenants/{id}', () => {
   it('filters by status, paginates by cursor, and writes an audit row', async () => {
     const a = await newTenant('list-offboarding', { status: 'OFFBOARDING' });
@@ -496,7 +538,11 @@ describe('suspend and reactivate', () => {
     // Audit: the action, the previous status and the reason LENGTH, never the reason text.
     const [event] = await platformAudit(suspended.requestId);
     expect(event).toMatchObject({ action: 'tenant.suspended', tenantRef: tenant.tenantId });
-    expect(event!.metadata).toEqual({ previousStatus: 'ACTIVE', reasonLength: reason.length });
+    expect(event!.metadata).toEqual({
+      previousStatus: 'ACTIVE',
+      reasonCategory: 'OTHER',
+      reasonLength: reason.length,
+    });
     expect(metadataText(event!)).not.toContain('billing');
 
     // Members keep READ access on the routes their role permits; every write is 403 tenant_suspended.
@@ -1600,7 +1646,10 @@ describe('outbox events for M01 and M03', () => {
     const tenant = await newTenant('ob-suspend');
     const reason = 'billing dispute under review';
     const path = `/api/v1/admin/tenants/${tenant.tenantId}`;
-    expect((await call(operator, 'POST', `${path}/suspend`, { reason })).status).toBe(200);
+    expect(
+      (await call(operator, 'POST', `${path}/suspend`, { reason, reason_category: 'BILLING' }))
+        .status,
+    ).toBe(200);
     expect((await call(operator, 'POST', `${path}/reactivate`, { reason })).status).toBe(200);
 
     const [suspended] = await events(tenant.tenantId, 'tenant.suspended');
@@ -1609,7 +1658,7 @@ describe('outbox events for M01 and M03', () => {
     expect(suspended!.envelope).toMatchObject({
       version: 1,
       actor: { type: 'PLATFORM_STAFF', id: operator.userId },
-      data: { tenant_id: tenant.tenantId, previous_status: 'ACTIVE' },
+      data: { tenant_id: tenant.tenantId, previous_status: 'ACTIVE', reason_category: 'BILLING' },
     });
     const [reactivated] = await events(tenant.tenantId, 'tenant.reactivated');
     expect(reactivated!.envelope.data).toEqual({
@@ -1620,6 +1669,27 @@ describe('outbox events for M01 and M03', () => {
       expect(text(e.payload)).not.toContain('billing');
       expect(text(e.payload)).not.toContain(operator.email);
     }
+  });
+
+  it('the suspension category defaults to OTHER, must be one of the fixed values, and is audited', async () => {
+    const tenant = await newTenant('ob-category');
+    const path = `/api/v1/admin/tenants/${tenant.tenantId}/suspend`;
+    for (const bad of ['billing', 'FRAUD', '', 7, null]) {
+      const res = await call(operator, 'POST', path, {
+        reason: 'valid reason text',
+        reason_category: bad,
+      });
+      expect([res.status, code(res)], String(bad)).toEqual([400, 'invalid_body']);
+    }
+    expect(await events(tenant.tenantId, 'tenant.suspended')).toHaveLength(0);
+    const ok = await call(operator, 'POST', path, { reason: 'unpaid invoice 4711' });
+    expect(ok.status).toBe(200);
+    const [event] = await events(tenant.tenantId, 'tenant.suspended');
+    expect(event!.envelope.data.reason_category).toBe('OTHER');
+    expect(text(event!.payload)).not.toContain('4711');
+    const [audit] = await platformAudit(ok.requestId);
+    expect(audit!.metadata).toMatchObject({ reasonCategory: 'OTHER' });
+    expect(metadataText(audit!)).not.toContain('4711');
   });
 
   it('a refused transition emits nothing', async () => {

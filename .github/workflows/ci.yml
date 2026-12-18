@@ -20,7 +20,7 @@ jobs:
   build-test:
     name: Lint, typecheck, migrate, verify, test
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     services:
       postgres:
@@ -151,6 +151,12 @@ jobs:
 
       - name: Unit and integration tests
         run: pnpm test
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @dpdp/web exec playwright install --with-deps chromium
+
+      - name: End-to-end tests (production build, worker, own database dpdp_test_e2e)
+        run: pnpm e2e
 
   secret-scan:
     name: Secret scan (gitleaks, full history)

@@ -1,0 +1,39 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadEnvConfig } from '@next/env';
+import type { NextConfig } from 'next';
+
+// One .env for the whole repository (the same file the worker and the tests read). Next only loads
+// the one in apps/web by default. Values already in the environment (CI, the e2e runner) win.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+loadEnvConfig(repoRoot, process.env.NODE_ENV !== 'production', undefined, true);
+
+const config: NextConfig = {
+  // The workspace packages ship TypeScript source.
+  transpilePackages: [
+    '@dpdp/auth',
+    '@dpdp/crypto',
+    '@dpdp/database',
+    '@dpdp/shared-types',
+    '@dpdp/ui',
+  ],
+  // Native / Node-only libraries stay outside the bundle and are required at runtime.
+  serverExternalPackages: ['pg', 'ioredis', 'nodemailer', '@prisma/client', '@prisma/adapter-pg'],
+  poweredByHeader: false,
+  reactStrictMode: true,
+  // The workspace packages import their own files as './x.js' (TypeScript NodeNext style) and ship
+  // .ts source. Turbopack cannot map .js to .ts, webpack can: scripts pass --webpack.
+  webpack(webpackConfig) {
+    webpackConfig.resolve = webpackConfig.resolve ?? {};
+    webpackConfig.resolve.extensionAlias = {
+      ...webpackConfig.resolve.extensionAlias,
+      '.js': ['.ts', '.tsx', '.js'],
+      '.mjs': ['.mts', '.mjs'],
+    };
+    return webpackConfig;
+  },
+  // Never expose a secret by accident: the app has no NEXT_PUBLIC_ variable.
+  env: {},
+};
+
+export default config;
