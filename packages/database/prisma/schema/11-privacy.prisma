@@ -181,7 +181,7 @@ enum PortalPurpose {
 
 /// One-time email challenge issued by the public privacy centre BEFORE any privacy request exists
 /// (identity_verifications needs a request_id, so it cannot hold this). Never stores the email or the
-/// code: email_hash is HMAC(LOOKUP_HMAC_KEY), challenge_hash is SHA-256(code + id). The hashes in
+/// code: email_hash is HMAC(LOOKUP_HMAC_KEY), challenge_hash is HMAC(LOOKUP_HMAC_KEY, code:id). The hashes in
 /// lookup_refs are the consent subjects.ref_hash values this identity maps to. Rows are short-lived;
 /// a cleanup job may delete rows older than a day.
 model PortalVerification {

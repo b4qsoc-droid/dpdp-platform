@@ -427,7 +427,10 @@ describe('email OTP identity verification', () => {
     const stored = JSON.stringify(row);
     expect(stored).not.toContain(otp);
     expect(stored).not.toContain(email);
-    expect(row.challengeHash).toBe(sha256Hex(`${otp}${row.id}`));
+    // Keyed HMAC, not a bare hash: a 6-digit code must not be brute-forceable from a leaked row.
+    expect(row.challengeHash).toBe(hasher.hash('portal-otp', `${otp}:${row.id}`));
+    expect(row.challengeHash).not.toBe(sha256Hex(`${otp}${row.id}`));
+    expect(row.challengeHash).not.toBe(sha256Hex(`${otp}:${row.id}`));
     expect(row.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
 
     const done = await b.fetch(`/api/v1/public/privacy-centres/${slugA}/verify/complete`, {

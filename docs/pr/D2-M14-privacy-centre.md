@@ -20,7 +20,7 @@ published (`createConsentRoutes({ publicBaseUrl })`, pass `PUBLIC_BASE_URL`); ot
 
 ## How the identity check works
 
-- OTP: 6 digits from `crypto.randomInt`, stored only as `SHA-256(code + verification id)`, 10 minute expiry, 5 attempts
+- OTP: 6 digits from `crypto.randomInt`, stored only as a keyed HMAC of `code:verification id` (LookupHasher domain `portal-otp`), 10 minute expiry, 5 attempts
   (counted atomically before the compare), single use (`PENDING -> VERIFIED` by one conditional update), constant-time
   compare. The email body is a greeting and the code. Neither email nor code is stored, audited or logged (a log-capture test).
 - Rate limits (Redis): start per client IP hash, per email hash and per slug; complete per IP hash, per email hash and per slug;

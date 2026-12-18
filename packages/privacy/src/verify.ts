@@ -1,13 +1,14 @@
 /**
  * M14 Data Principal identity: email one-time code (EMAIL_OTP only in Phase 1).
  * start: always the same 202 whatever the email (no enumeration). The code is 6 digits from
- * crypto.randomInt; only SHA-256(code + verification id) is stored, expires in 10 minutes, 5 attempts.
+ * crypto.randomInt; only a keyed HMAC of the code and verification id is stored (a bare SHA-256 of a
+ * 6-digit code could be brute-forced offline from a leaked row), expires in 10 minutes, 5 attempts.
  * complete: on success a 30 minute portal session cookie plus a CSRF token. Neither the email nor the
  * code is stored, logged or put in an audit row.
  */
 import { randomInt, randomUUID } from 'node:crypto';
 import { HttpError, defineRoute } from '@dpdp/auth';
-import { normaliseEmail, safeEqual, sha256Hex } from '@dpdp/crypto';
+import { normaliseEmail, safeEqual } from '@dpdp/crypto';
 import { withTenant } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
@@ -49,7 +50,8 @@ export function emailSubjectRefs(hasher: PrivacyRuntime['hasher'], email: string
   };
 }
 
-const challengeHash = (code: string, id: string) => sha256Hex(`${code}${id}`);
+const challengeHash = (hasher: PrivacyRuntime['hasher'], code: string, id: string) =>
+  hasher.hash('portal-otp', `${code}:${id}`);
 const invalid = () =>
   new HttpError(401, 'verification_failed', 'The code is invalid or has expired');
 
@@ -89,7 +91,7 @@ export function verifyRoutes(rt: PrivacyRuntime) {
             emailHash,
             subjectRefHash: sub,
             lookupRefs: refs.map((r) => ({ ref_type: r.t, ref_hash: r.h })),
-            challengeHash: challengeHash(code, id),
+            challengeHash: challengeHash(rt.hasher, code, id),
             expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000),
           },
           select: { id: true },
@@ -151,7 +153,7 @@ export function verifyRoutes(rt: PrivacyRuntime) {
         });
         if (counted.count !== 1) return { ok: false as const };
         const attempts = row.attempts + 1;
-        if (!safeEqual(challengeHash(body.code, row.id), row.challengeHash)) {
+        if (!safeEqual(challengeHash(rt.hasher, body.code, row.id), row.challengeHash)) {
           if (attempts >= MAX_ATTEMPTS) {
             await db.portalVerification.updateMany({
               where: { id: row.id, status: 'PENDING' },
