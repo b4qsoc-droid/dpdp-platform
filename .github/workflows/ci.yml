@@ -144,7 +144,7 @@ jobs:
         run: pnpm db:deploy
 
       - name: Schema drift check (migrations match prisma/schema)
-        run: pnpm --filter @dpdp/database exec prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+        run: pnpm db:drift
 
       - name: Database security verification
         run: pnpm db:verify-security

@@ -59,7 +59,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 ## Workflow per task
 
 Read spec → plan → implement DB/API/UI → test the happy path **and** denied access →
-`pnpm lint && pnpm typecheck && pnpm test && pnpm db:verify-security` → review your own diff →
+`pnpm lint && pnpm typecheck && pnpm test && pnpm db:drift && pnpm db:verify-security` → review your own diff →
 update docs → open a PR to `develop` with acceptance evidence and known limitations.
 
 ## Prompt pattern for AI-assisted work
@@ -78,6 +78,7 @@ pnpm infra:up                # Postgres, Redis, object storage, Mailpit
 pnpm db:deploy               # apply migrations
 pnpm db:generate             # generate Prisma client
 pnpm db:verify-security      # RLS / ledger / privilege verification (must be 100% PASS)
+pnpm db:drift                # migrations vs prisma/schema: must print "No difference detected" (CI runs it)
 pnpm lint; pnpm typecheck; pnpm test
 pnpm --filter @dpdp/shared-types generate   # after editing docs/openapi.yaml (CI checks it)
 ```
