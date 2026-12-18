@@ -6,19 +6,26 @@ export interface ClientResult<T> {
   /** Better Auth sends `{ code, message }`, our REST API `{ error: { code, message } }`. */
   code: string | null;
   message: string | null;
+  /** `error.details` of our REST API (field or row codes, never submitted values), when present. */
+  details: unknown;
 }
 
 export async function send<T = unknown>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
+  /** Extra request headers, e.g. `Idempotency-Key`. */
+  extraHeaders?: Record<string, string>,
 ): Promise<ClientResult<T>> {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...extraHeaders,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -28,6 +35,7 @@ export async function send<T = unknown>(
       data: null,
       code: 'network',
       message: 'Could not reach the server.',
+      details: null,
     };
   }
   const text = await response.text();
@@ -40,7 +48,7 @@ export async function send<T = unknown>(
   const record = (parsed ?? {}) as {
     code?: string;
     message?: string;
-    error?: { code?: string; message?: string };
+    error?: { code?: string; message?: string; details?: unknown };
   };
   const code = record.error?.code ?? record.code ?? null;
   const message = record.error?.message ?? record.message ?? null;
@@ -50,6 +58,7 @@ export async function send<T = unknown>(
     data: response.ok ? (parsed as T) : null,
     code,
     message,
+    details: record.error?.details ?? null,
   };
 }
 

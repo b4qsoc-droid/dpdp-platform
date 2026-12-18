@@ -4,11 +4,19 @@ import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { ROLE_LABELS } from '@/lib/format';
+import { governanceReadable } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
-const NAV = [
+type NavItem = {
+  href: string;
+  label: string;
+  show?: (role: Workspace['membership']['role']) => boolean;
+};
+
+const NAV: NavItem[] = [
   { href: '/workspace', label: 'Home' },
   { href: '/compliance', label: 'Compliance' },
+  { href: '/governance', label: 'Governance', show: governanceReadable },
   { href: '/settings/team', label: 'Team' },
   { href: '/settings/subscription', label: 'Plan' },
   { href: '/settings/support-access', label: 'Support access' },
@@ -38,7 +46,7 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
           </div>
         </div>
         <nav aria-label="Workspace" className="mx-auto flex max-w-5xl gap-1 px-4 pb-1 text-sm">
-          {NAV.map((item) => (
+          {NAV.filter((item) => item.show?.(membership.role) ?? true).map((item) => (
             <Link
               key={item.href}
               href={item.href}

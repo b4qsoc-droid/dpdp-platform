@@ -10,3 +10,16 @@ import type { Membership } from './session';
 export function roleMay(role: Membership['role'], action: Action, module: ModuleKey): boolean {
   return ROLE_GRANTS[role][module]?.includes(action) ?? false;
 }
+
+/**
+ * Whether the governance registers (inventory, RoPA, evidence) are readable at all for this role.
+ * A department owner holds read grants on them, but the router refuses a list read that carries no
+ * owner or department filter (`out_of_scope`), and the governance lists have none yet: so for that
+ * role the pages would only say "no access". Hide them instead of offering a dead end.
+ */
+export function governanceReadable(role: Membership['role']): boolean {
+  return (
+    role !== 'DEPARTMENT_OWNER' &&
+    (roleMay(role, 'read', 'ropa') || roleMay(role, 'read', 'evidence'))
+  );
+}
