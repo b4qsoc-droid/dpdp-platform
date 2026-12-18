@@ -164,6 +164,15 @@ Built in M33. Start it with `pnpm worker:start` (needs Postgres, Redis and, for 
 | `support_access.approved`                      | the requesting staff member          | EMAIL         | `support_access_approved`  |
 | trial ends within 3 days (daily scan)          | CLIENT_ADMINs                        | IN_APP, EMAIL | `trial_ending`             |
 | support request lapses within 6 h (daily scan) | CLIENT_ADMINs                        | IN_APP, EMAIL | `support_request_lapsing`  |
+| D3 governance reminders (below)                | CLIENT_ADMINs, PRIVACY_OFFICERs      | IN_APP, EMAIL | see below                  |
+
+**D3 governance reminders** are not outbox events: the scan finds open items (ids, kind and date only) and
+creates one notification per recipient and channel. Templates: `breach_initial_notice` (immediate notice
+task still open, daily), `breach_report_due_24h` and `breach_report_due_6h` (detailed report task due in
+about 24 h or 6 h; an hourly scan, once per incident and stage), `retention_review_due`,
+`vendor_review_due` and `finding_remediation_overdue` (daily). The text names a category and links to the
+register; it never names an incident, vendor, rule or finding. A report that is already overdue is not
+reminded again: the task itself shows as overdue.
 
 The invitee's own email is not sent from the worker: the single-use token is only known to the request
 that creates the invitation, which sends it (M02). Other events produce no notification.

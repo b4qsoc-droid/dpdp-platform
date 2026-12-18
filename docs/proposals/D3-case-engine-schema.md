@@ -1,11 +1,11 @@
 # Proposal: D3 case engine and governance schema additions
 
-| Field    | Value                                                                        |
-| -------- | ---------------------------------------------------------------------------- |
-| Status   | **Proposal. Not applied.** No Prisma schema or migration changed in this PR. |
-| Author   | D3 (Data Governance)                                                         |
-| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`. |
-| Date     | 17 Dec 2026                                                                  |
+| Field    | Value                                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status   | **Section 3.1 (`cases`, `case_events`) is applied** in migration `20261218130000_case_engine` and awaits D1 review. Everything else here is still a proposal. |
+| Author   | D3 (Data Governance)                                                                                                                                          |
+| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                                  |
+| Date     | 17 Dec 2026                                                                                                                                                   |
 
 CLAUDE.md rule 4: schema changes go through a PR that D1 reviews. This file lists what D3 found
 and what it would like to add, so D1 can accept, change or reject it before any migration exists.
@@ -202,4 +202,4 @@ decides, D3 routes are not implemented, so no permission is guessed.
 | D3 writes `controls` and `control_status_events` (D1 tables, no schema change)        | Needed to send controls back to review when evidence expires. Uses the existing columns and the `SYSTEM` actor. | D1: confirm D3 may do this, or take over the control move.           |
 | New outbox event `evidence.invalidated`                                               | Added to `docs/events.md`, `openapi.yaml` and `@dpdp/shared-types` (D1 files).                                  | D1: review the event contract.                                       |
 | Malware scanner and worker are missing                                                | Uploaded files stay `PENDING`: they cannot be approved or downloaded.                                           | D1: `files` queue with ClamAV calling `recordScanResult`.            |
-| `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` 3.1192.0 added to governance | Pinned version from `docs/ARCHITECTURE.md` section 6. Approved by the product owner, 17 Dec.                    | D1: move the storage code to a shared package if D2 needs uploads.   |
+| `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` 3.1191.0 added to governance | Pinned version from `docs/ARCHITECTURE.md` section 6. Approved by the product owner, 17 Dec.                    | D1: move the storage code to a shared package if D2 needs uploads.   |
