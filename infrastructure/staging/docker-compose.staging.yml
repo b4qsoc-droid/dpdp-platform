@@ -128,14 +128,21 @@ services:
       - clamav-data:/var/lib/clamav
     networks: [backend]
 
-  # One-shot: prisma migrate deploy as dpdp_migrator. Exits 0 when the schema is up to date.
-  # Re-run on every deploy:  docker compose ... run --rm migrate
+  # One-shot, as dpdp_migrator: prisma migrate deploy, then the reference data (plans, agreement
+  # versions) from templates/reference/$REFERENCE_DATA_SET (idempotent; see templates/reference/README.md).
+  # Exits 0 when both succeeded; web and worker start only then. Re-run on every deploy:
+  #   docker compose ... run --rm migrate
   migrate:
     image: ${MIGRATE_IMAGE:?set in the env file}
     depends_on:
       postgres: { condition: service_healthy }
     environment:
       DATABASE_MIGRATION_URL: postgresql://dpdp_migrator:${DPDP_MIGRATOR_DB_PASSWORD:?set in the env file}@postgres:5432/${POSTGRES_DB}
+      REFERENCE_DATA_SET: ${REFERENCE_DATA_SET:?set in the env file}
+    command:
+      - sh
+      - -c
+      - node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx scripts/seed-reference.ts
     restart: 'no'
     security_opt: ['no-new-privileges:true']
     cap_drop: ['ALL']
