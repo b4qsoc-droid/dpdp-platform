@@ -116,6 +116,13 @@ export type RouteDefinition =
   | (BaseRoute<TenantRequestContext, z.ZodType | undefined> & {
       auth: 'tenant';
       permission: Permission;
+      /**
+       * The handler enforces the object-level scope itself. For an owner-scoped role (department owner)
+       * the route-level check passes the caller as the owner, so role grants, MFA, entitlement, tenant
+       * status and subscription are still checked here; the handler must then list only the caller's own
+       * objects and treat anything else as not found (see compliance-routes.ts `ownerScope`).
+       */
+      objectScoped?: boolean;
     })
   | (BaseRoute<PlatformRequestContext, z.ZodType | undefined> & {
       auth: 'platform';
@@ -134,10 +141,11 @@ type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
 
-const resourceOf = (permission: Permission) => ({
+const resourceOf = (permission: Permission, ownerUserId?: string | null) => ({
   module: permission.module,
   ...(permission.essentialRights ? { essentialRights: true } : {}),
   ...(permission.ownData ? { ownData: true } : {}),
+  ...(ownerUserId ? { ownerUserId } : {}),
 });
 
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
@@ -147,7 +155,11 @@ export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<SessionRequestContext, S> & { auth: 'session' },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
-  route: BaseRoute<TenantRequestContext, S> & { auth: 'tenant'; permission: Permission },
+  route: BaseRoute<TenantRequestContext, S> & {
+    auth: 'tenant';
+    permission: Permission;
+    objectScoped?: boolean;
+  },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
   route: BaseRoute<PlatformRequestContext, S> & {
@@ -219,6 +231,10 @@ function json(
   });
   for (const c of setCookie) headers.append('set-cookie', c);
   for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  if (status === 204) {
+    headers.delete('content-type');
+    return new Response(null, { status, headers });
+  }
   return new Response(
     JSON.stringify(body, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     { status, headers },
@@ -226,7 +242,8 @@ function json(
 }
 
 function errorResponse(error: HttpError, requestId: string): Response {
-  const body: ErrorEnvelope = {
+  const body: ErrorEnvelope & Record<string, unknown> = {
+    ...(error.extra ?? {}),
     error: { code: error.code, message: error.message, request_id: requestId },
   };
   return json(
@@ -358,7 +375,11 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           });
         } else if (route.auth === 'tenant') {
           const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
-          const decision = can(ctx, route.permission.action, resourceOf(route.permission));
+          const decision = can(
+            ctx,
+            route.permission.action,
+            resourceOf(route.permission, route.objectScoped ? ctx.userId : null),
+          );
           if (!decision.allowed) throw decisionError(decision.reason);
           await recordSupportUse(ctx, request.method, route.path);
           result = await call(ctx);

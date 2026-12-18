@@ -790,6 +790,107 @@ async function platformTamperCheck(owner: pg.Client): Promise<void> {
   }
 }
 
+/** Catalogue immutability and assessment pinning (compliance engine). Everything is rolled back. */
+async function catalogueChecks(owner: pg.Client): Promise<void> {
+  await owner.query('BEGIN');
+  try {
+    const fw = await owner.query<{ id: string }>(
+      `INSERT INTO regulatory_frameworks (id, code, name) VALUES (uuidv7(), $1, 'Synthetic') RETURNING id`,
+      [`VERIFY-FW-${randomBytes(4).toString('hex')}`],
+    );
+    const ver = await owner.query<{ id: string }>(
+      `INSERT INTO catalogue_versions (id, framework_id, version, legal_source_note)
+       VALUES (uuidv7(), $1, '1', 'Synthetic') RETURNING id`,
+      [fw.rows[0]!.id],
+    );
+    const versionId = ver.rows[0]!.id;
+    const req = await owner.query<{ id: string }>(
+      `INSERT INTO requirements (id, catalogue_version_id, reference, title, summary, source_citation, condition_keys)
+       VALUES (uuidv7(), $1, 'TEST-REQ-1', 'Synthetic', 'Synthetic', 'Synthetic', '{}') RETURNING id`,
+      [versionId],
+    );
+    const user = await owner.query<{ id: string }>(
+      `INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
+       VALUES (uuidv7(), 'Synthetic', $1, true, now(), now()) RETURNING id`,
+      [`verify-catalogue-${randomBytes(4).toString('hex')}@example.invalid`],
+    );
+    const insertDefinition = (code: string) =>
+      owner.query(
+        `INSERT INTO control_definitions (id, catalogue_version_id, code, title, description, category, evidence_criteria, condition_keys)
+         VALUES (uuidv7(), $1, $2, 'Synthetic', 'Synthetic', 'TEST', '[]', '{}')`,
+        [versionId, code],
+      );
+
+    check(
+      'D1 a DRAFT catalogue version accepts content',
+      (await expectError(owner, () => insertDefinition('TEST-CTL-1'))) === null,
+    );
+    check(
+      'D2 a catalogue version cannot be approved without an approver',
+      (await expectError(owner, () =>
+        owner.query(`UPDATE catalogue_versions SET status = 'APPROVED' WHERE id = $1`, [versionId]),
+      )) !== null,
+    );
+    await owner.query(
+      `UPDATE catalogue_versions SET status = 'APPROVED', approved_by_id = $2, approved_at = now() WHERE id = $1`,
+      [versionId, user.rows[0]!.id],
+    );
+    check(
+      'D3 an approved catalogue version rejects new, changed and deleted content',
+      (await expectError(owner, () => insertDefinition('TEST-CTL-2'))) !== null &&
+        (await expectError(owner, () =>
+          owner.query(`UPDATE requirements SET title = 'changed' WHERE id = $1`, [req.rows[0]!.id]),
+        )) !== null &&
+        (await expectError(owner, () =>
+          owner.query(`DELETE FROM requirements WHERE id = $1`, [req.rows[0]!.id]),
+        )) !== null,
+    );
+    check(
+      'D4 an approved catalogue version cannot be edited, reverted to DRAFT or deleted',
+      (await expectError(owner, () =>
+        owner.query(`UPDATE catalogue_versions SET legal_source_note = 'x' WHERE id = $1`, [
+          versionId,
+        ]),
+      )) !== null &&
+        (await expectError(owner, () =>
+          owner.query(`UPDATE catalogue_versions SET status = 'DRAFT' WHERE id = $1`, [versionId]),
+        )) !== null &&
+        (await expectError(owner, () =>
+          owner.query(`DELETE FROM catalogue_versions WHERE id = $1`, [versionId]),
+        )) !== null,
+    );
+
+    // An assessment may pin an approved version only.
+    const draft = await owner.query<{ id: string }>(
+      `INSERT INTO catalogue_versions (id, framework_id, version, legal_source_note)
+       VALUES (uuidv7(), $1, '2', 'Synthetic') RETURNING id`,
+      [fw.rows[0]!.id],
+    );
+    const tenant = await owner.query<{ id: string }>(
+      `INSERT INTO tenants (id, slug, name, status, provisioning_key, created_by_id, created_at, updated_at)
+       VALUES (uuidv7(), $1, 'Verify Tenant', 'PROVISIONED', $2, $3, now(), now()) RETURNING id`,
+      [
+        `verify-catalogue-${randomBytes(4).toString('hex')}`,
+        `prov-${randomBytes(6).toString('hex')}`,
+        user.rows[0]!.id,
+      ],
+    );
+    const insertAssessment = (catalogueId: string) =>
+      owner.query(
+        `INSERT INTO assessments (id, tenant_id, catalogue_version_id, type, title, started_by_id, updated_at)
+         VALUES (uuidv7(), $1, $2, 'DPDP_READINESS', 'Synthetic', $3, now())`,
+        [tenant.rows[0]!.id, catalogueId, user.rows[0]!.id],
+      );
+    check(
+      'D5 an assessment can pin an approved catalogue version but not a draft one',
+      (await expectError(owner, () => insertAssessment(draft.rows[0]!.id))) !== null &&
+        (await expectError(owner, () => insertAssessment(versionId))) === null,
+    );
+  } finally {
+    await owner.query('ROLLBACK');
+  }
+}
+
 async function main(): Promise<void> {
   const owner = new pg.Client({ connectionString: requireEnv('DATABASE_MIGRATION_URL') });
   const app = new pg.Client({ connectionString: requireEnv('DATABASE_URL') });
@@ -802,6 +903,7 @@ async function main(): Promise<void> {
     await behaviouralChecks(app, auth, platform);
     await supportGrantChecks(owner, platform);
     await trialOnlySubscriptionCheck(owner, app);
+    await catalogueChecks(owner);
     if (
       (
         await owner.query<{ s: boolean }>(

@@ -1020,6 +1020,10 @@ components:
         - support_access.approved
         - support_access.denied
         - support_access.revoked
+        - assessment.started
+        - control.status_changed
+        - task.status_changed
+        - readiness.snapshot_created
     EventActor:
       type: object
       required: [type, id]
@@ -1354,6 +1358,636 @@ components:
           properties:
             type: { type: string, const: support_access.revoked }
             data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
+
+    # ---- Compliance (M27 assessment, M36 Rule 6 structure, M37 tasks, M40 readiness) ----------
+    ControlStatus:
+      type: string
+      enum: [UNKNOWN, GAP, PARTIAL, IN_REVIEW, VERIFIED, FAILED, EXPIRED]
+    ControlApplicability:
+      type: string
+      description: >
+        UNDETERMINED: a questionnaire answer the rule needs is missing (the control stays UNKNOWN, never
+        not applicable). NOT_APPLICABLE_PROPOSED: the answers say it does not apply, an approver has not
+        confirmed it. NOT_APPLICABLE_APPROVED: confirmed with a rationale; only this value leaves the readiness score.
+      enum: [UNDETERMINED, APPLICABLE, NOT_APPLICABLE_PROPOSED, NOT_APPLICABLE_APPROVED]
+    Rule6Clause:
+      type: string
+      description: Sub-clause tag of the Rule 6 safeguards, where the approved catalogue tags a control that way.
+      enum: [a, b, c, d, e, f, g]
+    CatalogueStatus:
+      type: string
+      enum: [DRAFT, APPROVED, RETIRED]
+    AnswerType:
+      type: string
+      enum: [BOOLEAN, SINGLE_CHOICE, MULTI_CHOICE, TEXT, NUMBER]
+    TaskStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, BLOCKED, DONE, CANCELLED]
+    TaskPriority:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+    CatalogueCounts:
+      type: object
+      required: [questions, requirements, controls]
+      properties:
+        questions: { type: integer, minimum: 0 }
+        requirements: { type: integer, minimum: 0 }
+        controls: { type: integer, minimum: 0 }
+    CatalogueVersionSummary:
+      type: object
+      required:
+        [
+          id,
+          framework_code,
+          framework_name,
+          version,
+          status,
+          legal_source_note,
+          effective_at,
+          approved_at,
+          created_at,
+          counts,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        framework_code: { type: string }
+        framework_name: { type: string }
+        version: { type: string }
+        status: { $ref: '#/components/schemas/CatalogueStatus' }
+        legal_source_note: { type: string }
+        effective_at: { type: [string, 'null'], format: date-time }
+        approved_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        counts: { $ref: '#/components/schemas/CatalogueCounts' }
+    CatalogueVersionList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/CatalogueVersionSummary' } }
+    ImportCatalogueRequest:
+      type: object
+      additionalProperties: false
+      required: [format, content]
+      properties:
+        format: { type: string, enum: [json, yaml] }
+        content:
+          type: string
+          maxLength: 2000000
+          description: The catalogue document in the `dpdp-catalogue/1` format (docs/CATALOGUE_FORMAT.md).
+    CatalogueRejected:
+      type: object
+      required: [error, issues]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: string, format: uuid }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    PublishCatalogueRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm_grc_approval]
+      properties:
+        confirm_grc_approval:
+          type: boolean
+          const: true
+          description: The operator confirms the GRC owner approved this version. Publishing makes it immutable.
+    AssessmentCatalogueRef:
+      type: object
+      required: [id, framework_code, version, effective_at, legal_source_note]
+      properties:
+        id: { type: string, format: uuid }
+        framework_code: { type: string }
+        version: { type: string }
+        effective_at: { type: [string, 'null'], format: date-time }
+        legal_source_note: { type: string }
+    Assessment:
+      type: object
+      required:
+        [
+          id,
+          catalogue,
+          type,
+          status,
+          title,
+          version,
+          started_at,
+          submitted_at,
+          completed_at,
+          counts,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        catalogue: { $ref: '#/components/schemas/AssessmentCatalogueRef' }
+        type: { type: string, enum: [DPDP_READINESS] }
+        status: { type: string, enum: [DRAFT, IN_PROGRESS, IN_REVIEW, COMPLETED, ARCHIVED] }
+        title: { type: string }
+        version: { type: integer, minimum: 1 }
+        started_at: { type: string, format: date-time }
+        submitted_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        counts:
+          type: object
+          required: [questions, answered, controls, undetermined_controls]
+          properties:
+            questions: { type: integer, minimum: 0 }
+            answered: { type: integer, minimum: 0 }
+            controls: { type: integer, minimum: 0 }
+            undetermined_controls: { type: integer, minimum: 0 }
+    AssessmentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Assessment' } }
+    StartAssessmentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        catalogue_version_id:
+          type: string
+          format: uuid
+          description: Defaults to the most recently approved catalogue version.
+        title: { type: string, minLength: 1, maxLength: 200 }
+    QuestionAnswer:
+      type: object
+      required: [value, rationale, answered_at]
+      properties:
+        value:
+          {
+            description: "boolean, string, string[] or number, matching the question's answer_type",
+          }
+        rationale: { type: [string, 'null'] }
+        answered_at: { type: string, format: date-time }
+    AssessmentQuestion:
+      type: object
+      required: [key, text, help_text, answer_type, options, answer]
+      properties:
+        key: { type: string }
+        text: { type: string }
+        help_text: { type: [string, 'null'] }
+        answer_type: { $ref: '#/components/schemas/AnswerType' }
+        options:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [value, label]
+            properties:
+              value: { type: string }
+              label: { type: string }
+        answer:
+          oneOf:
+            - $ref: '#/components/schemas/QuestionAnswer'
+            - type: 'null'
+    AssessmentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Assessment'
+        - type: object
+          required: [questions]
+          properties:
+            questions: { type: array, items: { $ref: '#/components/schemas/AssessmentQuestion' } }
+    SaveAnswersRequest:
+      type: object
+      additionalProperties: false
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [question_key, answer]
+            properties:
+              question_key: { type: string }
+              answer:
+                {
+                  description: "boolean, string, string[] or number, matching the question's answer_type",
+                }
+              rationale: { type: string, maxLength: 1000 }
+    SaveAnswersResponse:
+      type: object
+      required: [assessment, changed, controls]
+      properties:
+        assessment: { $ref: '#/components/schemas/Assessment' }
+        changed: { type: integer, minimum: 0, description: Answers that were new or different. }
+        controls:
+          type: object
+          required: [applicable, undetermined, not_applicable_proposed, not_applicable_approved]
+          properties:
+            applicable: { type: integer, minimum: 0 }
+            undetermined: { type: integer, minimum: 0 }
+            not_applicable_proposed: { type: integer, minimum: 0 }
+            not_applicable_approved: { type: integer, minimum: 0 }
+    ComplianceControl:
+      type: object
+      required:
+        - id
+        - assessment_id
+        - code
+        - title
+        - category
+        - is_mandatory
+        - rule6_clause
+        - applicability
+        - status
+        - owner_user_id
+        - due_at
+        - gap_description
+        - na_rationale
+        - na_approved_at
+        - verified_at
+        - expires_at
+        - last_reviewed_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        category: { type: string }
+        is_mandatory: { type: boolean }
+        rule6_clause:
+          oneOf:
+            - $ref: '#/components/schemas/Rule6Clause'
+            - type: 'null'
+        applicability: { $ref: '#/components/schemas/ControlApplicability' }
+        status:
+          allOf: [{ $ref: '#/components/schemas/ControlStatus' }]
+          description: The effective status. A VERIFIED control past its expiry reads EXPIRED here before the sweep records it.
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        gap_description: { type: [string, 'null'] }
+        na_rationale: { type: [string, 'null'] }
+        na_approved_at: { type: [string, 'null'], format: date-time }
+        verified_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        last_reviewed_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: string, format: date-time }
+    ComplianceControlPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [assessment_id, data]
+          properties:
+            assessment_id: { type: [string, 'null'], format: uuid }
+            data: { type: array, items: { $ref: '#/components/schemas/ComplianceControl' } }
+    ControlStatusEvent:
+      type: object
+      required:
+        [
+          id,
+          from_status,
+          to_status,
+          from_applicability,
+          to_applicability,
+          actor_type,
+          actor_id,
+          note,
+          occurred_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        from_status:
+          oneOf: [{ $ref: '#/components/schemas/ControlStatus' }, { type: 'null' }]
+        to_status: { $ref: '#/components/schemas/ControlStatus' }
+        from_applicability:
+          oneOf: [{ $ref: '#/components/schemas/ControlApplicability' }, { type: 'null' }]
+        to_applicability: { $ref: '#/components/schemas/ControlApplicability' }
+        actor_type: { type: string }
+        actor_id: { type: [string, 'null'], format: uuid }
+        note: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+    ComplianceControlDetail:
+      allOf:
+        - $ref: '#/components/schemas/ComplianceControl'
+        - type: object
+          required:
+            [
+              description,
+              evidence_criteria,
+              requirements,
+              evidence,
+              tasks,
+              status_events,
+              allowed_status_changes,
+            ]
+          properties:
+            description: { type: string }
+            evidence_criteria:
+              type: array
+              items:
+                type: object
+                required: [criterion, evidence_type]
+                properties:
+                  criterion: { type: string }
+                  evidence_type: { type: string }
+            requirements:
+              type: array
+              items:
+                type: object
+                required: [reference, title, summary, source_citation, effective_at]
+                properties:
+                  reference: { type: string }
+                  title: { type: string }
+                  summary: { type: string }
+                  source_citation: { type: string }
+                  effective_at: { type: [string, 'null'], format: date-time }
+            evidence:
+              type: array
+              description: Accepted, unexpired evidence the evidence module reports for this control.
+              items:
+                type: object
+                required: [evidence_id, expires_at]
+                properties:
+                  evidence_id: { type: string, format: uuid }
+                  expires_at: { type: [string, 'null'], format: date-time }
+            tasks:
+              type: array
+              items:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { $ref: '#/components/schemas/TaskStatus' }
+            status_events:
+              { type: array, items: { $ref: '#/components/schemas/ControlStatusEvent' } }
+            allowed_status_changes:
+              type: array
+              description: 'Statuses the state machine allows next. Presentation only: the API enforces it.'
+              items: { $ref: '#/components/schemas/ControlStatus' }
+    UpdateControlRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        status: { $ref: '#/components/schemas/ControlStatus' }
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Required with `status`. Stored on the status event.
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        gap_description: { type: [string, 'null'], maxLength: 2000 }
+        due_at: { type: [string, 'null'], format: date-time }
+    NotApplicableRequest:
+      type: object
+      additionalProperties: false
+      required: [rationale]
+      properties:
+        rationale: { type: string, minLength: 1, maxLength: 1000 }
+    ComplianceTask:
+      type: object
+      required:
+        [
+          id,
+          title,
+          description,
+          status,
+          priority,
+          assignee_user_id,
+          due_at,
+          control_id,
+          source_type,
+          completed_at,
+          reopen_count,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        control_id: { type: [string, 'null'], format: uuid }
+        source_type: { type: [string, 'null'] }
+        completed_at: { type: [string, 'null'], format: date-time }
+        reopen_count: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ComplianceTaskPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/ComplianceTask' } }
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        control_id: { type: [string, 'null'], format: uuid }
+    UpdateTaskRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        status:
+          allOf: [{ $ref: '#/components/schemas/TaskStatus' }]
+          description: Moving DONE or CANCELLED back to OPEN reopens the task. Completing a task never verifies a control.
+    GenerateTasksResponse:
+      type: object
+      required: [created, existing]
+      properties:
+        created: { type: integer, minimum: 0 }
+        existing:
+          type: integer
+          minimum: 0
+          description: Applicable, unverified controls that already had a generated task (nothing new was made).
+    ReadinessBlocker:
+      oneOf:
+        - type: object
+          required: [kind, control_id, control_code, reason]
+          properties:
+            kind: { type: string, const: MANDATORY_CONTROL_OPEN }
+            control_id: { type: string, format: uuid }
+            control_code: { type: string }
+            reason:
+              type: string
+              description: The control's effective status, or APPLICABILITY_UNDETERMINED.
+        - type: object
+          required: [kind, count]
+          properties:
+            kind: { type: string, const: APPLICABILITY_UNDETERMINED }
+            count: { type: integer, minimum: 1 }
+    ReadinessLimitation:
+      type: object
+      required: [code, message, count]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        count: { type: [integer, 'null'] }
+    ReadinessCounts:
+      type: object
+      required: [applicable, verified, open_mandatory]
+      properties:
+        applicable: { type: integer, minimum: 0 }
+        verified: { type: integer, minimum: 0 }
+        open_mandatory: { type: integer, minimum: 0 }
+    Readiness:
+      type: object
+      required:
+        - label
+        - assessment_id
+        - catalogue
+        - computed_at
+        - snapshot_id
+        - applicable_count
+        - verified_count
+        - undetermined_count
+        - open_mandatory_count
+        - excluded_na_count
+        - score_percent
+        - ready_for_final_assessment
+        - blockers
+        - limitations
+        - breakdown
+      properties:
+        label:
+          type: string
+          const: Readiness score, not a legal opinion
+          description: Every surface that shows the score shows this label with it.
+        assessment_id: { type: string, format: uuid }
+        catalogue: { $ref: '#/components/schemas/AssessmentCatalogueRef' }
+        computed_at: { type: string, format: date-time }
+        snapshot_id:
+          {
+            type: [string, 'null'],
+            format: uuid,
+            description: Null for a live calculation,
+            set for a stored snapshot.,
+          }
+        applicable_count: { type: integer, minimum: 0 }
+        verified_count: { type: integer, minimum: 0 }
+        undetermined_count: { type: integer, minimum: 0 }
+        open_mandatory_count: { type: integer, minimum: 0 }
+        excluded_na_count: { type: integer, minimum: 0 }
+        score_percent: { type: number, minimum: 0, maximum: 100 }
+        ready_for_final_assessment: { type: boolean }
+        blockers: { type: array, items: { $ref: '#/components/schemas/ReadinessBlocker' } }
+        limitations: { type: array, items: { $ref: '#/components/schemas/ReadinessLimitation' } }
+        breakdown:
+          type: object
+          required: [by_status, by_rule6_clause, by_category]
+          properties:
+            by_status:
+              type: object
+              additionalProperties: { type: integer, minimum: 0 }
+            by_rule6_clause:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/ReadinessCounts' }
+            by_category:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/ReadinessCounts' }
+    ReadinessSnapshotPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Readiness' } }
+    AssessmentStartedData:
+      type: object
+      required: [assessment_id, catalogue_version_id, version, control_count]
+      properties:
+        assessment_id: { type: string, format: uuid }
+        catalogue_version_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        control_count: { type: integer, minimum: 0 }
+    ControlStatusChangedData:
+      type: object
+      required:
+        [control_id, assessment_id, from_status, to_status, from_applicability, to_applicability]
+      properties:
+        control_id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        from_status: { $ref: '#/components/schemas/ControlStatus' }
+        to_status: { $ref: '#/components/schemas/ControlStatus' }
+        from_applicability: { $ref: '#/components/schemas/ControlApplicability' }
+        to_applicability: { $ref: '#/components/schemas/ControlApplicability' }
+    TaskStatusChangedData:
+      type: object
+      required: [task_id, from_status, to_status]
+      properties:
+        task_id: { type: string, format: uuid }
+        from_status: { $ref: '#/components/schemas/TaskStatus' }
+        to_status: { $ref: '#/components/schemas/TaskStatus' }
+    ReadinessSnapshotCreatedData:
+      type: object
+      required:
+        [
+          snapshot_id,
+          assessment_id,
+          catalogue_version_id,
+          score_percent,
+          open_mandatory_count,
+          ready_for_final_assessment,
+        ]
+      properties:
+        snapshot_id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        catalogue_version_id: { type: string, format: uuid }
+        score_percent: { type: number, minimum: 0, maximum: 100 }
+        open_mandatory_count: { type: integer, minimum: 0 }
+        ready_for_final_assessment: { type: boolean }
+    AssessmentStartedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: assessment.started }
+            data: { $ref: '#/components/schemas/AssessmentStartedData' }
+    ControlStatusChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: control.status_changed }
+            data: { $ref: '#/components/schemas/ControlStatusChangedData' }
+    TaskStatusChangedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: task.status_changed }
+            data: { $ref: '#/components/schemas/TaskStatusChangedData' }
+    ReadinessSnapshotCreatedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: readiness.snapshot_created }
+            data: { $ref: '#/components/schemas/ReadinessSnapshotCreatedData' }
 
 paths:
   # ------------------------------------------------------------------ implemented
@@ -2166,6 +2800,716 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/catalogue/versions:
+    get:
+      operationId: listCatalogueVersions
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: Catalogue versions (all statuses). Metadata and counts only.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionList' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: importCatalogueVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Import a catalogue document as a DRAFT version.
+      description: >
+        Validates the document (docs/CATALOGUE_FORMAT.md) and stores it as DRAFT. A document with problems is rejected as a whole (422 `invalid_catalogue`, `issues` lists each problem); nothing is stored.
+        The platform does not write or reword any catalogue content: it stores what the GRC owner supplied.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/ImportCatalogueRequest' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          {
+            description: The document has problems; nothing was stored.,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CatalogueRejected' } } },
+          }
+  /admin/catalogue/versions/{id}:
+    get:
+      operationId: getCatalogueVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: One catalogue version (metadata and counts).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteCatalogueVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Delete a DRAFT catalogue version.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/catalogue/versions/{id}/publish:
+    post:
+      operationId: publishCatalogueVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Publish (approve) a DRAFT version. It becomes immutable.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PublishCatalogueRequest' } },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/catalogue/versions/{id}/retire:
+    post:
+      operationId: retireCatalogueVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: 'Retire an approved version: no new assessment can pin it; existing ones keep it.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /compliance/catalogue:
+    get:
+      operationId: listApprovedCatalogues
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Approved catalogue versions an assessment can pin. Empty when none is loaded.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionList' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /assessments:
+    get:
+      operationId: listAssessments
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Assessments of the workspace, newest first.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/AssessmentPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createAssessment
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Start an assessment pinned to an approved catalogue version.
+      description: >
+        One assessment can be open at a time (409 `assessment_in_progress`); archive it to start version + 1. Every control definition of the pinned version becomes a control: APPLICABLE when it has no rule, UNDETERMINED (status UNKNOWN) until the answers decide it. 409 `no_approved_catalogue` when none is published.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/StartAssessmentRequest' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/AssessmentDetail' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /assessments/{id}:
+    get:
+      operationId: getAssessment
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: An assessment with its questions and answers.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/AssessmentDetail' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /assessments/{id}/answers:
+    put:
+      operationId: saveAssessmentAnswers
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Save questionnaire answers and re-derive which controls apply.
+      description: >
+        Unanswered questions leave dependent controls UNDETERMINED, never not applicable. An answer that makes a control not applicable only PROPOSES it; an approver confirms it with a rationale (`PUT /controls/{id}/not-applicable`). Changing an answer withdraws an approval that depended on it.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/SaveAnswersRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/SaveAnswersResponse' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /assessments/{id}/archive:
+    post:
+      operationId: archiveAssessment
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: Archive an assessment (kept unchanged); a new one can then be started.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Assessment' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /assessments/{id}/tasks/generate:
+    post:
+      operationId: generateAssessmentTasks
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Create one task per applicable, unverified control that has none yet. Idempotent.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/GenerateTasksResponse' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /controls:
+    get:
+      operationId: listControls
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: 'Controls of an assessment (default: the latest) with status and owner.'
+      description: >
+        A department owner sees only the controls they own.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: assessment_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/ControlStatus' },
+          }
+        - {
+            name: applicability,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/ControlApplicability' },
+          }
+        - { name: mandatory, in: query, required: false, schema: { type: boolean } }
+        - {
+            name: rule6_clause,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/Rule6Clause' },
+          }
+        - { name: category, in: query, required: false, schema: { type: string } }
+        - {
+            name: owner_user_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ComplianceControlPage' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /controls/{id}:
+    get:
+      operationId: getControl
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: A control with its requirements, evidence, tasks and status history.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ComplianceControlDetail' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateControl
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Change a control status (with a reason), owner, due date or gap description.
+      description: >
+        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/UpdateControlRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ComplianceControlDetail' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /controls/{id}/not-applicable:
+    put:
+      operationId: approveControlNotApplicable
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: Approve a proposed not-applicable, with a rationale.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/NotApplicableRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ComplianceControlDetail' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: withdrawControlNotApplicable
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: Withdraw an approved not-applicable; the control counts again.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ComplianceControlDetail' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /tasks:
+    get:
+      operationId: listComplianceTasks
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Tasks of the workspace.
+      description: >
+        A department owner sees only the tasks assigned to them.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/TaskStatus' },
+          }
+        - {
+            name: assignee_user_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+        - { name: control_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ComplianceTaskPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createComplianceTask
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Create a task by hand.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CreateTaskRequest' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ComplianceTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /tasks/{id}:
+    get:
+      operationId: getComplianceTask
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: One task.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ComplianceTask' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateComplianceTask
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Assign, set a due date, change status (including reopen) or edit a task.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/UpdateTaskRequest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ComplianceTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    delete:
+      operationId: deleteComplianceTask
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: delete, module: compliance }
+      summary: Delete a task that was created by hand and is still OPEN. Others are cancelled instead.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /readiness:
+    get:
+      operationId: getReadiness
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Readiness score, calculated now (not stored).
+      description: >
+        Readiness score, not a legal opinion. Verified applicable controls / all applicable controls; only an approved not-applicable control is excluded.
+      security: [{ session: [] }]
+      parameters:
+        - {
+            name: assessment_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /readiness/snapshot:
+    post:
+      operationId: createReadinessSnapshot
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Store a readiness snapshot (catalogue version, counts, blockers and limitations).
+      security: [{ session: [] }]
+      parameters:
+        - {
+            name: assessment_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Readiness' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /readiness/snapshots:
+    get:
+      operationId: listReadinessSnapshots
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Stored snapshots, newest first.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: assessment_id,
+            in: query,
+            required: false,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ReadinessSnapshotPage' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   # ------------------------------------------------------------------ planned (blueprint section 15)
   /applications:
     post:
@@ -2452,53 +3796,6 @@ paths:
       x-status: planned
       x-owner: D3
       summary: Open a personal data breach / incident record.
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
-        }
-      responses:
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /controls:
-    get:
-      operationId: listControls
-      tags: [compliance]
-      x-status: planned
-      x-owner: D1/D3
-      summary: Applicable controls for the selected workspace.
-      security: [{ session: [] }]
-      parameters:
-        [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/PageInfo'
-                  - type: object
-                    required: [data]
-                    properties:
-                      {
-                        data:
-                          { type: array, items: { $ref: '#/components/schemas/GenericCreate' } },
-                      }
-  /assessments:
-    post:
-      operationId: createAssessment
-      tags: [compliance]
-      x-status: planned
-      x-owner: D1/D3
-      summary: Start a control assessment.
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
@@ -2874,6 +4171,60 @@ webhooks:
             {
               application/json:
                 { schema: { $ref: '#/components/schemas/SupportAccessRevokedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  assessment.started:
+    post:
+      operationId: eventAssessmentStarted
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/AssessmentStartedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  control.status_changed:
+    post:
+      operationId: eventControlStatusChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/ControlStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  task.status_changed:
+    post:
+      operationId: eventTaskStatusChanged
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/TaskStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  readiness.snapshot_created:
+    post:
+      operationId: eventReadinessSnapshotCreated
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/ReadinessSnapshotCreatedEvent' } },
             },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }

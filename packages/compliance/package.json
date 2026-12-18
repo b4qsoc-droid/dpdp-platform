@@ -1,0 +1,26 @@
+{
+  "name": "@dpdp/compliance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared compliance service: catalogue import, assessment (M27), control state machine (M36), tasks (M37) and readiness (M40). Owner: D1 / D3.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dpdp/database": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

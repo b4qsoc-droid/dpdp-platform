@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dpdp/compliance": "workspace:*",
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
     "@dpdp/shared-types": "workspace:*",

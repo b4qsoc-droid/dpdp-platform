@@ -100,6 +100,10 @@ events drive workers and notifications.
 | `support_access.approved`        | 1   | D1    | A client admin approves a request                                                   | null          | `grant_id`, `allow_write`, `expires_at`                                                                                                                          | no      |
 | `support_access.denied`          | 1   | D1    | A client admin denies a request                                                     | null          | `grant_id`                                                                                                                                                       | no      |
 | `support_access.revoked`         | 1   | D1    | A client admin revokes a live grant                                                 | null          | `grant_id`                                                                                                                                                       | no      |
+| `assessment.started`             | 1   | D1    | A tenant starts an assessment pinned to an approved catalogue version               | null          | `assessment_id`, `catalogue_version_id`, `version`, `control_count`                                                                                              | no      |
+| `control.status_changed`         | 1   | D1    | A control's status changes, or an approver confirms or withdraws a not-applicable   | null          | `control_id`, `assessment_id`, `from_status`, `to_status`, `from_applicability`, `to_applicability`                                                              | no      |
+| `task.status_changed`            | 1   | D1    | A task's status changes (including reopen)                                          | null          | `task_id`, `from_status`, `to_status`                                                                                                                            | no      |
+| `readiness.snapshot_created`     | 1   | D1    | A readiness snapshot is stored (`POST /readiness/snapshot`)                         | null          | `snapshot_id`, `assessment_id`, `catalogue_version_id`, `score_percent`, `open_mandatory_count`, `ready_for_final_assessment`                                    | no      |
 
 The M01/M03 events (`tenant.suspended`, `tenant.reactivated`, `subscription.changed`, `support_access.*`)
 are internal too. Their `data` is ids, enum values and a timestamp: never the suspension reason (only its
@@ -108,6 +112,13 @@ note, an override reason, the staff member's reason text or any name. When platf
 event (suspend, reactivate, subscription change, support request) the actor is `PLATFORM_STAFF` and the
 row is written through `app_platform_outbox()`; when a tenant admin decides a support request the actor
 is that `USER`.
+
+The compliance events (`assessment.started`, `control.status_changed`, `task.status_changed`,
+`readiness.snapshot_created`; M27, M36, M37, M40) are internal. `data` is ids, enum values, counts and the
+score only: never a rationale, a reason, a gap description, a task title or any catalogue text. The
+reason and rationale for a change live on the control's status event row. Re-deriving controls after an
+answer changes writes status events but no outbox rows (one answer can touch hundreds of controls).
+No notification is sent for them yet (docs/events.md section 7 lists who is told what).
 
 `tenant.created` and `invitation.*` are internal (M02 onboarding). `data` carries ids, enum values, a
 count and an ISO timestamp only: never the invitee's email, the tenant name or the slug. The
