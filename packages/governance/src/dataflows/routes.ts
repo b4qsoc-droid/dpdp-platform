@@ -98,9 +98,13 @@ export function createDataFlowRoutes(): RouteDefinition[] {
     path: '/api/v1/data-flows/export',
     auth: 'tenant',
     permission: { action: 'export', module: MODULE },
-    handler: async ({ ctx }) => ({
-      body: await withTenant(ctx.db, (db) => exportDataFlowsCsv(db, ctx.db)),
-    }),
+    handler: async ({ ctx }) => {
+      try {
+        return { body: await withTenant(ctx.db, (db) => exportDataFlowsCsv(db, ctx.db)) };
+      } catch (error) {
+        return problemResult(error, ctx.requestId);
+      }
+    },
   });
 
   const read = defineRoute({

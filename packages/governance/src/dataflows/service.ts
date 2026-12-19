@@ -254,14 +254,19 @@ export const DATA_FLOW_EXPORT_HEADER = [
   'destination_country',
 ] as const;
 
-const EXPORT_MAX_ROWS = 5000;
+export const DATA_FLOW_EXPORT_MAX_ROWS = 5000;
 
-/** CSV of the mapping, names only and formula-safe. One audit event with the row count. */
+/**
+ * CSV of the mapping, names only and formula-safe. One audit event with the row count. A mapping larger
+ * than `maxRows` is refused (422 export_too_large) instead of being cut off: a silently partial export
+ * would look complete.
+ */
 export async function exportDataFlowsCsv(
   db: TenantDb,
   ctx: TenantContext,
+  maxRows: number = DATA_FLOW_EXPORT_MAX_ROWS,
 ): Promise<{ file_name: string; content_type: string; csv: string; row_count: number }> {
-  const rows = await db.dataFlow.findMany({
+  const fetched = await db.dataFlow.findMany({
     select: {
       sourceAsset: { select: { name: true } },
       destinationAsset: { select: { name: true } },
@@ -274,8 +279,16 @@ export async function exportDataFlowsCsv(
       destinationCountryCode: true,
     },
     orderBy: { id: 'asc' },
-    take: EXPORT_MAX_ROWS,
+    take: maxRows + 1,
   });
+  if (fetched.length > maxRows) {
+    throw new GovernanceError(
+      'validation_failed',
+      `The mapping has more than ${maxRows} data flows and is too large to export in one file.`,
+      { limit: maxRows, code: 'export_too_large' },
+    );
+  }
+  const rows = fetched;
   const csv = toCsv([
     [...DATA_FLOW_EXPORT_HEADER],
     ...rows.map((r) => [
