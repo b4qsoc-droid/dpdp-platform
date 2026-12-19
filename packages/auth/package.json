@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@dpdp/compliance": "workspace:*",
+    "@dpdp/i18n": "workspace:*",
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
     "@dpdp/logging": "workspace:*",

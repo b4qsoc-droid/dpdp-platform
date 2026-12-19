@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 interface Enrolment {
@@ -14,6 +15,7 @@ interface Enrolment {
 }
 
 export function MfaSetup() {
+  const t = useT();
   const router = useRouter();
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [verified, setVerified] = useState(false);
@@ -34,8 +36,8 @@ export function MfaSetup() {
       setBusy(false);
       setError(
         result.status === 400 || result.status === 401
-          ? 'The password is not correct.'
-          : describeError(result, 'We could not start the setup.'),
+          ? t('mfa.wrongPassword')
+          : describeError(t, result, t('mfa.startFailed')),
       );
       return;
     }
@@ -58,8 +60,8 @@ export function MfaSetup() {
     if (!result.ok) {
       setError(
         result.status === 400 || result.status === 401
-          ? 'That code is not valid. Enter the current 6-digit code from your app.'
-          : describeError(result, 'We could not check the code.'),
+          ? t('mfa.codeInvalidFromApp')
+          : describeError(t, result, t('mfa.codeFailed')),
       );
       return;
     }
@@ -70,11 +72,7 @@ export function MfaSetup() {
     return (
       <form onSubmit={start} className="grid max-w-sm gap-4">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
-        <Field
-          id="password"
-          label="Confirm your password"
-          hint="We ask again before changing how you sign in."
-        >
+        <Field id="password" label={t('mfa.confirmPassword')} hint={t('mfa.confirmPasswordHint')}>
           <Input
             id="password"
             name="password"
@@ -84,7 +82,7 @@ export function MfaSetup() {
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Starting…' : 'Continue'}
+          {busy ? t('mfa.starting') : t('mfa.continue')}
         </Button>
       </form>
     );
@@ -93,14 +91,11 @@ export function MfaSetup() {
   if (verified) {
     return (
       <div className="grid gap-4">
-        <Alert variant="success">Your authenticator app is set up. This session is verified.</Alert>
+        <Alert variant="success">{t('mfa.setUpDone')}</Alert>
         <Card>
           <CardContent className="grid gap-2 p-4">
-            <h2 className="text-sm font-semibold">Backup codes</h2>
-            <p className="text-sm text-muted-foreground">
-              Each code works once if you lose your phone. They are shown only now: store them
-              somewhere safe, not in this browser.
-            </p>
+            <h2 className="text-sm font-semibold">{t('mfa.backupCodes')}</h2>
+            <p className="text-sm text-muted-foreground">{t('mfa.backupCodesNote')}</p>
             <ul className="grid grid-cols-2 gap-1 font-mono text-sm" data-testid="backup-codes">
               {enrolment.backupCodes.map((code) => (
                 <li key={code}>{code}</li>
@@ -114,7 +109,7 @@ export function MfaSetup() {
             router.refresh();
           }}
         >
-          I have stored them: continue
+          {t('mfa.storedContinue')}
         </Button>
       </div>
     );
@@ -124,12 +119,10 @@ export function MfaSetup() {
     <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
       <div className="grid justify-items-center gap-2">
         {/* A data: URL drawn locally; next/image would add nothing here. */}
-        <img src={enrolment.qr} alt="QR code for your authenticator app" width={192} height={192} />
+        <img src={enrolment.qr} alt={t('mfa.qrAlt')} width={192} height={192} />
       </div>
       <form onSubmit={confirm} className="grid max-w-sm content-start gap-4">
-        <p className="text-sm">
-          Scan the code with an authenticator app, or enter this key by hand:
-        </p>
+        <p className="text-sm">{t('mfa.scanOrEnter')}</p>
         <p
           className="break-all rounded-md bg-muted p-2 font-mono text-sm"
           data-testid="totp-secret"
@@ -137,7 +130,7 @@ export function MfaSetup() {
           {enrolment.secret}
         </p>
         {error ? <Alert variant="destructive">{error}</Alert> : null}
-        <Field id="code" label="Code from the app">
+        <Field id="code" label={t('mfa.codeFromApp')}>
           <Input
             id="code"
             name="code"
@@ -149,7 +142,7 @@ export function MfaSetup() {
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Checking…' : 'Turn on the second factor'}
+          {busy ? t('mfa.checking') : t('mfa.turnOn')}
         </Button>
       </form>
     </div>

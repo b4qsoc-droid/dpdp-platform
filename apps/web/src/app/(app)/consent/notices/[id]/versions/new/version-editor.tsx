@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
 import { NoticeBody } from '@/components/notice-body';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 type LinkKind = 'WITHDRAWAL' | 'RIGHTS' | 'GRIEVANCE' | 'BOARD' | 'OTHER';
@@ -61,6 +62,7 @@ export function VersionEditor({
   noticeId: string;
   purposes: { id: string; label: string }[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [locale, setLocale] = useState('en-IN');
   const [title, setTitle] = useState('');
@@ -95,7 +97,7 @@ export function VersionEditor({
       setError(
         result.status === 400
           ? 'The server refused this content. Check that no field contains < or >, that every link starts with https:// or a single /, and that the limits are met.'
-          : describeError(result, 'The version was not saved.'),
+          : describeError(t, result, 'The version was not saved.'),
       );
       return;
     }

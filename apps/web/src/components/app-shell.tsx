@@ -3,33 +3,43 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
-import { ROLE_LABELS } from '@/lib/format';
+import { getT } from '@/i18n/server';
+import { roleLabel } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
 /** `module`: shown only to roles the API grants it to (cosmetic: every page still asks the API). */
 const NAV: {
   href: string;
-  label: string;
+  key: string;
   module?: [Parameters<typeof roleMay>[1], Parameters<typeof roleMay>[2]];
 }[] = [
-  { href: '/workspace', label: 'Home' },
-  { href: '/compliance', label: 'Compliance' },
-  { href: '/consent/applications', label: 'Applications', module: ['manage', 'tenant_admin'] },
-  { href: '/consent/purposes', label: 'Purposes', module: ['read', 'consent'] },
-  { href: '/consent/notices', label: 'Notices', module: ['read', 'notices'] },
-  { href: '/privacy/centre', label: 'Privacy centre', module: ['manage', 'tenant_admin'] },
-  { href: '/privacy/requests', label: 'Requests', module: ['read', 'privacy_requests'] },
-  { href: '/privacy/grievances', label: 'Grievances', module: ['read', 'grievances'] },
-  { href: '/consent/webhooks', label: 'Webhooks', module: ['manage', 'tenant_admin'] },
-  { href: '/reports', label: 'Reports' },
-  { href: '/settings/team', label: 'Team' },
-  { href: '/settings/subscription', label: 'Plan' },
-  { href: '/settings/support-access', label: 'Support access' },
+  { href: '/workspace', key: 'nav.home' },
+  { href: '/compliance', key: 'nav.compliance' },
+  { href: '/documents', key: 'nav.documents' },
+  { href: '/consent/applications', key: 'nav.applications', module: ['manage', 'tenant_admin'] },
+  { href: '/consent/purposes', key: 'nav.purposes', module: ['read', 'consent'] },
+  { href: '/consent/notices', key: 'nav.notices', module: ['read', 'notices'] },
+  { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'tenant_admin'] },
+  { href: '/privacy/requests', key: 'nav.requests', module: ['read', 'privacy_requests'] },
+  { href: '/privacy/grievances', key: 'nav.grievances', module: ['read', 'grievances'] },
+  { href: '/consent/webhooks', key: 'nav.webhooks', module: ['manage', 'tenant_admin'] },
+  { href: '/reports', key: 'nav.reports' },
+  { href: '/settings/team', key: 'nav.team' },
+  { href: '/settings/languages', key: 'nav.languages' },
+  { href: '/settings/subscription', key: 'nav.plan' },
+  { href: '/settings/support-access', key: 'nav.supportAccess' },
 ];
 
-export function AppShell({ workspace, children }: { workspace: Workspace; children: ReactNode }) {
+export async function AppShell({
+  workspace,
+  children,
+}: {
+  workspace: Workspace;
+  children: ReactNode;
+}) {
   const { me, membership } = workspace;
+  const t = await getT();
   return (
     <div className="min-h-screen">
       <header className="border-b bg-card">
@@ -40,11 +50,11 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
               {membership.tenant_name}
             </span>
             {membership.tenant_status === 'SUSPENDED' ? (
-              <Badge variant="destructive">Suspended</Badge>
+              <Badge variant="destructive">{t('shell.suspended')}</Badge>
             ) : null}
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant="secondary">{ROLE_LABELS[membership.role] ?? membership.role}</Badge>
+            <Badge variant="secondary">{roleLabel(t, membership.role)}</Badge>
             <span className="hidden sm:inline" data-testid="signed-in-as">
               {me.user.email}
             </span>
@@ -52,7 +62,7 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
           </div>
         </div>
         <nav
-          aria-label="Workspace"
+          aria-label={t('shell.navLabel')}
           className="mx-auto flex max-w-5xl flex-wrap gap-1 px-4 pb-1 text-sm"
         >
           {NAV.filter((item) => !item.module || roleMay(membership.role, ...item.module)).map(
@@ -62,7 +72,7 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
                 href={item.href}
                 className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
-                {item.label}
+                {t(item.key)}
               </Link>
             ),
           )}

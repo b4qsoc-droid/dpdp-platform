@@ -2663,8 +2663,8 @@ components:
       required: [report_id, report_type, format]
       properties:
         report_id: { type: string, format: uuid }
-        report_type: { $ref: '#/components/schemas/ReportKind' }
-        format: { type: string, enum: [PDF, CSV] }
+        report_type: { $ref: '#/components/schemas/ReportJobKind' }
+        format: { type: string, enum: [PDF, CSV, MARKDOWN] }
     ReportReadyData:
       type: object
       required: [report_id, job_id]
@@ -3806,6 +3806,577 @@ components:
           properties:
             type: { type: string, const: webhook.redelivery_requested }
             data: { $ref: '#/components/schemas/WebhookRedeliveryData' }
+
+    # ---- M28 templates and documents ------------------------------------------------------------
+    TemplateStatus:
+      type: string
+      enum: [DRAFT, APPROVED, RETIRED]
+    TemplateVersionSummary:
+      type: object
+      required:
+        [
+          id,
+          template_id,
+          version,
+          status,
+          content_hash,
+          placeholders,
+          approved_at,
+          approved_by_id,
+          created_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        template_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/TemplateStatus' }
+        content_hash: { type: string, description: SHA-256 (hex) of the Markdown body. }
+        placeholders:
+          type: array
+          items: { type: string }
+          description: The placeholder names the body uses, in order of first appearance.
+        approved_at: { type: [string, 'null'], format: date-time }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+    TemplateVersionDetail:
+      allOf:
+        - $ref: '#/components/schemas/TemplateVersionSummary'
+        - type: object
+          required: [template_code, template_title, body]
+          properties:
+            template_code: { type: string }
+            template_title: { type: string }
+            body: { type: string, description: The Markdown exactly as imported. }
+    Template:
+      type: object
+      required: [id, code, title, category, description, control_codes, created_at, versions]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        category: { type: string }
+        description: { type: [string, 'null'] }
+        control_codes:
+          type: array
+          items: { type: string }
+          description: >
+            Control definition codes the template supports. Informational: it suggests which controls a
+            generated document may support and never verifies any of them.
+        created_at: { type: string, format: date-time }
+        versions:
+          type: array
+          items: { $ref: '#/components/schemas/TemplateVersionSummary' }
+          description: Newest first.
+    TemplateList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Template' } }
+    ImportTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [code, title, category, body]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The template's code in the library (e.g. the essential-template number). A new version of an existing code is version + 1.
+        title: { type: string, minLength: 1, maxLength: 200 }
+        category: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        control_codes:
+          type: array
+          maxItems: 100
+          items: { type: string }
+          description: Replaces the template's control mapping when given and not empty.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 200000
+          description: >
+            Markdown supplied by the GRC owner. Placeholders are written {{name}}; the only names are
+            organisation_name, responsible_owner, scope, references (filled when a draft is generated) and
+            version, approval_date, effective_date, review_date (filled from the document's record). Any other
+            name is refused.
+    ImportTemplateResponse:
+      type: object
+      required: [template, version]
+      properties:
+        template: { $ref: '#/components/schemas/Template' }
+        version: { $ref: '#/components/schemas/TemplateVersionSummary' }
+    TemplateRejected:
+      type: object
+      required: [error, issues]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: string, format: uuid }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    ApproveTemplateVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm_grc_approval]
+      properties:
+        confirm_grc_approval:
+          type: boolean
+          const: true
+          description: Confirms that the GRC owner approved this exact version (its content_hash).
+    SetTemplateControlsRequest:
+      type: object
+      additionalProperties: false
+      required: [control_codes]
+      properties:
+        control_codes: { type: array, maxItems: 100, items: { type: string } }
+    TemplateControlsResult:
+      type: object
+      required: [template, unknown_codes]
+      properties:
+        template: { $ref: '#/components/schemas/Template' }
+        unknown_codes:
+          type: array
+          items: { type: string }
+          description: Codes no APPROVED catalogue version defines yet (stored anyway).
+    ApprovedTemplate:
+      type: object
+      required: [id, code, title, category, description, control_codes, version]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        category: { type: string }
+        description: { type: [string, 'null'] }
+        control_codes: { type: array, items: { type: string } }
+        version: { $ref: '#/components/schemas/TemplateVersionSummary' }
+    ApprovedTemplateList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ApprovedTemplate' } }
+    DocumentStatus:
+      type: string
+      enum: [DRAFT, IN_REVIEW, APPROVED, PUBLISHED, ARCHIVED]
+      description: The workflow state of the document's newest version (ARCHIVED is final).
+    DocumentVersionState:
+      type: string
+      enum: [DRAFT, IN_REVIEW, APPROVED, PUBLISHED, SUPERSEDED]
+    DocumentSummary:
+      type: object
+      required:
+        [
+          id,
+          title,
+          document_type,
+          source,
+          template_id,
+          template_code,
+          status,
+          owner_user_id,
+          current_version_no,
+          published_version_no,
+          review_due_at,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        document_type: { type: string }
+        source: { type: string, enum: [TEMPLATE, UPLOAD] }
+        template_id: { type: [string, 'null'], format: uuid }
+        template_code: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        current_version_no: { type: integer }
+        published_version_no: { type: [integer, 'null'] }
+        review_due_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DocumentPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/DocumentSummary' } }
+        next_cursor: { type: [string, 'null'] }
+    DocumentFile:
+      type: object
+      required: [file_name, size_bytes, content_type, scan_status, upload_completed]
+      properties:
+        file_name: { type: string }
+        size_bytes: { type: integer }
+        content_type: { type: string }
+        scan_status: { type: string, enum: [PENDING, CLEAN, INFECTED, ERROR] }
+        upload_completed: { type: boolean }
+    DocumentVersion:
+      type: object
+      required:
+        [
+          id,
+          version,
+          kind,
+          state,
+          content_hash,
+          change_note,
+          effective_at,
+          template_version_id,
+          template_version,
+          created_by_id,
+          created_at,
+          submitted_by_id,
+          submitted_at,
+          approved_by_id,
+          approved_at,
+          self_approved,
+          published_by_id,
+          published_at,
+          review_note,
+          file,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        kind: { type: string, enum: [CONTENT, FILE] }
+        state: { $ref: '#/components/schemas/DocumentVersionState' }
+        content_hash:
+          type: [string, 'null']
+          description: SHA-256 (hex). For an approved version, of exactly the approved text (or file).
+        change_note: { type: [string, 'null'] }
+        effective_at: { type: [string, 'null'], format: date-time }
+        template_version_id: { type: [string, 'null'], format: uuid }
+        template_version: { type: [integer, 'null'] }
+        created_by_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        submitted_by_id: { type: [string, 'null'], format: uuid }
+        submitted_at: { type: [string, 'null'], format: date-time }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        self_approved:
+          type: boolean
+          description: The submitter approved it (allowed only where the workspace has one approver).
+        published_by_id: { type: [string, 'null'], format: uuid }
+        published_at: { type: [string, 'null'], format: date-time }
+        review_note:
+          type: [string, 'null']
+          description: The reviewer's note when the submission was returned.
+        file:
+          oneOf:
+            - { type: 'null' }
+            - { $ref: '#/components/schemas/DocumentFile' }
+    MarkdownInline:
+      oneOf:
+        - type: object
+          required: [t, v]
+          properties: { t: { type: string, enum: [text] }, v: { type: string } }
+        - type: object
+          required: [t, c]
+          properties:
+            t: { type: string, enum: [strong] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, c]
+          properties:
+            t: { type: string, enum: [em] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, v]
+          properties: { t: { type: string, enum: [code] }, v: { type: string } }
+        - type: object
+          required: [t, c, href]
+          properties:
+            t: { type: string, enum: [link] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+            href: { type: [string, 'null'] }
+    MarkdownBlock:
+      description: >
+        A parsed Markdown block. The text is data: clients render it as text nodes, never as HTML.
+      oneOf:
+        - type: object
+          required: [t, level, c]
+          properties:
+            t: { type: string, enum: [heading] }
+            level: { type: integer, enum: [1, 2, 3, 4, 5, 6] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, c]
+          properties:
+            t: { type: string, enum: [paragraph] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, ordered, start, items]
+          properties:
+            t: { type: string, enum: [list] }
+            ordered: { type: boolean }
+            start: { type: integer }
+            items:
+              type: array
+              items: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, c]
+          properties:
+            t: { type: string, enum: [quote] }
+            c: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+        - type: object
+          required: [t, v]
+          properties: { t: { type: string, enum: [code] }, v: { type: string } }
+        - type: object
+          required: [t]
+          properties: { t: { type: string, enum: [rule] } }
+        - type: object
+          required: [t, head, rows]
+          properties:
+            t: { type: string, enum: [table] }
+            head:
+              type: array
+              items: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+            rows:
+              type: array
+              items:
+                type: array
+                items: { type: array, items: { $ref: '#/components/schemas/MarkdownInline' } }
+    DocumentPreview:
+      type: object
+      required: [version, blocks]
+      properties:
+        version: { type: integer }
+        blocks: { type: array, items: { $ref: '#/components/schemas/MarkdownBlock' } }
+    DocumentDraft:
+      type: object
+      required: [version, body, unfilled_placeholders, record_placeholders]
+      properties:
+        version: { type: integer }
+        body: { type: string, description: The editable Markdown. }
+        unfilled_placeholders:
+          type: array
+          items: { type: string }
+          description: Content placeholders still unfilled; they block submission.
+        record_placeholders:
+          type: array
+          items: { type: string }
+          description: Placeholders filled from the record (version, dates) when shown and at approval.
+    DocumentControlRef:
+      type: object
+      required: [control_id, assessment_id, code, title, status, applicability]
+      properties:
+        control_id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/ControlStatus' }
+        applicability: { $ref: '#/components/schemas/ControlApplicability' }
+    DocumentExport:
+      type: object
+      required:
+        [id, format, status, version, requested_by_id, requested_at, generated_at, error_code]
+      properties:
+        id: { type: string, format: uuid }
+        format: { type: string, enum: [PDF, MARKDOWN] }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        version: { type: integer }
+        requested_by_id: { type: string, format: uuid }
+        requested_at: { type: string, format: date-time }
+        generated_at: { type: [string, 'null'], format: date-time }
+        error_code: { type: [string, 'null'] }
+    DocumentExportDetail:
+      allOf:
+        - $ref: '#/components/schemas/DocumentExport'
+        - type: object
+          required: [download]
+          properties:
+            download:
+              oneOf:
+                - { type: 'null' }
+                - { $ref: '#/components/schemas/ReportDownload' }
+    DocumentDetail:
+      allOf:
+        - $ref: '#/components/schemas/DocumentSummary'
+        - type: object
+          required:
+            [versions, draft, preview, controls, suggested_controls, exports, approver_count]
+          properties:
+            versions:
+              type: array
+              items: { $ref: '#/components/schemas/DocumentVersion' }
+              description: Newest first. Every version is kept; approved ones never change.
+            draft:
+              oneOf:
+                - { type: 'null' }
+                - { $ref: '#/components/schemas/DocumentDraft' }
+            preview:
+              oneOf:
+                - { type: 'null' }
+                - { $ref: '#/components/schemas/DocumentPreview' }
+            controls:
+              type: array
+              items: { $ref: '#/components/schemas/DocumentControlRef' }
+              description: >
+                Controls this document is linked to. A link records a relationship only: it does not
+                change a control's status and is not evidence that the control is met.
+            suggested_controls:
+              type: array
+              items: { $ref: '#/components/schemas/DocumentControlRef' }
+              description: Controls of an open assessment that the template is mapped to, not linked yet.
+            exports: { type: array, items: { $ref: '#/components/schemas/DocumentExport' } }
+            approver_count:
+              type: integer
+              description: >
+                Active CLIENT_ADMIN and PRIVACY_OFFICER members. With more than one, the approver must not
+                be the submitter; with one, self-approval must be confirmed and is recorded.
+    GenerateDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [template_id]
+      properties:
+        template_id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        responsible_owner: { type: string, minLength: 1, maxLength: 200 }
+        scope: { type: string, minLength: 1, maxLength: 4000 }
+        references: { type: string, minLength: 1, maxLength: 4000 }
+        effective_at: { type: [string, 'null'], format: date-time }
+        review_due_at: { type: [string, 'null'], format: date-time }
+    UploadSpec:
+      type: object
+      additionalProperties: false
+      required: [file_name, content_type, size_bytes]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        content_type:
+          type: string
+          enum:
+            - application/pdf
+            - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+            - text/markdown
+            - text/plain
+        size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
+    UploadTicket:
+      type: object
+      required: [url, headers, expires_at]
+      properties:
+        url: { type: string, description: Signed PUT URL to the quarantine bucket. }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+          description: Send these headers unchanged; they are part of the signature.
+        expires_at: { type: string, format: date-time }
+    UploadDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [title, document_type, file]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        document_type: { type: string, minLength: 1, maxLength: 80 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        effective_at: { type: [string, 'null'], format: date-time }
+        review_due_at: { type: [string, 'null'], format: date-time }
+        file: { $ref: '#/components/schemas/UploadSpec' }
+    DocumentWithUpload:
+      type: object
+      required: [document, upload]
+      properties:
+        document: { $ref: '#/components/schemas/DocumentDetail' }
+        upload:
+          oneOf:
+            - { type: 'null' }
+            - { $ref: '#/components/schemas/UploadTicket' }
+    UpdateDocumentRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        review_due_at: { type: [string, 'null'], format: date-time }
+    SaveDraftRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        body: { type: string, minLength: 1, maxLength: 200000 }
+        change_note: { type: [string, 'null'], maxLength: 1000 }
+        effective_at: { type: [string, 'null'], format: date-time }
+    CreateDocumentVersionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        change_note: { type: [string, 'null'], maxLength: 1000 }
+        file: { $ref: '#/components/schemas/UploadSpec' }
+    ReturnDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 1, maxLength: 1000 }
+    ApproveDocumentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        confirm_self_approval:
+          type: boolean
+          description: Required (true) when the approver is the submitter in a one-approver workspace.
+    SetDocumentControlsRequest:
+      type: object
+      additionalProperties: false
+      required: [control_ids]
+      properties:
+        control_ids:
+          type: array
+          maxItems: 200
+          items: { type: string, format: uuid }
+    CreateDocumentExportRequest:
+      type: object
+      additionalProperties: false
+      required: [format]
+      properties:
+        format: { type: string, enum: [PDF, MARKDOWN] }
+        version:
+          type: integer
+          minimum: 1
+          description: An approved version; default the newest approved one.
+    FileDownload:
+      type: object
+      required: [url, expires_at, file_name]
+      properties:
+        url: { type: string, description: Signed short-lived GET URL (attachment). }
+        expires_at: { type: string, format: date-time }
+        file_name: { type: string }
+    ReportJobKind:
+      type: string
+      enum: [READINESS, CONTROLS_REGISTER, TASKS, AUDIT_TRAIL, DOCUMENT_PDF, DOCUMENT_MARKDOWN]
+      description: ReportKind plus the document exports (M28), which are report jobs too.
+    # ---- M35 languages ---------------------------------------------------------------------------
+    TenantLanguage:
+      type: object
+      required:
+        [locale, english_name, eighth_schedule, platform_status, enabled, is_default, enabled_at]
+      properties:
+        locale: { type: string, description: BCP 47 tag, e.g. en-IN. }
+        english_name: { type: string }
+        eighth_schedule:
+          type: boolean
+          description: Listed in the Eighth Schedule to the Constitution of India.
+        platform_status:
+          type: string
+          enum: [APPROVED, NOT_YET_AVAILABLE]
+          description: Only APPROVED languages can be enabled. Phase 1 approves English only.
+        enabled: { type: boolean }
+        is_default: { type: boolean, description: The workspace default locale; always enabled. }
+        enabled_at: { type: [string, 'null'], format: date-time }
+    TenantLanguageList:
+      type: object
+      required: [default_locale, data]
+      properties:
+        default_locale: { type: string }
+        data: { type: array, items: { $ref: '#/components/schemas/TenantLanguage' } }
 
 paths:
   # ------------------------------------------------------------------ operations (not under /api/v1)
@@ -5980,6 +6551,644 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  # ------------------------------------------------------------------ planned (blueprint section 15)
+  /admin/templates:
+    get:
+      operationId: listTemplates
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: The template library (M28) with every version's metadata. No body.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateList' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: importTemplateVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Import a template version (Markdown) supplied by the GRC owner, as DRAFT.
+      description: >
+        Creates the template on its first import, otherwise adds version + 1. A body with an unknown or
+        malformed placeholder is refused as a whole (422 `invalid_template`, `issues` lists each problem).
+        The platform does not write or reword template content.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportTemplateRequest' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ImportTemplateResponse' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: The template has problems; nothing was stored.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateRejected' } }
+  /admin/templates/{id}/controls:
+    put:
+      operationId: setTemplateControls
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Map a template to control definition codes (metadata; no new version).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SetTemplateControlsRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateControlsResult' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/templates/versions/{id}:
+    get:
+      operationId: getTemplateVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: One template version, with its Markdown body.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateVersionDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteTemplateVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: Delete a DRAFT template version.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/templates/versions/{id}/approve:
+    post:
+      operationId: approveTemplateVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: DRAFT -> APPROVED with the GRC owner's approval confirmed. The version becomes immutable.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            { schema: { $ref: '#/components/schemas/ApproveTemplateVersionRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateVersionSummary' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/templates/versions/{id}/retire:
+    post:
+      operationId: retireTemplateVersion
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.manage
+      summary: APPROVED -> RETIRED. No new drafts start from it; existing documents keep their link.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TemplateVersionSummary' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /document-templates:
+    get:
+      operationId: listDocumentTemplates
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Approved templates a document can be generated from (newest approved version each).
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ApprovedTemplateList' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /documents:
+    get:
+      operationId: listDocuments
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: Documents of the workspace. A department owner sees only documents they own.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/DocumentStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentPage' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: generateDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Generate an editable draft from an approved template.
+      description: >
+        The newest APPROVED version of the template is copied with organisation_name (workspace profile
+        legal name, else the workspace name), responsible_owner (form, else the owner's name), scope and
+        references (form) filled in. A value not given stays as its placeholder and blocks submission.
+        Generating a document does not verify any control.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/GenerateDocumentRequest' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /documents/uploads:
+    post:
+      operationId: uploadDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: create, module: compliance }
+      summary: Start a document from the client's own existing file.
+      description: >
+        Returns a signed PUT URL to the quarantine bucket. After the upload, call
+        `POST /documents/{id}/versions/{version}/upload-complete`. The malware scan queue scans the file;
+        it can be approved and downloaded only once the scan is CLEAN.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/UploadDocumentRequest' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentWithUpload' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{id}:
+    get:
+      operationId: getDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: A document with its version history, draft, preview, control links and exports.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Title, owner and review date.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/UpdateDocumentRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/draft:
+    put:
+      operationId: saveDocumentDraft
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Save the open draft (text, change note, effective date).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SaveDraftRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/versions:
+    post:
+      operationId: createDocumentVersion
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Start a new draft version from the newest approved one, or from a new upload.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            { schema: { $ref: '#/components/schemas/CreateDocumentVersionRequest' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentWithUpload' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{id}/versions/{version}/upload-url:
+    post:
+      operationId: renewDocumentUploadUrl
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: A fresh signed upload URL for a version whose upload is not completed yet.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/UploadTicket' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{id}/versions/{version}/upload-complete:
+    post:
+      operationId: completeDocumentUpload
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Record a finished upload. Size and file type are checked from the stored bytes.
+      description: >
+        A file whose size or bytes do not match what was declared is deleted (422 `file_type_mismatch`);
+        ask for a new upload URL and try again.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentVersion' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{id}/versions/{version}/file:
+    get:
+      operationId: getDocumentVersionFile
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: read, module: compliance }
+      summary: A signed download link for an uploaded version's original file (CLEAN scans only).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/FileDownload' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{id}/submit:
+    post:
+      operationId: submitDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: DRAFT -> IN_REVIEW. Refused while content placeholders are unfilled.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/return:
+    post:
+      operationId: returnDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: IN_REVIEW -> DRAFT with a note for the author.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ReturnDocumentRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/approve:
+    post:
+      operationId: approveDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: IN_REVIEW -> APPROVED. The version becomes immutable.
+      description: >
+        Where the workspace has more than one active CLIENT_ADMIN/PRIVACY_OFFICER, the approver must not
+        be the submitter (409 `approver_must_differ`). In a one-approver workspace the submitter may approve
+        with `confirm_self_approval: true` (else 409 `self_approval_unconfirmed`); the version records
+        `self_approved: true`. An uploaded file must have a CLEAN scan (409 `file_not_scanned`).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ApproveDocumentRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/publish:
+    post:
+      operationId: publishDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: APPROVED -> PUBLISHED. An earlier published version becomes SUPERSEDED.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/archive:
+    post:
+      operationId: archiveDocument
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: approve, module: compliance }
+      summary: Archive the document. Final; its history is kept.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/controls:
+    put:
+      operationId: setDocumentControls
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: update, module: compliance }
+      summary: Replace the document's control links. Never changes a control's status.
+      description: >
+        Records which controls the document relates to. No control status changes, no status event is
+        written and no evidence is created: linking or generating a document is not a claim that a control
+        is met.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SetDocumentControlsRequest' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/exports:
+    post:
+      operationId: createDocumentExport
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: export, module: compliance }
+      summary: Export an approved version as PDF or Markdown (a report job; 202).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/CreateDocumentExportRequest' } }
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentExport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /documents/{id}/exports/{exportId}:
+    get:
+      operationId: getDocumentExport
+      tags: [compliance]
+      x-status: implemented
+      x-permission: { action: export, module: compliance }
+      summary: An export's status and, once generated, a signed download link.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: exportId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DocumentExportDetail' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /tenant/languages:
+    get:
+      operationId: listTenantLanguages
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: read, module: tenant_admin }
+      summary: The platform's languages and which ones this workspace has enabled (M35).
+      description: >
+        Only languages the platform has APPROVED can be enabled; Phase 1 approves English only. The
+        Eighth Schedule languages are listed as NOT_YET_AVAILABLE.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TenantLanguageList' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /tenant/languages/{locale}:
+    put:
+      operationId: enableTenantLanguage
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Enable a platform-approved language for the workspace's notices and portal.
+      security: [{ session: [] }]
+      parameters:
+        - { name: locale, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TenantLanguageList' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: disableTenantLanguage
+      tags: [tenant-admin]
+      x-status: implemented
+      x-permission: { action: manage, module: tenant_admin }
+      summary: Disable a language. The default locale cannot be disabled.
+      security: [{ session: [] }]
+      parameters:
+        - { name: locale, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TenantLanguageList' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /sdk/config:
     get:
       operationId: getSdkConfig

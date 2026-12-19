@@ -5,10 +5,12 @@ import { Alert, Button, Input, Select } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
-import { TASK_STATUS_LABEL } from '@/lib/compliance-labels';
+import { TASK_STATUS_LABEL_KEY } from '@/lib/compliance-labels';
 
 export function GenerateTasksButton({ assessmentId }: { assessmentId: string }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -35,16 +37,16 @@ export function GenerateTasksButton({ assessmentId }: { assessmentId: string }) 
             );
             setBusy(false);
             if (!result.ok || !result.data) {
-              setError(describeError(result, 'We could not create the tasks.'));
+              setError(describeError(t, result, t('tasks.generateFailed')));
               return;
             }
             setNotice(
-              `${result.data.created} task${result.data.created === 1 ? '' : 's'} created, ${result.data.existing} already existed.`,
+              t.plural('tasks.generated', result.data.created, { existing: result.data.existing }),
             );
             router.refresh();
           }}
         >
-          {busy ? 'Creating…' : 'Create tasks'}
+          {busy ? t('tasks.creating') : t('tasks.generate')}
         </Button>
       </div>
     </div>
@@ -58,13 +60,14 @@ export function TaskStatusSelect({
   taskId: string;
   status: Schemas['TaskStatus'];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <div className="grid gap-1">
       <Select
-        aria-label="Task status"
+        aria-label={t('tasks.statusLabel')}
         value={status}
         disabled={busy}
         className="w-36"
@@ -73,13 +76,13 @@ export function TaskStatusSelect({
           setError(null);
           const result = await send('PATCH', `/api/v1/tasks/${taskId}`, { status: e.target.value });
           setBusy(false);
-          if (!result.ok) setError(describeError(result, 'The change was not made.'));
+          if (!result.ok) setError(describeError(t, result, t('controlActions.failed')));
           router.refresh();
         }}
       >
-        {(Object.keys(TASK_STATUS_LABEL) as Array<Schemas['TaskStatus']>).map((s) => (
+        {(Object.keys(TASK_STATUS_LABEL_KEY) as Array<Schemas['TaskStatus']>).map((s) => (
           <option key={s} value={s}>
-            {TASK_STATUS_LABEL[s]}
+            {t(TASK_STATUS_LABEL_KEY[s])}
           </option>
         ))}
       </Select>
@@ -89,6 +92,7 @@ export function TaskStatusSelect({
 }
 
 export function CreateTaskForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,7 +111,7 @@ export function CreateTaskForm() {
     });
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not add the task.'));
+      setError(describeError(t, result, t('tasks.addFailed')));
       return;
     }
     formElement.reset();
@@ -125,22 +129,22 @@ export function CreateTaskForm() {
           <Alert variant="destructive">{error}</Alert>
         </div>
       ) : null}
-      <Field id="task-title" label="Title">
+      <Field id="task-title" label={t('tasks.title')}>
         <Input id="task-title" name="title" required maxLength={200} />
       </Field>
-      <Field id="task-priority" label="Priority">
+      <Field id="task-priority" label={t('tasks.col.priority')}>
         <Select id="task-priority" name="priority" defaultValue="MEDIUM">
-          <option value="LOW">Low</option>
-          <option value="MEDIUM">Medium</option>
-          <option value="HIGH">High</option>
-          <option value="CRITICAL">Critical</option>
+          <option value="LOW">{t('tasks.priority.LOW')}</option>
+          <option value="MEDIUM">{t('tasks.priority.MEDIUM')}</option>
+          <option value="HIGH">{t('tasks.priority.HIGH')}</option>
+          <option value="CRITICAL">{t('tasks.priority.CRITICAL')}</option>
         </Select>
       </Field>
-      <Field id="task-due" label="Due (UTC, optional)">
+      <Field id="task-due" label={t('tasks.dueOptional')}>
         <Input id="task-due" name="due" type="datetime-local" />
       </Field>
       <Button type="submit" disabled={busy}>
-        {busy ? 'Adding…' : 'Add task'}
+        {busy ? t('tasks.adding') : t('tasks.add')}
       </Button>
     </form>
   );

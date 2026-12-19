@@ -1,3 +1,5 @@
+import { SOURCE_LOCALE } from '@/i18n/config';
+
 /** Browser-side calls to our own API (same origin: the session cookie and Origin header go along). */
 export interface ClientResult<T> {
   ok: boolean;
@@ -31,7 +33,7 @@ export async function send<T = unknown>(
       status: 0,
       data: null,
       code: 'network',
-      message: 'Could not reach the server.',
+      message: null,
     };
   }
   const text = await response.text();
@@ -57,28 +59,35 @@ export async function send<T = unknown>(
   };
 }
 
-/** A short, safe sentence for the visitor. Falls back to the API's own message. */
-export function describeError(result: ClientResult<unknown>, fallback: string): string {
+/**
+ * A short, safe sentence for the visitor in the UI language. Known codes have their own message.
+ * Otherwise the API's own message, which is written in English, is shown only while the UI is in
+ * English; in any other language the caller's (already translated) fallback is.
+ */
+export function describeError(
+  t: ((key: string) => string) & { readonly locale: string },
+  result: ClientResult<unknown>,
+  fallback: string,
+): string {
   switch (result.code) {
     case 'network':
-      return 'Could not reach the server. Check your connection and try again.';
+      return t('errors.network');
     case 'RATE_LIMITED':
     case 'rate_limited':
-      return 'Too many attempts. Wait a moment and try again.';
+      return t('errors.rateLimited');
     case 'invalid_origin':
-      return 'This request was refused because it did not come from this site. Reload the page.';
+      return t('errors.invalidOrigin');
     case 'tenant_suspended':
-      return 'This workspace is suspended: changes are paused until it is reactivated.';
+      return t('errors.tenantSuspended');
     case 'subscription_expired':
-      return 'The subscription has expired: existing data stays readable, but changes are paused.';
+      return t('errors.subscriptionExpired');
     case 'mfa_required':
-      return 'Complete the second-factor check first.';
+      return t('errors.mfaRequired');
     case 'role_not_permitted':
     case 'forbidden':
-      return 'Your role is not allowed to do this.';
+      return t('errors.forbidden');
     default:
-      return result.status === 429
-        ? 'Too many attempts. Wait a moment and try again.'
-        : (result.message ?? fallback);
+      if (result.status === 429) return t('errors.rateLimited');
+      return t.locale === SOURCE_LOCALE ? (result.message ?? fallback) : fallback;
   }
 }

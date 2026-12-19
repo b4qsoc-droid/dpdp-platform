@@ -2,6 +2,7 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
+import dpdpWeb from './apps/web/eslint/no-hardcoded-ui-strings.mjs';
 
 export default tseslint.config(
   {
@@ -75,6 +76,24 @@ export default tseslint.config(
   {
     files: ['apps/web/e2e/prepare.ts'],
     rules: { 'no-console': 'off' },
+  },
+  // ---- Translation-ready UI (M35) ---------------------------------------------------
+  // Every word a person reads in apps/web comes from messages/<locale>.json. Server plumbing (API
+  // handlers, the session and API clients, the proxy) has no UI text and is not checked.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ignores: [
+      'apps/web/src/app/api/**',
+      'apps/web/src/i18n/**',
+      'apps/web/src/lib/api.ts',
+      'apps/web/src/lib/handler.ts',
+      'apps/web/src/lib/server.ts',
+      'apps/web/src/lib/session.ts',
+      'apps/web/src/lib/safe-next.ts',
+      'apps/web/src/proxy.ts',
+    ],
+    plugins: { dpdp: dpdpWeb },
+    rules: { 'dpdp/no-hardcoded-ui-strings': 'error' },
   },
   {
     // Route tests and the local test-site seed script write through the owner client (test-support);

@@ -4,11 +4,13 @@ import { Alert, Button, Input } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 type SignInResponse = { twoFactorRedirect?: boolean };
 
 export function SignInForm({ next }: { next: string | null }) {
+  const t = useT();
   const router = useRouter();
   const [step, setStep] = useState<'password' | 'code'>('password');
   const [error, setError] = useState<string | null>(null);
@@ -36,10 +38,10 @@ export function SignInForm({ next }: { next: string | null }) {
     if (!result.ok) {
       setError(
         result.code === 'EMAIL_NOT_VERIFIED'
-          ? 'Confirm your email address first: we sent you a link.'
+          ? t('signIn.confirmEmailFirst')
           : result.status === 401
-            ? 'The email or password is not correct.'
-            : describeError(result, 'We could not sign you in.'),
+            ? t('signIn.wrongCredentials')
+            : describeError(t, result, t('signIn.failed')),
       );
       return;
     }
@@ -59,8 +61,8 @@ export function SignInForm({ next }: { next: string | null }) {
     if (!result.ok) {
       setError(
         result.status === 400 || result.status === 401
-          ? 'That code is not valid. Enter the current 6-digit code.'
-          : describeError(result, 'We could not check the code.'),
+          ? t('signIn.codeInvalid')
+          : describeError(t, result, t('signIn.codeFailed')),
       );
       return;
     }
@@ -71,11 +73,7 @@ export function SignInForm({ next }: { next: string | null }) {
     return (
       <form onSubmit={onCode} className="grid gap-4">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
-        <Field
-          id="code"
-          label="Authenticator code"
-          hint="The 6-digit code from your authenticator app."
-        >
+        <Field id="code" label={t('signIn.codeLabel')} hint={t('signIn.codeHint')}>
           <Input
             id="code"
             name="code"
@@ -88,7 +86,7 @@ export function SignInForm({ next }: { next: string | null }) {
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Checking…' : 'Verify and sign in'}
+          {busy ? t('signIn.checking') : t('signIn.verifySubmit')}
         </Button>
       </form>
     );
@@ -97,10 +95,10 @@ export function SignInForm({ next }: { next: string | null }) {
   return (
     <form onSubmit={onPassword} className="grid gap-4">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      <Field id="email" label="Email">
+      <Field id="email" label={t('signIn.email')}>
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </Field>
-      <Field id="password" label="Password">
+      <Field id="password" label={t('signIn.password')}>
         <Input
           id="password"
           name="password"
@@ -110,7 +108,7 @@ export function SignInForm({ next }: { next: string | null }) {
         />
       </Field>
       <Button type="submit" disabled={busy}>
-        {busy ? 'Signing in…' : 'Sign in'}
+        {busy ? t('signIn.signingIn') : t('signIn.submit')}
       </Button>
     </form>
   );

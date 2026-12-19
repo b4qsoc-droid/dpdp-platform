@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export interface FieldDef {
@@ -131,6 +132,7 @@ export interface ApiFormProps {
  * cosmetic, the API is the authority.
  */
 export function ApiForm(props: ApiFormProps) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -157,7 +159,7 @@ export function ApiForm(props: ApiFormProps) {
     if (!result.ok) {
       setError(
         (result.code && props.errors?.[result.code]) ||
-          describeError(result, 'The change was not made.'),
+          describeError(t, result, 'The change was not made.'),
       );
       return;
     }

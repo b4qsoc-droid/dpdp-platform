@@ -22,6 +22,7 @@ const config: NextConfig = {
     '@dpdp/database',
     '@dpdp/privacy',
     '@dpdp/webhooks',
+    '@dpdp/i18n',
     '@dpdp/shared-types',
     '@dpdp/ui',
   ],

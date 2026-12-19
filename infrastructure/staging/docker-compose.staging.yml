@@ -92,7 +92,9 @@ services:
       retries: 20
     networks: [backend]
 
-  # One-shot: creates the three private buckets (idempotent).
+  # One-shot: creates the three private buckets and sets the quarantine bucket's CORS rule (idempotent).
+  # Document uploads (M28) are PUT by the browser, from APP_BASE_URL's origin, to a signed URL in the
+  # quarantine bucket; without this rule every upload fails. Fails the deploy if the rule cannot be set.
   objectstore-init:
     image: amazon/aws-cli:2.32.5
     depends_on:
@@ -102,6 +104,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in the env file}
       AWS_DEFAULT_REGION: ${S3_REGION:-ap-south-1}
       BUCKETS: ${S3_BUCKET_EVIDENCE:?set in the env file} ${S3_BUCKET_QUARANTINE:?set in the env file} ${S3_BUCKET_REPORTS:?set in the env file}
+      QUARANTINE: ${S3_BUCKET_QUARANTINE:?set in the env file}
+      APP_BASE_URL: ${APP_BASE_URL:?set in the env file}
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
@@ -114,6 +118,15 @@ services:
             echo "bucket $$b created"
           fi
         done
+        # The browser's Origin is scheme://host[:port]: drop any path or trailing slash from APP_BASE_URL.
+        origin=$$(printf '%s' "$$APP_BASE_URL" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*#\1#')
+        case "$$origin" in
+          http://*|https://*) ;;
+          *) echo "APP_BASE_URL is not an http(s) URL; cannot set the upload CORS rule" >&2; exit 1 ;;
+        esac
+        printf '{"CORSRules":[{"AllowedOrigins":["%s"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}' "$$origin" > /tmp/cors.json
+        aws --endpoint-url http://objectstore:9000 s3api put-bucket-cors --bucket "$$QUARANTINE" --cors-configuration file:///tmp/cors.json
+        echo "CORS on $$QUARANTINE: PUT from $$origin"
     restart: 'no'
     networks: [backend]
 
