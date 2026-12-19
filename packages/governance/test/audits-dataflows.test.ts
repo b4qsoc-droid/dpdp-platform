@@ -581,6 +581,38 @@ describe('M21 data mapping', () => {
       'HYPERLINK',
     );
   });
+
+  it('refuses to export more than the limit (422 export_too_large) instead of cutting the file off', async () => {
+    const t = await createTestTenant(owner);
+    const ctx = await tenantContextFor(t.tenantId);
+    const who = { userId: t.adminUserId };
+    const src = await asset(ctx, who);
+    const dst = await asset(ctx, who);
+    for (const description of ['Limit flow one', 'Limit flow two']) {
+      await withTenant(ctx, (db) =>
+        createDataFlow(db, ctx, {
+          source_asset_id: src.id,
+          destination_asset_id: dst.id,
+          data_description: description,
+          is_cross_border: false,
+        }),
+      );
+    }
+    const refused = await withTenant(ctx, (db) => exportDataFlowsCsv(db, ctx, 1)).catch(
+      (e: unknown) => e,
+    );
+    expect(refused).toMatchObject({
+      code: 'validation_failed',
+      details: { limit: 1, code: 'export_too_large' },
+    });
+    // Nothing is audited for the refused attempt, and at the limit the export still works.
+    expect(
+      await withTenant(ctx, (db) =>
+        db.auditEvent.count({ where: { action: 'data_flow.exported' } }),
+      ),
+    ).toBe(0);
+    expect((await withTenant(ctx, (db) => exportDataFlowsCsv(db, ctx, 2))).row_count).toBe(2);
+  });
 });
 
 describe('route permissions and scopes (M39: the consultant workspace reuses D1 scopes)', () => {
@@ -659,13 +691,13 @@ describe('route permissions and scopes (M39: the consultant workspace reuses D1 
     ).resolves.toMatchObject({ body: { id: a1.id } });
     await expect(
       call(find('GET', '/api/v1/audits/:id'), auditor, { id: a2.id }),
-    ).rejects.toMatchObject({ status: 403, code: 'out_of_scope' });
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
     await expect(
       call(find('GET', '/api/v1/findings/:id'), auditor, { id: f1.id }),
     ).resolves.toMatchObject({ body: { id: f1.id } });
     await expect(
       call(find('GET', '/api/v1/findings/:id'), auditor, { id: f2.id }),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 404, code: 'not_found' });
     const list = await call(find('GET', '/api/v1/findings'), auditor);
     expect((list.body as { data: { id: string }[] }).data.map((x) => x.id)).toEqual([f1.id]);
     const audits = await call(find('GET', '/api/v1/audits'), auditor);
@@ -684,21 +716,71 @@ describe('route permissions and scopes (M39: the consultant workspace reuses D1 
     // An auditor with no audit scope has no engagement to work on.
     await expect(
       call(find('GET', '/api/v1/audits/:id'), ctxFor('AUDITOR'), { id: a1.id }),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 404 });
   });
 
-  it('KNOWN LIMITATION (D1): the router checks a module-level permission with no audit id, so auditors are refused before the handler runs', () => {
-    const route = find('GET', '/api/v1/audits');
-    const perm = 'permission' in route ? route.permission : null;
-    const auditor = ctxFor('AUDITOR', { scopes: [{ type: 'AUDIT', value: randomUUID() }] });
-    expect(can(auditor, perm!.action, { module: perm!.module })).toMatchObject({
-      allowed: false,
-      reason: 'out_of_scope',
-    });
-    // With the audit id (what the handlers pass) the same auditor is allowed.
+  it('audit and finding read routes declare auditScoped, finding writes objectScoped, so the router lets a scoped auditor and an owning department owner reach the handler', () => {
+    // The router's module-level check has no audit id or owner of its own. These flags make it pass the
+    // auditor's first scoped audit / the caller as owner (packages/auth/src/http.ts); the handlers then
+    // check the exact object. The real router is exercised in apps/web/e2e/governance-audits.spec.ts.
+    const flags = (m: string, p: string) => {
+      const r = find(m, p) as { auditScoped?: boolean; objectScoped?: boolean };
+      return { audit: r.auditScoped === true, object: r.objectScoped === true };
+    };
+    for (const p of [
+      '/api/v1/audits',
+      '/api/v1/audits/:id',
+      '/api/v1/findings',
+      '/api/v1/findings/:id',
+    ])
+      expect(flags('GET', p), p).toEqual({ audit: true, object: false });
+    for (const [m, p] of [
+      ['PATCH', '/api/v1/findings/:id'],
+      ['POST', '/api/v1/findings/:id/transitions'],
+      ['POST', '/api/v1/findings/:id/retest'],
+    ] as const)
+      expect(flags(m, p), p).toEqual({ audit: false, object: true });
+    // What the router then asks of an auditor: the first scoped audit, which a role grant allows.
+    const scoped = ctxFor('AUDITOR', { scopes: [{ type: 'AUDIT', value: randomUUID() }] });
     expect(
-      can(auditor, 'read', { module: 'audits', auditId: auditor.scopes[0]!.value }).allowed,
+      can(scoped, 'read', { module: 'audits', auditId: scoped.scopes[0]!.value }).allowed,
     ).toBe(true);
+    // An auditor with no AUDIT scope has no auditId to pass, so the route-level check still refuses.
+    expect(can(ctxFor('AUDITOR'), 'read', { module: 'audits' }).allowed).toBe(false);
+  });
+
+  it("a department owner updates findings they own, and is refused another owner's finding, an unowned one, and every audit read", async () => {
+    const a = await newAudit();
+    const mine = await newFinding(a.id, { owner_user_id: ownerMemberId });
+    const theirs = await newFinding(a.id, { owner_user_id: A.adminUserId });
+    const unowned = await newFinding(a.id);
+    const dept = ctxFor('DEPARTMENT_OWNER', { userId: ownerMemberId });
+    await expect(
+      call(find('PATCH', '/api/v1/findings/:id'), dept, { id: mine.id }, { title: 'Owner edit' }),
+    ).resolves.toMatchObject({ body: { id: mine.id } });
+    for (const f of [theirs, unowned]) {
+      await expect(
+        call(find('PATCH', '/api/v1/findings/:id'), dept, { id: f.id }, { title: 'x' }),
+      ).rejects.toMatchObject({ status: 403, code: 'out_of_scope' });
+    }
+    // Closing the loop on their own finding is allowed; accepting risk needs approve and is not.
+    await expect(
+      call(
+        find('POST', '/api/v1/findings/:id/transitions'),
+        dept,
+        { id: mine.id },
+        { to_status: 'RISK_ACCEPTED' },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'role_not_permitted' });
+    // No read grant on audits at all: reading or listing audits and findings is refused.
+    await expect(call(find('GET', '/api/v1/audits/:id'), dept, { id: a.id })).rejects.toMatchObject(
+      { status: 403 },
+    );
+    expect(can(dept, 'read', { module: 'audits', ownerUserId: ownerMemberId }).allowed).toBe(false);
+    expect(can(dept, 'read', { module: 'audits' }).allowed).toBe(false);
+    expect(can(dept, 'create', { module: 'audits', ownerUserId: ownerMemberId }).allowed).toBe(
+      false,
+    );
   });
 
   it('closing an audit and accepting a finding need approve; consultants and auditors cannot', async () => {

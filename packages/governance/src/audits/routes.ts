@@ -5,7 +5,7 @@
  * Every object route checks `can()` with the audit id, and list routes narrow an auditor to their
  * scoped audits. Closing an audit and accepting a finding's risk need the `approve` action.
  */
-import { HttpError, can, defineRoute, forbidden, type RouteDefinition } from '@dpdp/auth';
+import { HttpError, can, defineRoute, forbidden, notFound, type RouteDefinition } from '@dpdp/auth';
 import { isUuid, withTenant } from '@dpdp/database';
 import { withIdempotency } from '../idempotency.js';
 import { idParam, idempotencyKey, pageParams, problemResult, toHttp } from '../route-helpers.js';
@@ -58,7 +58,10 @@ function allow(
   facts: Record<string, unknown>,
 ) {
   const decision = can(ctx, action, { module: MODULE, ...facts });
-  if (!decision.allowed) throw forbidden(decision.reason);
+  if (decision.allowed) return;
+  // An audit outside an auditor's scope does not exist as far as they can tell: 404, not 403.
+  if (ctx.role === 'AUDITOR' && decision.reason === 'out_of_scope') throw notFound();
+  throw forbidden(decision.reason);
 }
 
 function statusParam<T extends string>(
@@ -101,6 +104,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/audits',
     auth: 'tenant',
     permission: { action: 'read', module: MODULE },
+    auditScoped: true,
     handler: async ({ ctx, query }) => {
       const opts = {
         ...pageParams(query),
@@ -116,6 +120,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/audits/:id',
     auth: 'tenant',
     permission: { action: 'read', module: MODULE },
+    auditScoped: true,
     handler: async ({ ctx, params }) => {
       const id = idParam(params);
       try {
@@ -203,6 +208,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/findings',
     auth: 'tenant',
     permission: { action: 'read', module: MODULE },
+    auditScoped: true,
     handler: async ({ ctx, query }) => {
       const auditId = query.get('audit_id');
       const controlId = query.get('control_id');
@@ -239,6 +245,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/findings/:id',
     auth: 'tenant',
     permission: { action: 'read', module: MODULE },
+    auditScoped: true,
     handler: async ({ ctx, params }) => {
       const id = idParam(params);
       try {
@@ -254,6 +261,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/findings/:id',
     auth: 'tenant',
     permission: { action: 'update', module: MODULE },
+    objectScoped: true,
     body: findingUpdateSchema,
     handler: async ({ ctx, params, body }) => {
       const id = idParam(params);
@@ -272,6 +280,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/findings/:id/transitions',
     auth: 'tenant',
     permission: { action: 'update', module: MODULE },
+    objectScoped: true,
     body: findingTransitionSchema,
     handler: async ({ ctx, params, body }) => {
       const id = idParam(params);
@@ -293,6 +302,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     path: '/api/v1/findings/:id/retest',
     auth: 'tenant',
     permission: { action: 'update', module: MODULE },
+    objectScoped: true,
     body: retestSchema,
     handler: async ({ ctx, params, body }) => {
       const id = idParam(params);

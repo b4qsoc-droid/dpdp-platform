@@ -47,6 +47,7 @@ export async function addMember(
   label: string,
   role: MembershipRole,
   createTenantFor?: boolean,
+  opts: { auditScope?: string } = {},
 ): Promise<Member & { tenantId: string }> {
   const email = uniqueEmail(label);
   const context = await newContext(browser);
@@ -54,7 +55,17 @@ export async function addMember(
   await signInViaApi(context, email);
   if (role !== 'DEPARTMENT_OWNER') await enrolMfaViaApi(context);
   const id = createTenantFor ? await createTenant(userId) : tenantId!;
-  await seedMembership(ownerDb(), id, userId, role);
+  const membership = await seedMembership(ownerDb(), id, userId, role);
+  if (opts.auditScope) {
+    await ownerDb().membershipScope.create({
+      data: {
+        tenantId: id,
+        membershipId: membership.id,
+        scopeType: 'AUDIT',
+        scopeValue: opts.auditScope,
+      },
+    });
+  }
   const select = await context.request.put('/api/v1/session/tenant', {
     headers: { origin: BASE_URL },
     data: { tenant_id: id },
