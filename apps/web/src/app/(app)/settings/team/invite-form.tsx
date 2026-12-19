@@ -4,10 +4,12 @@ import { Alert, Button, Input, Select } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
-import { ROLE_LABELS } from '@/lib/format';
+import { ROLE_LABEL_KEY } from '@/lib/format';
 
 export function InviteForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
@@ -29,13 +31,13 @@ export function InviteForm() {
     if (!result.ok) {
       setError(
         result.status === 409
-          ? 'That person is already a member, or the plan’s user limit is reached.'
-          : describeError(result, 'We could not send the invitation.'),
+          ? t('team.inviteConflict')
+          : describeError(t, result, t('team.inviteFailed')),
       );
       return;
     }
     formElement.reset();
-    setSent(`Invitation sent to ${email}.`);
+    setSent(t('team.inviteSent', { email }));
     router.refresh();
   }
 
@@ -49,20 +51,20 @@ export function InviteForm() {
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         {sent ? <Alert variant="success">{sent}</Alert> : null}
       </div>
-      <Field id="invite-email" label="Email address">
+      <Field id="invite-email" label={t('team.emailAddress')}>
         <Input id="invite-email" name="email" type="email" required autoComplete="off" />
       </Field>
-      <Field id="invite-role" label="Role">
+      <Field id="invite-role" label={t('team.col.role')}>
         <Select id="invite-role" name="role" defaultValue="DEPARTMENT_OWNER">
-          {Object.entries(ROLE_LABELS).map(([value, label]) => (
+          {Object.entries(ROLE_LABEL_KEY).map(([value, key]) => (
             <option key={value} value={value}>
-              {label}
+              {t(key)}
             </option>
           ))}
         </Select>
       </Field>
       <Button type="submit" disabled={busy}>
-        {busy ? 'Sending…' : 'Send invitation'}
+        {busy ? t('verifyEmail.sending') : t('team.sendInvitation')}
       </Button>
     </form>
   );

@@ -76,6 +76,18 @@ test.describe('headers and CSP', () => {
     ]) {
       expect(csp).toContain(directive);
     }
+    // connect-src: our origin plus, at most, the object store that receives signed document uploads.
+    const connectSrc = (csp.split(';').find((d) => d.trim().startsWith('connect-src')) ?? '')
+      .trim()
+      .split(/\s+/)
+      .slice(1);
+    expect(connectSrc[0]).toBe(`'self'`);
+    expect(connectSrc.length).toBeLessThanOrEqual(2);
+    for (const source of connectSrc.slice(1)) {
+      expect(source).toMatch(
+        /^(https?:\/\/[^\s*/]+|https:\/\/\*\.s3\.[a-z0-9-]+\.amazonaws\.com)$/,
+      );
+    }
     // A fresh nonce per request, and every inline script in the HTML carries this request's nonce.
     const secondNonce = /'nonce-([^']+)'/.exec(
       second.headers()['content-security-policy'] ?? '',

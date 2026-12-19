@@ -4,20 +4,25 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AccessDenied } from '@/components/access-denied';
+import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { listAll, memberLabels } from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { AssetForm } from '../asset-form';
 
-export const metadata: Metadata = { title: 'Data asset' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('governance.meta.asset') };
+}
 
 export default async function AssetPage({ params }: { params: Promise<{ id: string }> }) {
   const { membership } = await requireWorkspace();
+  const t = await getT();
   const { id } = await params;
   const asset = await api<Schemas['DataAsset']>('GET', `/api/v1/data-assets/${id}`);
   if (asset.status === 404) notFound();
-  if (!asset.data) return <AccessDenied what="this asset" />;
+  if (!asset.data) return <AccessDenied what={t('governance.inventory.thisAsset')} />;
   const mayUpdate = roleMay(membership.role, 'update', 'ropa');
   const [categories, vendors, owners] = mayUpdate
     ? await Promise.all([
@@ -29,15 +34,15 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   return (
     <div className="grid gap-4">
       <Link href="/governance/inventory" className="text-sm text-primary underline">
-        Back to the inventory
+        {t('governance.inventory.back')}
       </Link>
       <Card>
         <CardHeader>
           <CardTitle data-testid="asset-heading">{asset.data.name}</CardTitle>
           <CardDescription>
             {mayUpdate
-              ? 'Change any field and save. Retiring an asset keeps its history.'
-              : 'Your role can read this asset but not change it.'}
+              ? t('governance.inventory.editHint')
+              : t('governance.inventory.assetReadOnly')}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -50,9 +55,9 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
             />
           ) : (
             <dl className="grid gap-2 text-sm">
-              <dt className="font-medium">Description</dt>
+              <dt className="font-medium">{t('governance.asset.description')}</dt>
               <dd>{asset.data.description ?? '–'}</dd>
-              <dt className="font-medium">Safeguards</dt>
+              <dt className="font-medium">{t('governance.asset.safeguards')}</dt>
               <dd>{asset.data.safeguards ?? '–'}</dd>
             </dl>
           )}

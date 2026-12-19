@@ -1,0 +1,5 @@
+STAGING ONLY – NOT LEGAL TEXT
+
+This is a placeholder for the Terms of Service on the DPDP Platform staging environment.
+Staging holds synthetic data only. This text has no legal effect, grants no rights and creates
+no obligations. The real Terms of Service will be supplied by the legal owner and loaded as a new version.

@@ -393,6 +393,15 @@ describe('placeholder seed', () => {
       expect(keys.sort()).toEqual([...FEATURE_KEYS].sort());
     }
   });
+
+  it('every plan in the staging reference set grants exactly the feature keys rbac.ts defines', async () => {
+    const ref = await import('../../database/scripts/seed-reference.js');
+    const set = ref.loadReferenceSet(ref.referenceSetDir('staging'));
+    for (const plan of set.plans) {
+      const keys = plan.entitlements.map((e) => e.featureKey);
+      expect(keys.sort(), plan.code).toEqual([...FEATURE_KEYS].sort());
+    }
+  });
 });
 
 // ---- HTTP: real server, real database ---------------------------------------------------------

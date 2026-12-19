@@ -18,11 +18,12 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AccessDenied } from '@/components/access-denied';
 import { EvidenceStatusBadge, ScanBadge } from '@/components/governance/badges';
+import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import {
-  EVIDENCE_TYPE_LABEL,
-  SCAN_MEANING,
+  EVIDENCE_TYPE_LABEL_KEY,
+  SCAN_MEANING_LABEL_KEY,
   cursorParam,
   listAll,
   memberLabels,
@@ -32,7 +33,10 @@ import { requireWorkspace } from '@/lib/session';
 import { DownloadButton } from './download-button';
 import { EvidenceForm } from './evidence-form';
 
-export const metadata: Metadata = { title: 'Evidence' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('governance.meta.evidence') };
+}
 
 const PAGE = 25;
 
@@ -42,12 +46,13 @@ export default async function EvidencePage({
   searchParams: Promise<{ cursor?: string }>;
 }) {
   const { membership } = await requireWorkspace();
+  const t = await getT();
   const cursor = cursorParam((await searchParams).cursor);
   const evidence = await api<Schemas['EvidencePage']>(
     'GET',
     `/api/v1/evidence?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!evidence.data) return <AccessDenied what="evidence" />;
+  if (!evidence.data) return <AccessDenied what={t('governance.evidence.what')} />;
   const mayCreate = roleMay(membership.role, 'create', 'evidence');
   const [controls, names] = await Promise.all([
     mayCreate && roleMay(membership.role, 'read', 'compliance')
@@ -61,46 +66,44 @@ export default async function EvidencePage({
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Evidence</h1>
-        <p className="text-sm text-muted-foreground">
-          Files, links and statements that show a control is in place. Evidence counts toward a
-          control only after a different person reviews and accepts it.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('governance.tabs.evidence')}</h1>
+        <p className="text-sm text-muted-foreground">{t('governance.evidence.intro')}</p>
       </div>
 
       <Alert variant="warning" data-testid="scanner-notice">
-        <p className="font-medium">Uploaded files are checked by a malware scanner.</p>
+        <p className="font-medium">{t('governance.evidence.scannerTitle')}</p>
         <p className="mt-1">
-          Until a file has been scanned it stays <strong>pending scan</strong>, and a file that is
-          pending scan cannot be approved or downloaded. If no scanner is running in this
-          environment (the default for a local set-up), it stays pending. Evidence that is a link, a
-          system record or an attestation has no file and can be reviewed now.
+          {t.rich('governance.evidence.scannerBody', {
+            strong: (chunks) => <strong>{chunks}</strong>,
+          })}
         </p>
       </Alert>
 
       <Card>
         <CardHeader>
-          <CardTitle>
-            {list.length} item{list.length === 1 ? '' : 's'} on this page
-          </CardTitle>
-          {hasPending ? <CardDescription>{SCAN_MEANING.PENDING}</CardDescription> : null}
+          <CardTitle>{t.plural('governance.evidence.onThisPage', list.length)}</CardTitle>
+          {hasPending ? (
+            <CardDescription>{t(SCAN_MEANING_LABEL_KEY.PENDING!)}</CardDescription>
+          ) : null}
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (
-            <EmptyState title={cursor ? 'No more evidence' : 'No evidence yet'}>
-              {cursor ? null : mayCreate ? 'Add the first item below.' : null}
+            <EmptyState
+              title={cursor ? t('governance.evidence.noMore') : t('governance.evidence.noneYet')}
+            >
+              {cursor ? null : mayCreate ? t('governance.evidence.addFirst') : null}
             </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Collected</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Controls</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>File</TableHead>
+                  <TableHead>{t('governance.evidenceForm.title')}</TableHead>
+                  <TableHead>{t('governance.inventory.colSource')}</TableHead>
+                  <TableHead>{t('governance.evidence.colCollected')}</TableHead>
+                  <TableHead>{t('governance.evidence.colExpires')}</TableHead>
+                  <TableHead>{t('governance.evidence.colControls')}</TableHead>
+                  <TableHead>{t('governance.inventory.colStatus')}</TableHead>
+                  <TableHead>{t('governance.evidenceForm.file')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-testid="evidence-rows">
@@ -109,8 +112,10 @@ export default async function EvidencePage({
                     <TableCell>
                       <span className="font-medium">{e.title}</span>
                       <div className="text-xs text-muted-foreground">
-                        {EVIDENCE_TYPE_LABEL[e.evidence_type]} · added by{' '}
-                        {names.get(e.submitted_by_id) ?? 'a team member'}
+                        {t('governance.evidence.addedBy', {
+                          type: t(EVIDENCE_TYPE_LABEL_KEY[e.evidence_type]),
+                          name: names.get(e.submitted_by_id) ?? t('governance.evidence.teamMember'),
+                        })}
                       </div>
                     </TableCell>
                     <TableCell>{e.source}</TableCell>
@@ -128,12 +133,14 @@ export default async function EvidencePage({
                             <DownloadButton evidenceId={e.id} />
                           ) : (
                             <span className="text-xs text-muted-foreground">
-                              Cannot be downloaded
+                              {t('governance.evidence.noDownload')}
                             </span>
                           )}
                         </div>
                       ) : (
-                        <span className="text-muted-foreground">No file</span>
+                        <span className="text-muted-foreground">
+                          {t('governance.evidence.noFile')}
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -141,10 +148,10 @@ export default async function EvidencePage({
               </TableBody>
             </Table>
           )}
-          <nav aria-label="Pages" className="mt-3 flex gap-4 text-sm">
+          <nav aria-label={t('governance.pages')} className="mt-3 flex gap-4 text-sm">
             {cursor ? (
               <Link className="text-primary underline" href="/governance/evidence">
-                First page
+                {t('governance.firstPage')}
               </Link>
             ) : null}
             {evidence.data.next_cursor ? (
@@ -152,7 +159,7 @@ export default async function EvidencePage({
                 className="text-primary underline"
                 href={`/governance/evidence?cursor=${evidence.data.next_cursor}`}
               >
-                Next page
+                {t('governance.nextPage')}
               </Link>
             ) : null}
           </nav>
@@ -162,10 +169,8 @@ export default async function EvidencePage({
       {mayCreate ? (
         <Card>
           <CardHeader>
-            <CardTitle>Add evidence</CardTitle>
-            <CardDescription>
-              Files go straight from your browser to private storage, then wait for review.
-            </CardDescription>
+            <CardTitle>{t('governance.evidenceForm.add')}</CardTitle>
+            <CardDescription>{t('governance.evidence.addHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             <EvidenceForm
@@ -174,7 +179,7 @@ export default async function EvidencePage({
           </CardContent>
         </Card>
       ) : (
-        <p className="text-sm text-muted-foreground">Your role can read evidence but not add it.</p>
+        <p className="text-sm text-muted-foreground">{t('governance.evidence.readOnly')}</p>
       )}
     </div>
   );

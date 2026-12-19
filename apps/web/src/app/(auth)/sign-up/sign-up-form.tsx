@@ -4,9 +4,11 @@ import { Alert, Button, Input } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function SignUpForm({ next }: { next: string | null }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,9 +30,7 @@ export function SignUpForm({ next }: { next: string | null }) {
     });
     setBusy(false);
     if (!result.ok) {
-      setError(
-        describeError(result, 'We could not create the account. Check the details and try again.'),
-      );
+      setError(describeError(t, result, t('signUp.failed')));
       return;
     }
     const query = new URLSearchParams({ email });
@@ -41,13 +41,13 @@ export function SignUpForm({ next }: { next: string | null }) {
   return (
     <form onSubmit={onSubmit} className="grid gap-4" noValidate={false}>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      <Field id="name" label="Your name">
+      <Field id="name" label={t('signUp.name')}>
         <Input id="name" name="name" autoComplete="name" required maxLength={120} />
       </Field>
-      <Field id="email" label="Work email">
+      <Field id="email" label={t('signUp.email')}>
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </Field>
-      <Field id="password" label="Password" hint="At least 12 characters.">
+      <Field id="password" label={t('signUp.password')} hint={t('signUp.passwordHint')}>
         <Input
           id="password"
           name="password"
@@ -60,7 +60,7 @@ export function SignUpForm({ next }: { next: string | null }) {
         />
       </Field>
       <Button type="submit" disabled={busy}>
-        {busy ? 'Creating…' : 'Create account'}
+        {busy ? t('signUp.creating') : t('signUp.submit')}
       </Button>
     </form>
   );

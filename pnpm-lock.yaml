@@ -183,6 +183,7 @@ settings:
 
 overrides:
   openapi-typescript>typescript:peer: 6.0.3
+  effect: 3.22.5
 
 importers:
 
@@ -218,6 +219,9 @@ importers:
       '@dpdp/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      '@dpdp/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -267,6 +271,9 @@ importers:
       dotenv:
         specifier: 18.0.10
         version: 18.0.10
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)
       ioredis:
         specifier: 6.2.0
         version: 6.2.0(supports-color@10.2.2)
@@ -279,6 +286,15 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+      typescript-eslint:
+        specifier: 8.76.0
+        version: 8.76.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   apps/worker:
     dependencies:
@@ -294,6 +310,9 @@ importers:
       '@dpdp/governance':
         specifier: workspace:*
         version: link:../../packages/governance
+      '@dpdp/logging':
+        specifier: workspace:*
+        version: link:../../packages/logging
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -312,6 +331,9 @@ importers:
       playwright-core:
         specifier: 1.66.0
         version: 1.66.0
+      tsx:
+        specifier: 4.23.16
+        version: 4.23.16
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -319,9 +341,6 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
-      tsx:
-        specifier: 4.23.16
-        version: 4.23.16
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -343,6 +362,12 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../database
+      '@dpdp/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@dpdp/logging':
+        specifier: workspace:*
+        version: link:../logging
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../shared-types
@@ -500,6 +525,36 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+
+  packages/i18n:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/logging:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/shared-types:
     devDependencies:
@@ -2226,8 +2281,8 @@ packages:
     engines: {node: '>=12'}
     hasBin: true
 
-  effect@3.20.0:
-    resolution: {integrity: sha512-qMLfDJscrNG8p/aw+IkT9W7fgj50Z4wG5bLBy0Txsxz8iUHjDIkOgO3SV0WZfnQbNG2VJYb0b+rDLMrhM4+Krw==}
+  effect@3.22.5:
+    resolution: {integrity: sha512-AdIU4llI19BzhJ4xUBZix7kS8oiYSlCsJ61j3UM3UyJw9ecDrsrrweDFm/Ku1nHbJWMLoynK+1Me4it3Zkmjpw==}
 
   elkjs@0.11.1:
     resolution: {integrity: sha512-zxxR9k+rx5ktMwT/FwyLdPCrq7xN6e4VGGHH8hA01vVYKjTFik7nHOxBnAYtrgYUB1RpAiLvA1/U2YraWxyKKg==}
@@ -3917,7 +3972,7 @@ snapshots:
     dependencies:
       c12: 3.3.4
       deepmerge-ts: 8.0.2
-      effect: 3.20.0
+      effect: 3.22.5
       empathic: 2.0.0
     transitivePeerDependencies:
       - magicast
@@ -4754,7 +4809,7 @@ snapshots:
 
   dotenv@18.0.10: {}
 
-  effect@3.20.0:
+  effect@3.22.5:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 3.23.2

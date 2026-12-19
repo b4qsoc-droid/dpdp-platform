@@ -3,17 +3,23 @@ import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AccessDenied } from '@/components/access-denied';
+import { getT } from '@/i18n/server';
+import { RECIPIENT_TYPE_LABEL_KEY, labelOf } from '@/lib/governance-labels';
 import { listAll } from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { RopaBuilder } from './ropa-builder';
 
-export const metadata: Metadata = { title: 'New RoPA record' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('governance.meta.ropaNew') };
+}
 
 export default async function NewRopaPage() {
   const { membership } = await requireWorkspace();
+  const t = await getT();
   if (!roleMay(membership.role, 'create', 'ropa')) {
-    return <AccessDenied what="creating RoPA records" />;
+    return <AccessDenied what={t('governance.ropa.creating')} />;
   }
   const [assets, recipients, rules] = await Promise.all([
     listAll<Schemas['DataAsset']>('/api/v1/data-assets?status=ACTIVE'),
@@ -23,22 +29,19 @@ export default async function NewRopaPage() {
   return (
     <div className="grid gap-4">
       <Link href="/governance/ropa" className="text-sm text-primary underline">
-        Back to the register
+        {t('governance.ropa.back')}
       </Link>
       <Card>
         <CardHeader>
-          <CardTitle>New RoPA record</CardTitle>
-          <CardDescription>
-            A record needs a lawful ground, a purpose and at least one system from the data
-            inventory.
-          </CardDescription>
+          <CardTitle>{t('governance.meta.ropaNew')}</CardTitle>
+          <CardDescription>{t('governance.ropa.newHint')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           {assets.length === 0 ? (
             <Alert variant="warning" data-testid="no-assets">
-              The data inventory has no active assets yet. Add the systems that hold the data first.{' '}
+              {t('governance.ropa.noAssets')}{' '}
               <Link className="underline" href="/governance/inventory">
-                Open the inventory
+                {t('governance.ropa.openInventory')}
               </Link>
             </Alert>
           ) : null}
@@ -46,7 +49,7 @@ export default async function NewRopaPage() {
             assets={assets.map((a) => ({ id: a.id, label: a.name }))}
             recipients={recipients.map((r) => ({
               id: r.id,
-              label: `${r.name} (${r.recipient_type.replaceAll('_', ' ').toLowerCase()}${r.country_code ? `, ${r.country_code}` : ''})`,
+              label: `${r.name} (${labelOf(t, RECIPIENT_TYPE_LABEL_KEY, r.recipient_type).toLocaleLowerCase()}${r.country_code ? `, ${r.country_code}` : ''})`,
             }))}
             rules={rules.filter((r) => r.is_active).map((r) => ({ id: r.id, label: r.name }))}
           />

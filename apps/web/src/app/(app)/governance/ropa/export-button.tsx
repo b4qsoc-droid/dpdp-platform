@@ -2,11 +2,13 @@
 
 import { Alert, Button } from '@dpdp/ui';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
 /** Downloads the whole register as CSV. A register that is too large is refused, never cut off. */
 export function ExportButton() {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -30,8 +32,8 @@ export function ExportButton() {
           if (!result.ok || !result.data) {
             setError(
               result.status === 422
-                ? `The register is too large to export in one file. ${result.message ?? ''}`.trim()
-                : governanceError(result, 'The export failed.'),
+                ? `${t('governance.export.tooLarge')} ${result.message ?? ''}`.trim()
+                : governanceError(t, result, t('governance.export.failed')),
             );
             return;
           }
@@ -43,12 +45,10 @@ export function ExportButton() {
           link.download = result.data.file_name;
           link.click();
           URL.revokeObjectURL(url);
-          setDone(
-            `${result.data.row_count} record${result.data.row_count === 1 ? '' : 's'} exported.`,
-          );
+          setDone(t.plural('governance.export.done', result.data.row_count));
         }}
       >
-        {busy ? 'Exporting…' : 'Export CSV'}
+        {busy ? t('governance.export.exporting') : t('governance.export.button')}
       </Button>
       {error ? (
         <Alert variant="destructive" data-testid="export-error">

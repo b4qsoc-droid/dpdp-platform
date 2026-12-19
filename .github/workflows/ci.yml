@@ -151,9 +151,22 @@ jobs:
               docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
               amazon/aws-cli:2.32.5 --endpoint-url http://127.0.0.1:19000 s3api create-bucket --bucket "$b"
           done
+          # Evidence files are PUT by the browser straight to a signed quarantine URL: a cross-origin
+          # request from the e2e app (http://localhost:13100). Same rule as docker-compose.yml
+          # (PUT only, named origin, no wildcard). Without it the browser blocks every upload.
+          AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$secret" AWS_DEFAULT_REGION=ap-south-1 \
+            docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
+            amazon/aws-cli:2.32.5 --endpoint-url http://127.0.0.1:19000 s3api put-bucket-cors --bucket dpdp-quarantine \
+            --cors-configuration '{"CORSRules":[{"AllowedOrigins":["http://localhost:13100"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}'
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
+
+      # Fails on any HIGH or CRITICAL advisory in the dependency tree. The only way to accept one is a
+      # documented entry in pnpm-workspace.yaml under `auditConfig` (ignoreGhsas, with the advisory id,
+      # the reason and a review date in a comment above it). There are none today.
+      - name: Dependency audit (fail on high or critical)
+        run: pnpm audit --audit-level high
 
       - name: Generate Prisma client
         run: pnpm db:generate
@@ -194,6 +207,64 @@ jobs:
 
       - name: End-to-end tests (production build, worker, own database dpdp_test_e2e)
         run: pnpm e2e
+
+  # Builds the four images (web, worker, migrator, operations) exactly as a deploy would, smoke-tests them on
+  # the staging stack, and scans them with Trivy.
+  # Fails on any HIGH or CRITICAL vulnerability that has a fix available, and on Dockerfile
+  # misconfiguration of HIGH or CRITICAL severity. Findings with no fix yet are reported, not blocking.
+  image-scan:
+    name: Build images, smoke test, scan (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile -t dpdp-web:ci .
+
+      - name: Build the worker image
+        run: docker build -f apps/worker/Dockerfile -t dpdp-worker:ci .
+
+      - name: Build the migration image
+        run: docker build -f packages/database/Dockerfile -t dpdp-migrate:ci .
+
+      - name: Build the operations (backup and restore) image
+        run: docker build -f infrastructure/backup/Dockerfile -t dpdp-ops:ci infrastructure/backup
+
+      # Starts the built images on the staging Compose stack (without ClamAV, random secrets) and checks
+      # that migrate + reference data succeed, web /api/ready and worker /ready are ready, the worker renders
+      # a PDF, and the worker logs no error. This is what proves the worker image's slimmed dependencies.
+      - name: Smoke test the images (staging stack, /ready of web and worker)
+        run: bash infrastructure/staging/smoke-test.sh dpdp-web:ci dpdp-worker:ci dpdp-migrate:ci
+
+      - name: Trivy scan of the Dockerfiles and configuration (HIGH, CRITICAL)
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" config
+          --severity HIGH,CRITICAL --exit-code 1 --timeout 10m --skip-dirs /src/node_modules /src
+
+      # The runner has ~14 GB free; the build cache plus the exported image tarballs exceed it.
+      - name: Free disk space for the image scan (build cache only; the built images are kept)
+        run: |
+          docker builder prune --all --force
+          df -h /var/lib/docker "$RUNNER_TEMP"
+
+      - name: Trivy scan of the images, fixes available (HIGH, CRITICAL)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          for image in web worker migrate ops; do
+            docker save "dpdp-$image:ci" -o "$RUNNER_TEMP/$image.tar"
+            echo "::group::trivy dpdp-$image"
+            docker run --rm -v "$RUNNER_TEMP:/work" -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" image \
+              --input "/work/$image.tar" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+            echo "::endgroup::"
+            # The worker image is ~1.9 GB: keep one exported tarball on disk at a time.
+            rm -f "$RUNNER_TEMP/$image.tar"
+          done
 
   secret-scan:
     name: Secret scan (gitleaks, full history)

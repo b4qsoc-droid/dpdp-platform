@@ -1,0 +1,320 @@
+{
+  "_comment": "STAGING reference set. Plans, limits and entitlements are PLACEHOLDER values pending the product owner. Loaded by `pnpm db:seed-reference -- --set staging` (upsert: these values overwrite the same fields of the plans listed here).",
+  "plans": [
+    {
+      "code": "TRIAL",
+      "name": "Trial",
+      "description": "PLACEHOLDER - pending product owner (staging reference set)",
+      "is_trial": true,
+      "trial_days": 14,
+      "is_active": true,
+      "entitlements": [
+        {
+          "feature_key": "module.tenant_admin",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.consent",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.notices",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.privacy_requests",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.grievances",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.ropa",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.inventory",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.retention",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.vendors",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.risk",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.dpia",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.incidents",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.compliance",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.evidence",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.audits",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.reports",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.integrations",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "limit.users",
+          "enabled": true,
+          "limit_value": 5
+        },
+        {
+          "feature_key": "limit.applications",
+          "enabled": true,
+          "limit_value": 1
+        }
+      ]
+    },
+    {
+      "code": "STARTER",
+      "name": "Starter",
+      "description": "PLACEHOLDER - pending product owner (staging reference set)",
+      "is_trial": false,
+      "trial_days": null,
+      "is_active": true,
+      "entitlements": [
+        {
+          "feature_key": "module.tenant_admin",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.consent",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.notices",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.privacy_requests",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.grievances",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.ropa",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.inventory",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.retention",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.vendors",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.risk",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.dpia",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.incidents",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.compliance",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.evidence",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.audits",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.reports",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.integrations",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "limit.users",
+          "enabled": true,
+          "limit_value": 10
+        },
+        {
+          "feature_key": "limit.applications",
+          "enabled": true,
+          "limit_value": 3
+        }
+      ]
+    },
+    {
+      "code": "PROFESSIONAL",
+      "name": "Professional",
+      "description": "PLACEHOLDER - pending product owner (staging reference set)",
+      "is_trial": false,
+      "trial_days": null,
+      "is_active": true,
+      "entitlements": [
+        {
+          "feature_key": "module.tenant_admin",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.consent",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.notices",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.privacy_requests",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.grievances",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.ropa",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.inventory",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.retention",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.vendors",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.risk",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.dpia",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.incidents",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.compliance",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.evidence",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.audits",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.reports",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "module.integrations",
+          "enabled": true,
+          "limit_value": null
+        },
+        {
+          "feature_key": "limit.users",
+          "enabled": true,
+          "limit_value": 50
+        },
+        {
+          "feature_key": "limit.applications",
+          "enabled": true,
+          "limit_value": 10
+        }
+      ]
+    }
+  ]
+}

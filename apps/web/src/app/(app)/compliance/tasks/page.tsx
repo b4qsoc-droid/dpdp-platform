@@ -19,15 +19,19 @@ import Link from 'next/link';
 import { AccessDenied } from '@/components/access-denied';
 import { TaskStatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
-import { loadCompliance, memberNames, TASK_STATUS_LABEL } from '@/lib/compliance';
+import { loadCompliance, memberNames, TASK_STATUS_LABEL_KEY } from '@/lib/compliance';
 import { formatDate } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { CreateTaskForm, GenerateTasksButton, TaskStatusSelect } from './task-actions';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Tasks' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.tasks') };
+}
 
-const STATUSES = Object.keys(TASK_STATUS_LABEL) as Array<Schemas['TaskStatus']>;
+const STATUSES = Object.keys(TASK_STATUS_LABEL_KEY) as Array<Schemas['TaskStatus']>;
 
 export default async function TasksPage({
   searchParams,
@@ -36,6 +40,7 @@ export default async function TasksPage({
 }) {
   const { membership } = await requireWorkspace();
   const compliance = await loadCompliance();
+  const t = await getT();
   if (compliance.state !== 'ready') return null;
   const { status } = await searchParams;
   const filter = STATUSES.find((s) => s === status);
@@ -46,7 +51,7 @@ export default async function TasksPage({
     ),
     memberNames(),
   ]);
-  if (!tasks.data) return <AccessDenied what="the tasks" />;
+  if (!tasks.data) return <AccessDenied what={t('tasks.theTasks')} />;
   const list = tasks.data.data;
   const mayWrite = roleMay(membership.role, 'update', 'compliance');
   const mayGenerate =
@@ -58,20 +63,15 @@ export default async function TasksPage({
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Tasks</h1>
-        <p className="text-sm text-muted-foreground">
-          One task per applicable control that is not yet verified. Finishing a task does not verify
-          its control: only reviewed evidence does.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('compliance.tabs.tasks')}</h1>
+        <p className="text-sm text-muted-foreground">{t('tasks.intro')}</p>
       </div>
 
       {mayGenerate ? (
         <Card>
           <CardHeader>
-            <CardTitle>Create tasks from the controls</CardTitle>
-            <CardDescription>
-              Safe to repeat: a control that already has a task never gets a second one.
-            </CardDescription>
+            <CardTitle>{t('tasks.generateTitle')}</CardTitle>
+            <CardDescription>{t('tasks.generateHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             <GenerateTasksButton assessmentId={compliance.current!.id} />
@@ -79,13 +79,15 @@ export default async function TasksPage({
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
+      <div className="flex flex-wrap gap-2 text-sm" aria-label={t('controls.filterByStatus')}>
         <Link href="/compliance/tasks">
-          <Badge variant={filter ? 'outline' : 'default'}>All</Badge>
+          <Badge variant={filter ? 'outline' : 'default'}>{t('controls.all')}</Badge>
         </Link>
         {STATUSES.map((s) => (
           <Link key={s} href={`/compliance/tasks?status=${s}`}>
-            <Badge variant={filter === s ? 'default' : 'outline'}>{TASK_STATUS_LABEL[s]}</Badge>
+            <Badge variant={filter === s ? 'default' : 'outline'}>
+              {t(TASK_STATUS_LABEL_KEY[s])}
+            </Badge>
           </Link>
         ))}
       </div>
@@ -93,58 +95,58 @@ export default async function TasksPage({
       <Card>
         <CardHeader>
           <CardTitle>
-            {list.length} task{list.length === 1 ? '' : 's'}
-            {tasks.data.next_cursor ? ' (first 100 shown)' : ''}
+            {t.plural('tasks.count', list.length)}
+            {tasks.data.next_cursor ? ` ${t('common.first100')}` : ''}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (
-            <EmptyState title={filter ? 'No tasks with this status' : 'No tasks yet'}>
-              {filter ? null : 'Create them from the controls, or add one by hand below.'}
+            <EmptyState title={filter ? t('tasks.noneWithStatus') : t('tasks.noneYet')}>
+              {filter ? null : t('tasks.noneYetHint')}
             </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Task</TableHead>
-                  <TableHead>Priority</TableHead>
-                  <TableHead>Assignee</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{t('tasks.col.task')}</TableHead>
+                  <TableHead>{t('tasks.col.priority')}</TableHead>
+                  <TableHead>{t('tasks.col.assignee')}</TableHead>
+                  <TableHead>{t('controls.col.due')}</TableHead>
+                  <TableHead>{t('controls.col.status')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-testid="task-rows">
-                {list.map((t) => (
-                  <TableRow key={t.id}>
+                {list.map((task) => (
+                  <TableRow key={task.id}>
                     <TableCell>
-                      {t.control_id ? (
+                      {task.control_id ? (
                         <Link
                           className="font-medium text-primary underline"
-                          href={`/compliance/controls/${t.control_id}`}
+                          href={`/compliance/controls/${task.control_id}`}
                         >
-                          {t.title}
+                          {task.title}
                         </Link>
                       ) : (
-                        <span className="font-medium">{t.title}</span>
+                        <span className="font-medium">{task.title}</span>
                       )}
-                      {t.reopen_count > 0 ? (
+                      {task.reopen_count > 0 ? (
                         <div className="text-xs text-muted-foreground">
-                          Reopened {t.reopen_count} time{t.reopen_count === 1 ? '' : 's'}
+                          {t.plural('tasks.reopened', task.reopen_count)}
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell>{t.priority.toLowerCase()}</TableCell>
+                    <TableCell>{t(`labels.priority.${task.priority}`)}</TableCell>
                     <TableCell>
-                      {t.assignee_user_id
-                        ? (names.get(t.assignee_user_id) ?? 'A team member')
-                        : 'Unassigned'}
+                      {task.assignee_user_id
+                        ? (names.get(task.assignee_user_id) ?? t('common.aTeamMember'))
+                        : t('common.unassigned')}
                     </TableCell>
-                    <TableCell>{formatDate(t.due_at)}</TableCell>
+                    <TableCell>{formatDate(task.due_at)}</TableCell>
                     <TableCell>
                       {mayWrite ? (
-                        <TaskStatusSelect taskId={t.id} status={t.status} />
+                        <TaskStatusSelect taskId={task.id} status={task.status} />
                       ) : (
-                        <TaskStatusBadge status={t.status} />
+                        <TaskStatusBadge status={task.status} />
                       )}
                     </TableCell>
                   </TableRow>
@@ -158,8 +160,8 @@ export default async function TasksPage({
       {mayWrite ? (
         <Card>
           <CardHeader>
-            <CardTitle>Add a task</CardTitle>
-            <CardDescription>For work that is not tied to one control.</CardDescription>
+            <CardTitle>{t('tasks.addTitle')}</CardTitle>
+            <CardDescription>{t('tasks.addHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             <CreateTaskForm />

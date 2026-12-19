@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, CardContent, Checkbox, Input, Label } from 
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 const slugify = (value: string) =>
@@ -22,6 +23,7 @@ interface Dpa {
 }
 
 export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
+  const t = useT();
   const router = useRouter();
   // Generated once, in the browser: a retry after a timeout reuses it, so the server returns the
   // workspace it already created instead of making a second one.
@@ -47,8 +49,8 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
       setBusy(false);
       setError(
         created.code === 'slug_taken' || created.status === 409
-          ? 'That web address is already taken. Choose another.'
-          : describeError(created, 'We could not create the workspace.'),
+          ? t('workspaceNew.slugTaken')
+          : describeError(t, created, t('workspaceNew.failed')),
       );
       return;
     }
@@ -57,9 +59,7 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
     });
     setBusy(false);
     if (!selected.ok) {
-      setError(
-        describeError(selected, 'The workspace exists, but we could not open it. Sign in again.'),
-      );
+      setError(describeError(t, selected, t('workspaceNew.createdNotOpened')));
       return;
     }
     router.push('/workspace');
@@ -69,7 +69,7 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      <Field id="name" label="Organisation name">
+      <Field id="name" label={t('workspaceNew.name')}>
         <Input
           id="name"
           value={name}
@@ -83,11 +83,7 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
           autoComplete="organization"
         />
       </Field>
-      <Field
-        id="slug"
-        label="Workspace address"
-        hint="Lower-case letters, digits and hyphens. It cannot be changed later."
-      >
+      <Field id="slug" label={t('workspaceNew.slug')} hint={t('workspaceNew.slugHint')}>
         <Input
           id="slug"
           value={slug}
@@ -106,15 +102,15 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
         <CardContent className="grid gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">{dpa.title}</h2>
-            <Badge variant="secondary">Version {dpa.version}</Badge>
+            <Badge variant="secondary">{t('terms.version', { version: dpa.version })}</Badge>
           </div>
           <pre
             tabIndex={0}
-            aria-label={`${dpa.title} text`}
+            aria-label={t('terms.textLabel', { title: dpa.title })}
             className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 font-sans text-sm"
             data-testid="agreement-DPA"
           >
-            {dpa.body ?? 'The text of this agreement is not stored in the database.'}
+            {dpa.body ?? t('terms.notStored')}
           </pre>
           <div className="flex items-start gap-2">
             <Checkbox
@@ -124,7 +120,7 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
               className="mt-0.5"
             />
             <Label htmlFor="accept-dpa" className="font-normal leading-snug">
-              On behalf of my organisation, I have read and accept the {dpa.title}.
+              {t('workspaceNew.acceptDpa', { title: dpa.title })}
             </Label>
           </div>
         </CardContent>
@@ -133,7 +129,7 @@ export function CreateWorkspaceForm({ dpa }: { dpa: Dpa }) {
         type="submit"
         disabled={!accepted || busy || slug.length < 3 || name.trim().length < 2}
       >
-        {busy ? 'Creating…' : 'Create workspace'}
+        {busy ? t('workspaceNew.creating') : t('workspaceNew.submit')}
       </Button>
     </form>
   );

@@ -5,8 +5,12 @@ import { redirect } from 'next/navigation';
 import { safeNext } from '@/lib/safe-next';
 import { getMe, homePath } from '@/lib/session';
 import { SignInForm } from './sign-in-form';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Sign in' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.signIn') };
+}
 
 export default async function SignInPage({
   searchParams,
@@ -17,25 +21,22 @@ export default async function SignInPage({
   const next = safeNext(params.next);
   const me = await getMe();
   if (me) redirect(next ?? (await homePath(me)));
+  const t = await getT();
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-xl font-semibold">Sign in</h1>
-        <p className="text-sm text-muted-foreground">
-          Sessions end after 8 hours, or after 30 minutes without activity.
-        </p>
+        <h1 className="text-xl font-semibold">{t('signIn.title')}</h1>
+        <p className="text-sm text-muted-foreground">{t('signIn.sessionNote')}</p>
       </div>
-      {params.verified ? (
-        <Alert variant="success">Your email address is confirmed. You can sign in now.</Alert>
-      ) : null}
+      {params.verified ? <Alert variant="success">{t('signIn.verified')}</Alert> : null}
       <SignInForm next={next} />
       <p className="text-sm text-muted-foreground">
-        New here?{' '}
+        {t('signIn.newHere')}{' '}
         <Link
           className="text-primary underline"
           href={next ? `/sign-up?next=${encodeURIComponent(next)}` : '/sign-up'}
         >
-          Create an account
+          {t('signIn.createAccount')}
         </Link>
       </p>
     </div>

@@ -62,6 +62,9 @@ const schema = z.object({
   FILE_SCAN_TIMEOUT_MS: z.coerce.number().int().min(1000).default(120_000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
+  /** Port of the /health and /ready listener (0 turns it off). */
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(8081),
+
   /** Daily reminder scan, UTC (default 06:00 UTC). */
   REMINDER_CRON: z.string().min(9).default('0 6 * * *'),
   /** Hourly scan for time-critical governance deadlines (breach report 24 h and 6 h left), UTC. */

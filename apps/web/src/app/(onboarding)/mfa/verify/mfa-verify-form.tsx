@@ -4,9 +4,11 @@ import { Alert, Button, Input } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function MfaVerifyForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,8 +25,8 @@ export function MfaVerifyForm() {
     if (!result.ok) {
       setError(
         result.status === 400 || result.status === 401
-          ? 'That code is not valid.'
-          : describeError(result, 'We could not check the code.'),
+          ? t('mfa.codeInvalid')
+          : describeError(t, result, t('mfa.codeFailed')),
       );
       return;
     }
@@ -35,7 +37,7 @@ export function MfaVerifyForm() {
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      <Field id="code" label="Authenticator code">
+      <Field id="code" label={t('mfa.authenticatorCode')}>
         <Input
           id="code"
           name="code"
@@ -48,7 +50,7 @@ export function MfaVerifyForm() {
         />
       </Field>
       <Button type="submit" disabled={busy}>
-        {busy ? 'Checking…' : 'Verify'}
+        {busy ? t('mfa.checking') : t('mfa.verify')}
       </Button>
     </form>
   );

@@ -1,4 +1,5 @@
 import { LookupHasher } from '@dpdp/crypto';
+import { pingDatabase } from '@dpdp/database';
 import { Redis } from 'ioredis';
 import { createAuth, type Auth } from './auth.js';
 import { loadAuthEnv, type AuthEnv } from './env.js';
@@ -8,7 +9,10 @@ import { SmtpMailer, type Mailer } from './mailer.js';
 import { RedisRateLimiter } from './rate-limit.js';
 import { createComplianceRoutes } from './compliance-routes.js';
 import { createDashboardRoute } from './dashboard-routes.js';
+import { checkReadiness, type ReadinessReport } from './health.js';
 import { createReportRoutes } from './report-routes.js';
+import { createDocumentRoutes } from './document-routes.js';
+import { createLanguageRoutes } from './language-routes.js';
 import { createEvidenceLinksPort } from '@dpdp/compliance';
 import { createS3Storage, loadStorageConfig, type ObjectStorage } from '@dpdp/storage';
 import { createRoutes } from './routes.js';
@@ -21,6 +25,8 @@ export interface AuthServer {
   routes: readonly RouteDefinition[];
   /** Handles /api/auth/* (Better Auth) and the /api/v1 routes. */
   handle(request: Request): Promise<Response>;
+  /** Probes the database, Redis and the object store (GET /api/ready). Never throws. */
+  ready(): Promise<ReadinessReport>;
   close(): Promise<void>;
 }
 
@@ -76,6 +82,12 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
     }),
     ...createDashboardRoute({ evidence, now }),
     ...(options.extraRoutes ?? []),
+    ...createDocumentRoutes({
+      evidence,
+      now,
+      storage: () => (storage ??= createS3Storage(loadStorageConfig())),
+    }),
+    ...createLanguageRoutes({ now }),
   ];
   const router = createRouter({ auth, env, hasher }, allRoutes);
   return {
@@ -83,6 +95,14 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
     env,
     routes: allRoutes,
     handle: (request) => router.handle(request),
+    ready: () =>
+      checkReadiness({
+        database: () => pingDatabase(),
+        redis: async () => {
+          if ((await redis.ping()) !== 'PONG') throw new Error('unexpected_reply');
+        },
+        object_store: () => (storage ??= createS3Storage(loadStorageConfig())).ping(),
+      }),
     async close() {
       if (!options.redis) await redis.quit();
       if (!options.mailer && mailer instanceof SmtpMailer) mailer.close();

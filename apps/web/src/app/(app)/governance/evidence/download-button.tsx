@@ -2,11 +2,13 @@
 
 import { Button } from '@dpdp/ui';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
 /** Asks for a short-lived signed URL (the server refuses unless the scan is clean) and opens it. */
 export function DownloadButton({ evidenceId }: { evidenceId: string }) {
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="grid gap-1">
@@ -21,13 +23,13 @@ export function DownloadButton({ evidenceId }: { evidenceId: string }) {
             `/api/v1/evidence/${evidenceId}/download`,
           );
           if (!result.ok || !result.data) {
-            setError(governanceError(result, 'The file could not be downloaded.'));
+            setError(governanceError(t, result, t('governance.download.failed')));
             return;
           }
           window.open(result.data.url, '_blank', 'noopener,noreferrer');
         }}
       >
-        Download
+        {t('governance.download.button')}
       </Button>
       {error ? <span className="text-xs text-destructive">{error}</span> : null}
     </div>

@@ -5,10 +5,12 @@ import { Alert, Badge, Button } from '@dpdp/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 import { formatDateTime } from '@/lib/format';
 
 export function NotificationList({ items }: { items: Schemas['Notification'][] }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -19,7 +21,7 @@ export function NotificationList({ items }: { items: Schemas['Notification'][] }
     const result = await send('POST', `/api/v1/tenant/notifications/${id}/read`, {});
     setBusy(null);
     if (!result.ok) {
-      setError(describeError(result, 'We could not mark it as read.'));
+      setError(describeError(t, result, t('notifications.markFailed')));
       return;
     }
     router.refresh();
@@ -44,7 +46,7 @@ export function NotificationList({ items }: { items: Schemas['Notification'][] }
               <span className="text-xs text-muted-foreground">{formatDateTime(n.created_at)}</span>
             </div>
             {n.read_at ? (
-              <Badge variant="outline">Read</Badge>
+              <Badge variant="outline">{t('notifications.read')}</Badge>
             ) : (
               <Button
                 size="sm"
@@ -52,7 +54,7 @@ export function NotificationList({ items }: { items: Schemas['Notification'][] }
                 disabled={busy === n.id}
                 onClick={() => markRead(n.id)}
               >
-                Mark as read
+                {t('notifications.markRead')}
               </Button>
             )}
           </li>

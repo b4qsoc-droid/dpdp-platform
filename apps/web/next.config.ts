@@ -8,13 +8,19 @@ import type { NextConfig } from 'next';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 loadEnvConfig(repoRoot, process.env.NODE_ENV !== 'production', undefined, true);
 
+// The container image sets NEXT_OUTPUT=standalone (apps/web/Dockerfile): a self-contained server in
+// .next/standalone with only the files the build traced. Local `next start` and the e2e run are unchanged.
+const standalone = process.env.NEXT_OUTPUT === 'standalone';
+
 const config: NextConfig = {
+  ...(standalone ? { output: 'standalone' as const, outputFileTracingRoot: repoRoot } : {}),
   // The workspace packages ship TypeScript source.
   transpilePackages: [
     '@dpdp/auth',
     '@dpdp/crypto',
     '@dpdp/database',
     '@dpdp/governance',
+    '@dpdp/i18n',
     '@dpdp/shared-types',
     '@dpdp/ui',
   ],

@@ -144,6 +144,7 @@ describe('trial ending', () => {
       trialWindowHours: 72,
       requestTtlHours: 24,
       requestWindowHours: 6,
+      documentWindowDays: 14,
     });
   });
 });

@@ -176,6 +176,8 @@ model TemplateVersion {
   approvedAt   DateTime?      @map("approved_at")
   createdAt    DateTime       @default(now()) @map("created_at")
 
+  documentVersions DocumentVersion[]
+
   @@unique([templateId, version])
   @@map("template_versions")
 }
@@ -425,28 +427,44 @@ model Document {
   controlLinks DocumentControl[]
 
   @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@index([tenantId, reviewDueAt])
   @@map("documents")
 }
 
-/// Content and hash are immutable once approvedAt is set (trigger, migration 0002).
+/// Immutable once approvedAt is set; the only later change is the write-once publish stamp (trigger
+/// app_guard_document_version, migration 20261222090000). An uploaded file can be approved only once its
+/// scan is CLEAN. selfApproved must equal (approvedById = submittedById) (CHECK).
 model DocumentVersion {
-  id           String      @id @default(uuid(7)) @db.Uuid
-  tenantId     String      @map("tenant_id") @db.Uuid
-  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  documentId   String      @map("document_id") @db.Uuid
-  document     Document    @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
-  version      Int
-  /// Editable structured content (generated drafts) OR an uploaded file.
-  content      Json?
-  fileObjectId String?     @map("file_object_id") @db.Uuid
-  fileObject   FileObject? @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
-  contentHash  String      @map("content_hash")
-  changeNote   String?     @map("change_note")
-  effectiveAt  DateTime?   @map("effective_at")
-  createdById  String      @map("created_by_id") @db.Uuid
-  approvedById String?     @map("approved_by_id") @db.Uuid
-  approvedAt   DateTime?   @map("approved_at")
-  createdAt    DateTime    @default(now()) @map("created_at")
+  id                String           @id @default(uuid(7)) @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
+  tenant            Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  documentId        String           @map("document_id") @db.Uuid
+  document          Document         @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
+  version           Int
+  /// Editable structured content (generated drafts) OR an uploaded file, never both (CHECK).
+  content           Json?
+  fileObjectId      String?          @map("file_object_id") @db.Uuid
+  fileObject        FileObject?      @relation(fields: [tenantId, fileObjectId], references: [tenantId, id], onDelete: Restrict)
+  /// The approved template version a generated draft started from.
+  templateVersionId String?          @map("template_version_id") @db.Uuid
+  templateVersion   TemplateVersion? @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  /// SHA-256 hex of the content or the file. Empty only while an upload is not completed.
+  contentHash       String           @map("content_hash")
+  changeNote        String?          @map("change_note")
+  effectiveAt       DateTime?        @map("effective_at")
+  createdById       String           @map("created_by_id") @db.Uuid
+  submittedById     String?          @map("submitted_by_id") @db.Uuid
+  submittedAt       DateTime?        @map("submitted_at")
+  /// Approver and submitter are the same person (allowed only in a one-approver workspace, recorded).
+  selfApproved      Boolean          @default(false) @map("self_approved")
+  approvedById      String?          @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?        @map("approved_at")
+  publishedById     String?          @map("published_by_id") @db.Uuid
+  publishedAt       DateTime?        @map("published_at")
+  /// The reviewer's note when a submission is returned for changes.
+  reviewNote        String?          @map("review_note")
+  createdAt         DateTime         @default(now()) @map("created_at")
 
   @@unique([tenantId, id])
   @@unique([tenantId, documentId, version])

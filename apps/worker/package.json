@@ -14,17 +14,18 @@
     "@dpdp/compliance": "workspace:*",
     "@dpdp/database": "workspace:*",
     "@dpdp/governance": "workspace:*",
+    "@dpdp/logging": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "@dpdp/storage": "workspace:*",
     "bullmq": "6.7.15",
     "dotenv": "18.0.10",
     "ioredis": "6.2.0",
     "playwright-core": "1.66.0",
+    "tsx": "4.23.16",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "tsx": "4.23.16",
     "typescript": "6.0.3",
     "vite": "8.4.4",
     "vitest": "5.1.2"

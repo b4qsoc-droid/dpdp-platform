@@ -4,9 +4,10 @@ import { Alert, Button, Input } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey } from '@/lib/governance-client';
-import { IMPORT_CODE_LABEL } from '@/lib/governance-labels';
+import { IMPORT_CODE_LABEL_KEY, labelOf } from '@/lib/governance-labels';
 
 interface RowError {
   row: number;
@@ -20,6 +21,7 @@ interface RowError {
  * values are never echoed back).
  */
 export function ImportPanel({ columns }: { columns: readonly string[] }) {
+  const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export function ImportPanel({ columns }: { columns: readonly string[] }) {
     setRowErrors(null);
     setImported(null);
     if (!(file instanceof File) || file.size === 0) {
-      setError('Choose a CSV file first.');
+      setError(t('governance.import.chooseFile'));
       return;
     }
     setBusy(true);
@@ -52,7 +54,7 @@ export function ImportPanel({ columns }: { columns: readonly string[] }) {
         setRowErrors(details.errors);
         return;
       }
-      setError(governanceError(result, 'The file was not imported.'));
+      setError(governanceError(t, result, t('governance.import.failed')));
       return;
     }
     setImported(result.data.imported);
@@ -63,56 +65,54 @@ export function ImportPanel({ columns }: { columns: readonly string[] }) {
   return (
     <form onSubmit={onSubmit} className="grid gap-4" data-testid="import-form">
       <p className="text-sm text-muted-foreground">
-        A CSV file with a header row. Required columns: <strong>name</strong> and{' '}
-        <strong>asset_type</strong>. Optional:{' '}
-        {columns.filter((c) => c !== 'name' && c !== 'asset_type').join(', ')}. Up to 1000 rows and
-        1 MB. If any row fails, nothing is imported.
+        {t.rich(
+          'governance.import.intro',
+          { strong: (chunks) => <strong>{chunks}</strong> },
+          { optional: columns.filter((c) => c !== 'name' && c !== 'asset_type').join(', ') },
+        )}
       </p>
-      <Field id="import-file" label="CSV file">
+      <Field id="import-file" label={t('governance.import.file')}>
         <Input id="import-file" name="file" type="file" accept=".csv,text/csv" />
       </Field>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {imported !== null ? (
         <Alert variant="success" data-testid="import-done">
-          {imported} asset{imported === 1 ? '' : 's'} imported.
+          {t.plural('governance.import.done', imported)}
         </Alert>
       ) : null}
       {rowErrors ? (
         <Alert variant="destructive" data-testid="import-refused">
-          <p className="font-medium">
-            The file was refused and nothing was imported. {rowErrors.length} problem
-            {rowErrors.length === 1 ? '' : 's'} to fix:
-          </p>
+          <p className="font-medium">{t.plural('governance.import.refused', rowErrors.length)}</p>
           <table className="mt-2 w-full text-left text-sm">
             <thead>
               <tr>
                 <th scope="col" className="pr-4 font-medium">
-                  Row
+                  {t('governance.import.row')}
                 </th>
                 <th scope="col" className="pr-4 font-medium">
-                  Column
+                  {t('governance.import.column')}
                 </th>
                 <th scope="col" className="font-medium">
-                  Problem
+                  {t('governance.import.problem')}
                 </th>
               </tr>
             </thead>
             <tbody data-testid="import-errors">
               {rowErrors.map((e, i) => (
                 <tr key={i}>
-                  <td className="pr-4">{e.row === 0 ? 'Whole file' : e.row}</td>
+                  <td className="pr-4">{e.row === 0 ? t('governance.import.wholeFile') : e.row}</td>
                   <td className="pr-4">{e.column ?? '–'}</td>
-                  <td>{IMPORT_CODE_LABEL[e.code] ?? e.code}</td>
+                  <td>{labelOf(t, IMPORT_CODE_LABEL_KEY, e.code)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-xs">Row 1 is the header, so the first asset is row 2.</p>
+          <p className="mt-2 text-xs">{t('governance.import.headerNote')}</p>
         </Alert>
       ) : null}
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Importing…' : 'Import file'}
+          {busy ? t('governance.import.importing') : t('governance.import.submit')}
         </Button>
       </div>
     </form>

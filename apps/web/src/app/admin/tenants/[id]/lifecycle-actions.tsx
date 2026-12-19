@@ -5,14 +5,15 @@ import { Alert, Button, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
-const CATEGORIES: { value: Schemas['SuspensionCategory']; label: string }[] = [
-  { value: 'BILLING', label: 'Billing' },
-  { value: 'SECURITY', label: 'Security' },
-  { value: 'COMPLIANCE', label: 'Compliance' },
-  { value: 'CUSTOMER_REQUEST', label: 'Customer request' },
-  { value: 'OTHER', label: 'Other' },
+const CATEGORIES: Schemas['SuspensionCategory'][] = [
+  'BILLING',
+  'SECURITY',
+  'COMPLIANCE',
+  'CUSTOMER_REQUEST',
+  'OTHER',
 ];
 
 export function LifecycleActions({
@@ -22,6 +23,7 @@ export function LifecycleActions({
   tenantId: string;
   status: Schemas['TenantStatus'];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export function LifecycleActions({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not suspend the tenant.'));
+      setError(describeError(t, result, t('admin.lifecycle.suspendFailed')));
       return;
     }
     router.refresh();
@@ -49,7 +51,7 @@ export function LifecycleActions({
     const result = await send('POST', `/api/v1/admin/tenants/${tenantId}/reactivate`, {});
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not reactivate the tenant.'));
+      setError(describeError(t, result, t('admin.lifecycle.reactivateFailed')));
       return;
     }
     router.refresh();
@@ -60,18 +62,16 @@ export function LifecycleActions({
       <div className="grid gap-2">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <Button onClick={reactivate} disabled={busy} data-testid="reactivate">
-          Reactivate workspace
+          {t('admin.lifecycle.reactivate')}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          The status it had before the suspension is restored.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('admin.lifecycle.restoreHint')}</p>
       </div>
     );
   }
   if (status === 'CLOSED' || status === 'OFFBOARDING') {
     return (
       <p className="text-xs text-muted-foreground">
-        A {status} workspace cannot be suspended here.
+        {t('admin.lifecycle.cannotSuspend', { status })}
       </p>
     );
   }
@@ -80,8 +80,8 @@ export function LifecycleActions({
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Field
         id="reason-category"
-        label="Category"
-        hint="The only part of the reason the workspace's admins are told."
+        label={t('admin.lifecycle.category')}
+        hint={t('admin.lifecycle.categoryHint')}
       >
         <Select
           id="reason-category"
@@ -90,13 +90,13 @@ export function LifecycleActions({
           aria-describedby="reason-category-hint"
         >
           {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
+            <option key={c} value={c}>
+              {t(`admin.lifecycle.categories.${c}`)}
             </option>
           ))}
         </Select>
       </Field>
-      <Field id="reason" label="Reason (staff only)" hint="5 to 500 characters. No personal data.">
+      <Field id="reason" label={t('admin.lifecycle.reason')} hint={t('admin.lifecycle.reasonHint')}>
         <Textarea
           id="reason"
           name="reason"
@@ -107,7 +107,7 @@ export function LifecycleActions({
         />
       </Field>
       <Button type="submit" variant="destructive" disabled={busy}>
-        Suspend workspace
+        {t('admin.lifecycle.suspend')}
       </Button>
     </form>
   );

@@ -3,9 +3,11 @@
 import { Alert, Button } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function RevokeInvitationButton({ id, email }: { id: string; email: string }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -15,7 +17,7 @@ export function RevokeInvitationButton({ id, email }: { id: string; email: strin
     const result = await send('POST', `/api/v1/tenant/invitations/${id}/revoke`, {});
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not revoke it.'));
+      setError(describeError(t, result, t('team.revokeFailed')));
       return;
     }
     router.refresh();
@@ -28,9 +30,9 @@ export function RevokeInvitationButton({ id, email }: { id: string; email: strin
         variant="outline"
         onClick={revoke}
         disabled={busy}
-        aria-label={`Revoke invitation for ${email}`}
+        aria-label={t('team.revokeLabel', { email })}
       >
-        Revoke
+        {t('team.revoke')}
       </Button>
     </div>
   );

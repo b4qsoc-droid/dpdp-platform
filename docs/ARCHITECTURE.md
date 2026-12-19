@@ -124,13 +124,15 @@ dpdp-platform/
 │  ├─ database/            Prisma schema (multi-file), migrations, RLS, withTenant & audit writers  [created]
 │  ├─ auth/                Better Auth, sessions + MFA, tenant/API-key/site-key resolution, RBAC, route layer  [created]
 │  ├─ crypto/              Envelope encryption (KMS interface), lookup HMACs, API key format  [created]
+│  ├─ logging/             Structured JSON logs, request_id, redaction of secrets and personal data  [created]
 │  ├─ shared-types/        Types generated from docs/openapi.yaml, error envelope, pagination, event catalogue  [created]
 │  ├─ ui/                  Design system on shadcn/ui + Tailwind (@dpdp/ui)  [created]
+│  ├─ i18n/                Language list (Eighth Schedule, platform approval), catalogues/translator, locale negotiation, notice-locale helpers (M35)  [created]
 │  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
 │  ├─ privacy/             Privacy centre, rights, grievances, nominations (D2)
 │  ├─ web-sdk/             Browser SDK (versioned, framework-free) (D2)
 │  ├─ governance/          Inventory, RoPA, retention, erasure, vendors, risk, breach (D3)
-│  ├─ compliance/          Catalogue import, assessments, controls, tasks, readiness (M27, M36, M37, M40)  [created]; evidence, reports later (D1/D3)
+│  ├─ compliance/          Catalogue import, assessments, controls, tasks, readiness, reports, documents (M27, M28, M34, M36, M37, M40)  [created]; evidence later (D3)
 │  └─ integrations/        Connector framework, webhook signing, credential vault access (D1)
 ├─ templates/              GRC-approved template content (25 essential templates)
 ├─ tests/                  e2e (Playwright), cross-package integration, security smoke
@@ -217,6 +219,10 @@ preflight). `packages/auth/src/cors.ts`:
 | `dpdp_app`      | web + worker tenant workloads | RLS-filtered tenant tables. Ledgers are SELECT/INSERT only. Reference data is read-only.                          |
 | `dpdp_auth`     | Better Auth                   | identity tables only (users, sessions, accounts, verifications, two_factors)                                      |
 | `dpdp_platform` | Super Admin console           | tenants, subscriptions, entitlements, support grants, invitations, plans, catalogue. **No** tenant business data. |
+
+In the staging compose file the migration role is `dpdp_migrator` instead: it owns the database and the `public` schema,
+runs `prisma migrate deploy` in a one-shot container, and is **not** a superuser (cannot create roles or databases, does not
+bypass RLS). Local Docker keeps `dpdp_owner` as a superuser. The web and worker never receive the migrator's password.
 
 ### 5.4 Background jobs (BullMQ on Redis, `noeviction`)
 
@@ -349,7 +355,8 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
 - **Flow:** sign-up → verify email → sign-in → TOTP setup (MFA roles) → terms → create workspace → workspace home. Staff
   without a workspace go to `/admin`. A `next` parameter is accepted only if it is a path inside the app (`safe-next.ts`).
 - **Security headers** come from `src/proxy.ts`: CSP with a per-request nonce and `'strict-dynamic'` (no
-  `'unsafe-inline'` for scripts; `style-src` uses the nonce too), `frame-ancestors 'none'`, `base-uri 'none'`,
+  `'unsafe-inline'` for scripts; `style-src` uses the nonce too), `connect-src 'self'` plus the object store's origin
+  (`S3_ENDPOINT`, else `https://*.s3.<S3_REGION>.amazonaws.com`) for signed document uploads, `frame-ancestors 'none'`, `base-uri 'none'`,
   `no-referrer`, `nosniff`, COOP/CORP, Permissions-Policy, HSTS when `APP_BASE_URL` is https. The nonce requires
   dynamic rendering (the root layout calls `connection()`), so pages are not statically cached.
 - **CSRF:** cookies are HttpOnly, SameSite=Lax, Secure in production; a cookie-authenticated write must carry
@@ -359,6 +366,15 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
 - **webpack, not Turbopack:** the workspace packages use NodeNext `./x.js` specifiers for `.ts` files, which Turbopack
   cannot resolve. `next.config.ts` sets `resolve.extensionAlias` and `transpilePackages`; `@next/env` loads the repository
   `.env` (with `forceReload`).
+- **Translation-ready UI (M35).** Every visible string comes from `messages/en.json` (English is the source catalogue)
+  through `getT()` (server, `src/i18n/server.ts`) or `useT()` (client, `src/i18n/client.tsx`); `t.rich` renders
+  `<tag>…</tag>` markers as React elements, never as HTML. The UI locale is negotiated per request (cookie `dpdp_locale`,
+  then `Accept-Language`) among `UI_LOCALES`: platform-APPROVED languages that have a catalogue, so English only today, and
+  `<html lang>` follows it. The ESLint rule `dpdp/no-hardcoded-ui-strings` (`apps/web/eslint/`) fails on new prose in JSX
+  text, string attributes such as `title`/`placeholder`/`aria-label`, and `setError('…')`-style calls in `src/`; the Vitest
+  suite (`apps/web/test/`) fails on a `t('…')` key, `*_KEY` table value or plural missing from the catalogue, and checks
+  that an unknown key throws. API error messages are English: the UI shows them only while it is in English, and otherwise
+  shows its own translated fallback (`describeError`).
 - **Empty states** say what is not built yet (privacy modules); no figure is shown that is not read from the API.
 - **Tests:** Playwright (`apps/web/e2e`) runs the production build with the worker, against `dpdp_test_e2e`, Redis db 3 and
   port 13100: onboarding, invitations and role limits, the Super Admin console, and security (CSP, cookies, CSRF, CORS,
@@ -399,6 +415,65 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
   (events `assessment.started`, `control.status_changed`, `task.status_changed`, `readiness.snapshot_created`).
 - **Web.** `/compliance` (overview, questionnaire, controls + detail, tasks, readiness). With no approved catalogue and no
   assessment the module shows only "No approved catalogue loaded yet".
+
+### 5.12 Policies and documents (M28, `packages/compliance/src/documents`)
+
+The platform writes **no policy or template text**. Templates are imported exactly as the GRC owner supplies them; tests
+use synthetic `TEST-TEMPLATE-*` content.
+
+- **Template library (platform staff).** `POST /admin/templates` imports one Markdown version of a template code as `DRAFT`
+  (`catalogue.manage`, SUPER_ADMIN). The only placeholders are the _content_ ones, filled when a draft is generated
+  (`organisation_name`, `responsible_owner`, `scope`, `references`), and the _record_ ones, filled from the document's
+  record when a version is approved (`version`, `approval_date`, `effective_date`, `review_date`); any other name, or a stray
+  `{{`/`}}`, is refused (`422 invalid_template` with every issue). Approval needs `confirm_grc_approval: true`; an approved
+  version is immutable in the database (trigger) and `RETIRED` is final. Each template maps to control-definition codes;
+  the mapping only _suggests_ links to workspaces.
+- **Tenant documents.** A document is either generated from an approved template version (an editable Markdown draft;
+  `organisation_name` comes from the tenant profile's legal name, else the workspace name; the others from the form) or an
+  upload of the client's own approved document: a signed PUT to the quarantine bucket, then `upload-complete` (size and
+  type checked from the stored bytes), then the malware-scan queue; a file version can be approved or downloaded only once
+  its scan is `CLEAN` (enforced by the trigger too). Each document has an owner, a review date and a version history.
+- **Workflow.** DRAFT → submit (content placeholders must be filled) → IN_REVIEW → approve or return with a note →
+  APPROVED → publish (the previous published version becomes SUPERSEDED) → … → ARCHIVED (final). Approvers are active
+  `CLIENT_ADMIN` + `PRIVACY_OFFICER` members: with more than one, the submitter may not approve (`409
+approver_must_differ`); with one, self-approval needs `confirm_self_approval: true` and is recorded (`self_approved`).
+  At approval the record placeholders are filled into the stored body and its SHA-256 is recorded; the approved row never
+  changes again (only its write-once publish stamp is set).
+- **Controls.** `PUT /documents/{id}/controls` links controls of the workspace's assessment. **A link never changes a
+  control's status and is not evidence**; the UI says so on the document list, the editor and the links panel. Verifying a
+  control stays the reviewed path of §5.11.
+- **Exports and reminders.** PDF and Markdown of an approved version are report jobs (`ReportType DOCUMENT`, formats `PDF`
+  / `MARKDOWN`) made by the reports worker (`report.requested`, `report_type` `DOCUMENT_PDF` / `DOCUMENT_MARKDOWN`).
+  The daily reminder sweep sends `document_review_due` to the owner (else the client admins) 14 days before the review
+  date, once per review date.
+- **RBAC.** Module `compliance` (entitlement `module.compliance`): create/update for authors, `approve` for approving,
+  returning, publishing and archiving, `export` for downloads; `DEPARTMENT_OWNER` works only on documents they own; an
+  `AUDITOR` reads under an audit scope. Cross-tenant ids answer 404. Audit metadata holds ids, enums and counts (no text,
+  no hashes).
+- **Web.** `/documents` (list, filter), `/documents/new` (template or upload), `/documents/[id]` (details, editor, preview
+  rendered from parsed blocks as text nodes, workflow, file and scan state, control links, downloads, history),
+  `/admin/templates` (import, view text, approve with the GRC confirmation, retire, control mapping).
+
+### 5.13 Languages and the notice-locale contract (M35, `packages/i18n`)
+
+- **Platform languages.** `PLATFORM_LANGUAGES` lists English (`en-IN`, `APPROVED`) and the 22 Eighth Schedule languages
+  (`NOT_YET_AVAILABLE`). A language becomes `APPROVED` only by a code change once its catalogue has been translated and
+  reviewed; Phase 1 ships English only. Names are shown in English.
+- **Tenant settings.** `GET/PUT/DELETE /tenant/languages[/{locale}]` (`tenant_admin`; changes by CLIENT_ADMIN). Only an
+  APPROVED language can be enabled (`409 language_not_available`); the default (`tenant_profiles.default_locale`, else
+  `en-IN`) is always enabled and cannot be disabled (`409 default_language`). Rows live in `tenant_languages` (RLS).
+- **Contract for D2's versioned notices (`notice_versions.locale`).** D2 uses these helpers and adds no locale logic of
+  its own. `TenantLocaleSettings` = `{ defaultLocale: tenant_profiles.default_locale, enabledLocales: tenant_languages
+locales where is_approved }`, read inside `withTenant`.
+  - `usableTenantLocales(settings)`: the locales the tenant may publish in and show, default first; a language the
+    platform does not (or no longer) approve is never included.
+  - `assertNoticeLocale(locale, settings)`: call before creating a notice version; returns the canonical tag to store
+    (`normalizeLocale`) or throws `NoticeLocaleError` (`invalid_locale`, `language_not_available`,
+    `language_not_enabled`), which the route maps to 400/409.
+  - `noticeLocalesForDataPrincipal(settings, publishedLocales, { requested, acceptLanguage })`: which published version a
+    Data Principal sees (explicit choice, then `Accept-Language`, then the tenant default), or `null` when no usable
+    locale is published. It is built on `negotiateLocale`, the same negotiation the web UI uses.
+  - Notice text is the tenant's content; the platform supplies no translation of it.
 
 ---
 
@@ -504,3 +579,10 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 India-region hosting is preferred for staging and production. Confirm contractual and sector
 obligations.
+
+**Staging operations (hosting not decided).** Provider-neutral Docker images for the web app, the worker and the migration job
+(`apps/web/Dockerfile`, `apps/worker/Dockerfile`, `packages/database/Dockerfile`), a Compose stack (`infrastructure/staging/`),
+liveness and readiness endpoints (`GET /api/health`, `GET /api/ready`; the worker serves `/health` and `/ready` on
+`WORKER_HEALTH_PORT`), structured redacted JSON logs (`packages/logging`), encrypted backup and restore scripts with a restore
+drill (`infrastructure/backup/`), and `docs/RUNBOOK.md`. `pnpm release:check` runs every gate and builds the images; CI scans the
+images and Dockerfiles with Trivy and fails the build on a high or critical finding that has a fix.

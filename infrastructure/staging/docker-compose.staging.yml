@@ -1,0 +1,308 @@
+# DPDP Platform: STAGING stack. Provider-neutral: runs on any host with Docker Compose.
+# Hosting is not decided (TBD): there is no cloud-specific configuration here.
+#
+#   cp infrastructure/staging/.env.staging.example .env.staging   # then fill it in, or:
+#   infrastructure/staging/generate-env.sh                        # random secrets, local defaults
+#   docker compose -f infrastructure/staging/docker-compose.staging.yml --env-file .env.staging up -d
+#
+# Start-up order: postgres, redis, objectstore, clamav healthy -> `migrate` runs once as dpdp_migrator
+# and exits 0 -> web and worker start as dpdp_app (and dpdp_auth / dpdp_platform for the web).
+# No datastore publishes a host port. Only the web app does, on WEB_BIND:WEB_PORT.
+# Every secret comes from the env file; each service gets only what it needs.
+
+name: dpdp-staging
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  cap_drop: ['ALL']
+  logging:
+    driver: json-file
+    options: { max-size: '20m', max-file: '5' }
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:18.7-alpine3.25
+    # The image's own entrypoint needs these capabilities to drop to the postgres user.
+    cap_drop: []
+    cap_add: ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set in the env file}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?set in the env file}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in the env file}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+      DPDP_MIGRATOR_DB_PASSWORD: ${DPDP_MIGRATOR_DB_PASSWORD:?set in the env file}
+      DPDP_APP_DB_PASSWORD: ${DPDP_APP_DB_PASSWORD:?set in the env file}
+      DPDP_AUTH_DB_PASSWORD: ${DPDP_AUTH_DB_PASSWORD:?set in the env file}
+      DPDP_PLATFORM_DB_PASSWORD: ${DPDP_PLATFORM_DB_PASSWORD:?set in the env file}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    networks: [backend]
+
+  redis:
+    <<: *hardening
+    image: redis:8.6.10-alpine3.23
+    # The image's own entrypoint chowns its data directory and drops to the redis user.
+    cap_drop: ['ALL']
+    cap_add: ['CHOWN', 'SETGID', 'SETUID']
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?set in the env file}
+      - --appendonly
+      - 'yes'
+      # Required by BullMQ: never evict queue keys.
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis-data:/data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set in the env file}
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD}" --no-auth-warning ping | grep PONG']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
+  objectstore:
+    <<: *hardening
+    # RustFS: S3-compatible. TBD: hosting (a managed India-region S3 service replaces it).
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:?set in the env file}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?set in the env file}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ENABLE: 'false'
+    volumes:
+      - objectstore-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'nc -z 127.0.0.1 9000 || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+
+  # One-shot: creates the three private buckets and sets the quarantine bucket's CORS rule (idempotent).
+  # Document uploads (M28) are PUT by the browser, from APP_BASE_URL's origin, to a signed URL in the
+  # quarantine bucket; without this rule every upload fails. Fails the deploy if the rule cannot be set.
+  objectstore-init:
+    image: amazon/aws-cli:2.32.5
+    depends_on:
+      objectstore: { condition: service_healthy }
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set in the env file}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in the env file}
+      AWS_DEFAULT_REGION: ${S3_REGION:-ap-south-1}
+      BUCKETS: ${S3_BUCKET_EVIDENCE:?set in the env file} ${S3_BUCKET_QUARANTINE:?set in the env file} ${S3_BUCKET_REPORTS:?set in the env file}
+      QUARANTINE: ${S3_BUCKET_QUARANTINE:?set in the env file}
+      APP_BASE_URL: ${APP_BASE_URL:?set in the env file}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -e
+        for b in $$BUCKETS; do
+          if aws --endpoint-url http://objectstore:9000 s3api head-bucket --bucket "$$b" 2>/dev/null; then
+            echo "bucket $$b exists"
+          else
+            aws --endpoint-url http://objectstore:9000 s3api create-bucket --bucket "$$b"
+            echo "bucket $$b created"
+          fi
+        done
+        # The browser's Origin is scheme://host[:port]: drop any path or trailing slash from APP_BASE_URL.
+        origin=$$(printf '%s' "$$APP_BASE_URL" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*#\1#')
+        case "$$origin" in
+          http://*|https://*) ;;
+          *) echo "APP_BASE_URL is not an http(s) URL; cannot set the upload CORS rule" >&2; exit 1 ;;
+        esac
+        printf '{"CORSRules":[{"AllowedOrigins":["%s"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}' "$$origin" > /tmp/cors.json
+        aws --endpoint-url http://objectstore:9000 s3api put-bucket-cors --bucket "$$QUARANTINE" --cors-configuration file:///tmp/cors.json
+        echo "CORS on $$QUARANTINE: PUT from $$origin"
+    restart: 'no'
+    networks: [backend]
+
+  clamav:
+    <<: *hardening
+    # Malware scanning of uploads. Needs about 3 GB RAM and a few minutes to load signatures on first start.
+    image: clamav/clamav:1.5.5
+    # The image's own entrypoint needs to drop to the clamav user.
+    cap_drop: []
+    cap_add: ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID']
+    volumes:
+      - clamav-data:/var/lib/clamav
+    networks: [backend]
+
+  # One-shot, as dpdp_migrator: prisma migrate deploy, then the reference data (plans, agreement
+  # versions) from templates/reference/$REFERENCE_DATA_SET (idempotent; see templates/reference/README.md).
+  # Exits 0 when both succeeded; web and worker start only then. Re-run on every deploy:
+  #   docker compose ... run --rm migrate
+  migrate:
+    image: ${MIGRATE_IMAGE:?set in the env file}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_MIGRATION_URL: postgresql://dpdp_migrator:${DPDP_MIGRATOR_DB_PASSWORD:?set in the env file}@postgres:5432/${POSTGRES_DB}
+      REFERENCE_DATA_SET: ${REFERENCE_DATA_SET:?set in the env file}
+    command:
+      - sh
+      - -c
+      - node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx scripts/seed-reference.ts
+    restart: 'no'
+    security_opt: ['no-new-privileges:true']
+    cap_drop: ['ALL']
+    networks: [backend]
+
+  web:
+    <<: *hardening
+    image: ${WEB_IMAGE:?set in the env file}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore-init: { condition: service_completed_successfully }
+    environment:
+      NODE_ENV: production
+      APP_BASE_URL: ${APP_BASE_URL:?set in the env file}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set in the env file}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set in the env file}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set in the env file}
+      SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-28800}
+      SESSION_IDLE_TIMEOUT_SECONDS: ${SESSION_IDLE_TIMEOUT_SECONDS:-1800}
+      DATABASE_URL: postgresql://dpdp_app:${DPDP_APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_AUTH_URL: postgresql://dpdp_auth:${DPDP_AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_PLATFORM_URL: postgresql://dpdp_platform:${DPDP_PLATFORM_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      S3_ENDPOINT: ${S3_ENDPOINT:?set in the env file}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET_EVIDENCE: ${S3_BUCKET_EVIDENCE:-dpdp-evidence}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE:-dpdp-quarantine}
+      S3_BUCKET_REPORTS: ${S3_BUCKET_REPORTS:-dpdp-reports}
+      S3_SIGNED_URL_TTL_SECONDS: ${S3_SIGNED_URL_TTL_SECONDS:-300}
+      SMTP_HOST: ${SMTP_HOST:?set in the env file}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:?set in the env file}
+      ENCRYPTION_MASTER_KEY_V1: ${ENCRYPTION_MASTER_KEY_V1:?set in the env file}
+      ENCRYPTION_ACTIVE_KEY_VERSION: ${ENCRYPTION_ACTIVE_KEY_VERSION:-1}
+      ALLOW_LOCAL_MASTER_KEY: ${ALLOW_LOCAL_MASTER_KEY:-false}
+      LOOKUP_HMAC_KEY: ${LOOKUP_HMAC_KEY:?set in the env file}
+      RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-10}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000'
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache
+    networks: [backend]
+
+  worker:
+    <<: *hardening
+    image: ${WORKER_IMAGE:?set in the env file}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore-init: { condition: service_completed_successfully }
+      clamav: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      APP_BASE_URL: ${APP_BASE_URL:?set in the env file}
+      DATABASE_URL: postgresql://dpdp_app:${DPDP_APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      S3_ENDPOINT: ${S3_ENDPOINT:?set in the env file}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      S3_BUCKET_EVIDENCE: ${S3_BUCKET_EVIDENCE:-dpdp-evidence}
+      S3_BUCKET_QUARANTINE: ${S3_BUCKET_QUARANTINE:-dpdp-quarantine}
+      S3_BUCKET_REPORTS: ${S3_BUCKET_REPORTS:-dpdp-reports}
+      S3_SIGNED_URL_TTL_SECONDS: ${S3_SIGNED_URL_TTL_SECONDS:-300}
+      SMTP_HOST: ${SMTP_HOST:?set in the env file}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:?set in the env file}
+      FILE_SCANNER: ${FILE_SCANNER:-clamav}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: '3310'
+      ENCRYPTION_MASTER_KEY_V1: ${ENCRYPTION_MASTER_KEY_V1:?set in the env file}
+      ENCRYPTION_ACTIVE_KEY_VERSION: ${ENCRYPTION_ACTIVE_KEY_VERSION:-1}
+      ALLOW_LOCAL_MASTER_KEY: ${ALLOW_LOCAL_MASTER_KEY:-false}
+      LOOKUP_HMAC_KEY: ${LOOKUP_HMAC_KEY:?set in the env file}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_HEALTH_PORT: '8081'
+      # Chromium (PDF reports) writes its profile and crash database under $HOME. The root filesystem is
+      # read-only, so HOME is the tmpfs.
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks: [backend]
+
+  # Optional: capture outgoing mail instead of sending it (synthetic data only).
+  #   docker compose ... --profile mail-capture up -d      with SMTP_HOST=mailpit SMTP_PORT=1025
+  mailpit:
+    <<: *hardening
+    image: axllent/mailpit:v1.35.1
+    profiles: ['mail-capture']
+    ports:
+      - '127.0.0.1:${MAILPIT_UI_PORT:-18025}:8025'
+    networks: [backend]
+
+  # Operations tooling, run on demand (profile `ops`): backups and restore. See docs/RUNBOOK.md.
+  #   docker compose ... --profile ops run --rm ops backup-postgres
+  ops:
+    profiles: ['ops']
+    build:
+      context: ../backup
+      dockerfile: Dockerfile
+    image: dpdp-ops:local
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGHOST: postgres
+      PGPORT: '5432'
+      PGDATABASE: ${POSTGRES_DB}
+      # Backups and restore administration use the migrator (owner of every table, so pg_dump sees all
+      # rows) and the bootstrap admin (creates the scratch database for a restore test).
+      PGUSER: dpdp_migrator
+      PGPASSWORD: ${DPDP_MIGRATOR_DB_PASSWORD}
+      ADMIN_PGUSER: ${POSTGRES_ADMIN_USER}
+      ADMIN_PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_KEEP: ${BACKUP_KEEP:-}
+      S3_ENDPOINT: http://objectstore:9000
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION:-ap-south-1}
+      S3_BUCKETS: ${S3_BUCKET_EVIDENCE:-dpdp-evidence} ${S3_BUCKET_QUARANTINE:-dpdp-quarantine} ${S3_BUCKET_REPORTS:-dpdp-reports}
+    volumes:
+      - backups:/backups
+      # The age PRIVATE key, only when restoring. Mount it for that one command:
+      #   docker compose ... run --rm -v /secure/path/key.txt:/run/age-identity:ro ops restore-postgres ...
+    networks: [backend]
+
+networks:
+  backend:
+
+volumes:
+  postgres-data:
+  redis-data:
+  objectstore-data:
+  clamav-data:
+  backups:

@@ -4,6 +4,7 @@ import type { Schemas } from '@dpdp/shared-types';
 import { Alert, Button, Checkbox, Input, Label, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 type Question = Schemas['AssessmentQuestion'];
@@ -47,6 +48,7 @@ export function Questionnaire({
   questions: Question[];
   readOnly: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => initial(questions));
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export function Questionnaire({
     });
     setBusy(false);
     if (!result.ok || !result.data) {
-      setError(describeError(result, 'We could not save the answers.'));
+      setError(describeError(t, result, t('assessment.saveFailed')));
       return;
     }
     setSaved(result.data);
@@ -78,9 +80,11 @@ export function Questionnaire({
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {saved ? (
         <Alert variant="success" data-testid="answers-saved">
-          Saved. {saved.controls.applicable} controls apply, {saved.controls.undetermined} are not
-          yet determined, {saved.controls.not_applicable_proposed} are proposed as not applicable (a
-          privacy officer or client admin approves those with a written rationale).
+          {t('assessment.saved', {
+            applicable: saved.controls.applicable,
+            undetermined: saved.controls.undetermined,
+            proposed: saved.controls.not_applicable_proposed,
+          })}
         </Alert>
       ) : null}
       {questions.map((q) => {
@@ -98,9 +102,9 @@ export function Questionnaire({
                 disabled={readOnly}
                 onChange={(e) => set(e.target.value)}
               >
-                <option value="">Not answered</option>
-                <option value="true">Yes</option>
-                <option value="false">No</option>
+                <option value="">{t('assessment.notAnswered')}</option>
+                <option value="true">{t('common.yes')}</option>
+                <option value="false">{t('common.no')}</option>
               </Select>
             ) : q.answer_type === 'SINGLE_CHOICE' ? (
               <Select
@@ -109,7 +113,7 @@ export function Questionnaire({
                 disabled={readOnly}
                 onChange={(e) => set(e.target.value)}
               >
-                <option value="">Not answered</option>
+                <option value="">{t('assessment.notAnswered')}</option>
                 {(q.options ?? []).map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -161,7 +165,7 @@ export function Questionnaire({
       {readOnly ? null : (
         <div>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save answers'}
+            {busy ? t('common.saving') : t('assessment.save')}
           </Button>
         </div>
       )}

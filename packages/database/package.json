@@ -20,6 +20,7 @@
     "db:studio": "prisma studio",
     "db:verify-security": "tsx scripts/verify-security.ts",
     "db:seed": "tsx scripts/seed-reference-data.ts",
+    "db:seed-reference": "tsx scripts/seed-reference.ts",
     "db:grant-staff": "tsx scripts/grant-platform-staff.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

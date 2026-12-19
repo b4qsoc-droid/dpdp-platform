@@ -24,12 +24,17 @@ export interface ReportRequestParams {
 }
 
 export type BuiltContent =
-  { kind: 'csv'; text: string; rowCount: number } | { kind: 'html'; html: string };
+  | { kind: 'csv'; text: string; rowCount: number }
+  | { kind: 'html'; html: string }
+  /** UTF-8 text stored as it is (a document's Markdown). */
+  | { kind: 'text'; text: string };
 
 export interface BuiltReport {
   content: BuiltContent;
   /** Shown with the report and stored on the snapshot. */
   limitations: string;
+  /** Download name, when the builder knows a better one than `<slug>-<date>.<ext>`. */
+  fileName?: string;
 }
 
 const AUDIT_PAGE = 2000;

@@ -3,9 +3,11 @@
 import { Alert, Button } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function AcceptInvitation({ token }: { token: string }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -20,10 +22,10 @@ export function AcceptInvitation({ token }: { token: string }) {
       setBusy(false);
       setError(
         result.status === 404
-          ? 'This invitation is not valid for the account you are signed in with. Sign in with the invited email address.'
+          ? t('acceptInvitation.wrongAccount')
           : result.status === 409
-            ? 'This invitation has expired, was revoked, or was already used. Ask your admin for a new one.'
-            : describeError(result, 'We could not accept the invitation.'),
+            ? t('acceptInvitation.expired')
+            : describeError(t, result, t('acceptInvitation.failed')),
       );
       return;
     }
@@ -32,12 +34,7 @@ export function AcceptInvitation({ token }: { token: string }) {
     });
     setBusy(false);
     if (!selected.ok) {
-      setError(
-        describeError(
-          selected,
-          'You joined, but we could not open the workspace. Open it from the list.',
-        ),
-      );
+      setError(describeError(t, selected, t('acceptInvitation.joinedNotOpened')));
       router.push('/workspaces');
       return;
     }
@@ -49,7 +46,7 @@ export function AcceptInvitation({ token }: { token: string }) {
     <div className="grid gap-3">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Button onClick={accept} disabled={busy}>
-        {busy ? 'Joining…' : 'Accept invitation'}
+        {busy ? t('acceptInvitation.joining') : t('acceptInvitation.accept')}
       </Button>
     </div>
   );

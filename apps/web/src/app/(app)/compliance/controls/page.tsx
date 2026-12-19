@@ -18,13 +18,17 @@ import Link from 'next/link';
 import { AccessDenied } from '@/components/access-denied';
 import { ApplicabilityBadge, StatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
-import { loadCompliance, memberNames, STATUS_LABEL } from '@/lib/compliance';
+import { loadCompliance, memberNames, STATUS_LABEL_KEY } from '@/lib/compliance';
 import { formatDate } from '@/lib/format';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Controls' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.controls') };
+}
 
-const STATUSES = Object.keys(STATUS_LABEL) as Array<Schemas['ControlStatus']>;
+const STATUSES = Object.keys(STATUS_LABEL_KEY) as Array<Schemas['ControlStatus']>;
 
 export default async function ControlsPage({
   searchParams,
@@ -33,6 +37,7 @@ export default async function ControlsPage({
 }) {
   await requireWorkspace();
   const compliance = await loadCompliance();
+  const t = await getT();
   if (compliance.state !== 'ready') return null;
   const { status } = await searchParams;
   const filter = STATUSES.find((s) => s === status);
@@ -43,26 +48,23 @@ export default async function ControlsPage({
     ),
     memberNames(),
   ]);
-  if (!controls.data) return <AccessDenied what="the controls" />;
+  if (!controls.data) return <AccessDenied what={t('controls.theControls')} />;
   const list = controls.data.data;
 
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-2xl font-semibold">Controls</h1>
-        <p className="text-sm text-muted-foreground">
-          The controls your answers produced. A status is entered and reviewed by people in this
-          workspace; &quot;Verified&quot; needs accepted evidence.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('compliance.tabs.controls')}</h1>
+        <p className="text-sm text-muted-foreground">{t('controls.intro')}</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
+      <div className="flex flex-wrap gap-2 text-sm" aria-label={t('controls.filterByStatus')}>
         <Link href="/compliance/controls">
-          <Badge variant={filter ? 'outline' : 'default'}>All</Badge>
+          <Badge variant={filter ? 'outline' : 'default'}>{t('controls.all')}</Badge>
         </Link>
         {STATUSES.map((s) => (
           <Link key={s} href={`/compliance/controls?status=${s}`}>
-            <Badge variant={filter === s ? 'default' : 'outline'}>{STATUS_LABEL[s]}</Badge>
+            <Badge variant={filter === s ? 'default' : 'outline'}>{t(STATUS_LABEL_KEY[s])}</Badge>
           </Link>
         ))}
       </div>
@@ -70,25 +72,25 @@ export default async function ControlsPage({
       <Card>
         <CardHeader>
           <CardTitle>
-            {list.length} control{list.length === 1 ? '' : 's'}
-            {controls.data.next_cursor ? ' (first 100 shown)' : ''}
+            {t.plural('controls.count', list.length)}
+            {controls.data.next_cursor ? ` ${t('common.first100')}` : ''}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (
-            <EmptyState title={filter ? 'No controls with this status' : 'No controls yet'}>
-              {filter ? null : 'Start an assessment from the overview to create them.'}
+            <EmptyState title={filter ? t('controls.noneWithStatus') : t('controls.noneYet')}>
+              {filter ? null : t('controls.noneYetHint')}
             </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Control</TableHead>
-                  <TableHead>Rule 6</TableHead>
-                  <TableHead>Applies?</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Due</TableHead>
+                  <TableHead>{t('controls.col.control')}</TableHead>
+                  <TableHead>{t('controls.col.rule6')}</TableHead>
+                  <TableHead>{t('controls.col.applies')}</TableHead>
+                  <TableHead>{t('controls.col.status')}</TableHead>
+                  <TableHead>{t('controls.col.owner')}</TableHead>
+                  <TableHead>{t('controls.col.due')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-testid="control-rows">
@@ -103,7 +105,10 @@ export default async function ControlsPage({
                       </Link>
                       <div className="text-xs text-muted-foreground">
                         {c.title}
-                        {c.is_mandatory ? ' · mandatory' : ' · optional'}
+                        {' · '}
+                        {c.is_mandatory
+                          ? t('controls.mandatoryLower')
+                          : t('controls.optionalLower')}
                       </div>
                     </TableCell>
                     <TableCell>{c.rule6_clause ?? '–'}</TableCell>
@@ -115,8 +120,8 @@ export default async function ControlsPage({
                     </TableCell>
                     <TableCell>
                       {c.owner_user_id
-                        ? (names.get(c.owner_user_id) ?? 'A team member')
-                        : 'Unassigned'}
+                        ? (names.get(c.owner_user_id) ?? t('common.aTeamMember'))
+                        : t('common.unassigned')}
                     </TableCell>
                     <TableCell>{formatDate(c.due_at)}</TableCell>
                   </TableRow>
