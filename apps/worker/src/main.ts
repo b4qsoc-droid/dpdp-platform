@@ -4,7 +4,7 @@
  * Needs Postgres (DATABASE_URL, role dpdp_app), Redis (REDIS_URL) and SMTP (Mailpit locally).
  */
 import { SmtpMailer } from '@dpdp/auth';
-import { createInterimScanRecorder } from './files/recorder.js';
+import { governanceScanRecorder } from './files/recorder.js';
 import { ClamAvScanner } from './files/clamav.js';
 import { createChromiumPdfRenderer } from './pdf.js';
 import { storageFromEnv } from './storage.js';
@@ -45,8 +45,7 @@ if (env.S3_ENDPOINT || env.S3_BUCKET_REPORTS) {
     collaborators.files = {
       storage,
       scanner: new ClamAvScanner(env.CLAMAV_HOST, env.CLAMAV_PORT, env.FILE_SCAN_TIMEOUT_MS),
-      // Interim until D3's @dpdp/governance is merged; see files/recorder.ts.
-      recorder: createInterimScanRecorder(),
+      recorder: governanceScanRecorder,
     };
   }
 } else {

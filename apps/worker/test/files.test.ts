@@ -10,7 +10,7 @@ import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JobError } from '../src/errors.js';
-import { createInterimScanRecorder, type ScanResultRecorder } from '../src/files/recorder.js';
+import { governanceScanRecorder, type ScanResultRecorder } from '../src/files/recorder.js';
 import { processFileScanJob, runFileScanSweep } from '../src/files/scan-job.js';
 import { FAKE_ERROR_MARKER, FAKE_INFECTED_MARKER, FakeScanner } from '../src/files/scanner.js';
 import type { Queues } from '../src/queues.js';
@@ -84,7 +84,7 @@ const run = (
   processFileScanJob(fakeJob({ tenantId: tenant.tenantId, fileObjectId }, fileObjectId) as never, {
     storage,
     scanner: new FakeScanner(),
-    recorder: createInterimScanRecorder(),
+    recorder: governanceScanRecorder,
     now: () => now,
     ...deps,
   });

@@ -79,10 +79,11 @@ sweep (every FILE_SCAN_INTERVAL_MS) → app_pending_file_scans() (ids only, SECU
 - `INFECTED` → the quarantined object is deleted and `file.quarantined` is audited (ids and enums only).
   Scanner unreachable or timing out → the job fails with `scanner_unavailable` and the file **stays unscanned**
   (it is never treated as clean); the sweep retries.
-- The worker talks to `ScanResultRecorder`, a small interface. `createInterimScanRecorder` is a stand-in until
-  D3's `recordScanResult(db, ctx, storage, fileObjectId, result, now)` is merged; swapping it in is one line in
-  `apps/worker/src/files/recorder.ts`. Tests use `FakeScanner` (content markers `FAKE-SCANNER-INFECTED`,
-  `FAKE-SCANNER-ERROR`).
+- The worker talks to `ScanResultRecorder`, a small interface; `main.ts` plugs in `governanceScanRecorder`, which calls D3's
+  `recordScanResult(db, ctx, storage, fileObjectId, result, now)` (CLEAN moves the object to the evidence bucket and
+  makes the evidence approvable; INFECTED deletes it). Tests use `FakeScanner` (content markers
+  `FAKE-SCANNER-INFECTED`, `FAKE-SCANNER-ERROR`); `clamav-live.test.ts` runs the EICAR string through real ClamAV and the
+  governance recorder when a daemon is up.
 
 > **Before any live (non-synthetic) data is accepted, a real ClamAV daemon must be running and
 > `FILE_SCANNER=clamav` must be set.** The fake scanner only exists for tests and development.
@@ -98,8 +99,8 @@ Controls that were already moved by the evidence module are left alone but still
 
 ## 5. Limitations and guesses
 
-- The scan recorder is interim (see §3). The real `EvidencePort` adapter, `createGovernanceRoutes` and the
-  object-level auditor check are D3's separate work and are not part of this change.
+- The scan recorder is D3's `recordScanResult` (see §3). The real `EvidencePort` adapter and `createGovernanceRoutes`
+  are D3's work.
 - Real ClamAV was exercised only as noted in the hand-over report; CI has no daemon.
 - `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are pinned to 3.1192.0, the newest release that already
   satisfies pnpm's `minimumReleaseAge` (1440 minutes; 3.1193.0 was younger). No `@aws-sdk/*` exclusion is needed:
