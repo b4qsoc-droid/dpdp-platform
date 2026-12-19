@@ -5789,7 +5789,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: inventory }
       summary: List inventory entries (M17). Retired entries are included unless filtered.
       security: [{ session: [] }]
       parameters:
@@ -5816,7 +5816,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: create, module: ropa }
+      x-permission: { action: create, module: inventory }
       summary: Create an inventory entry (M17).
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
@@ -5844,7 +5844,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: create, module: ropa }
+      x-permission: { action: create, module: inventory }
       summary: Import inventory entries from CSV, all or nothing (M17).
       description: >
         The whole file is validated first. If any row is invalid nothing is written and the
@@ -5889,7 +5889,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: inventory }
       summary: Read one inventory entry.
       security: [{ session: [] }]
       parameters:
@@ -5908,7 +5908,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: inventory }
       summary: Update or retire an inventory entry. Entries are retired, never deleted.
       security: [{ session: [] }]
       parameters:
@@ -6235,7 +6235,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: List retention rules (M22).
       security: [{ session: [] }]
       parameters:
@@ -6257,7 +6257,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Create a retention rule. It needs its own legal basis; no period is built in.
       description: >
         Declares the update action so a department owner (who can only create at module level) cannot add legal-owner records.
@@ -6289,7 +6289,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: Read one rule, with its last review and next due date.
       security: [{ session: [] }]
       parameters:
@@ -6309,7 +6309,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Edit or switch off a rule. Editing an approved rule clears the approval.
       security: [{ session: [] }]
       parameters:
@@ -6340,7 +6340,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: approve, module: ropa }
+      x-permission: { action: approve, module: retention }
       summary: Approve a rule (the legal owner).
       security: [{ session: [] }]
       parameters:
@@ -6363,7 +6363,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Record that the rule was reviewed. The next review is due one interval later.
       security: [{ session: [] }]
       parameters:
@@ -6386,7 +6386,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: List legal holds.
       security: [{ session: [] }]
       parameters:
@@ -6413,7 +6413,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Place a legal hold. While active it blocks deletion within its scope.
       security: [{ session: [] }]
       parameters:
@@ -6441,7 +6441,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: Read one hold.
       security: [{ session: [] }]
       parameters:
@@ -6461,7 +6461,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: approve, module: ropa }
+      x-permission: { action: approve, module: retention }
       summary: Release a hold. Needs the approve permission; history is kept.
       security: [{ session: [] }]
       parameters:
@@ -6981,7 +6981,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: List erasure tasks (M23).
       security: [{ session: [] }]
       parameters:
@@ -7021,7 +7021,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Open an erasure task. Legal holds are checked at once.
       description: >
         Erasure is manual and approval-gated. The platform deletes nothing itself: a person deletes the data and records it here. Declares update so a department owner cannot open one.
@@ -7051,7 +7051,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: read, module: ropa }
+      x-permission: { action: read, module: retention }
       summary: Read one erasure task with its processor tasks.
       security: [{ session: [] }]
       parameters:
@@ -7071,7 +7071,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Re-check legal holds on a blocked task.
       security: [{ session: [] }]
       parameters:
@@ -7095,7 +7095,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Record that the advance erasure intimation was sent. Starts the rule's waiting period.
       security: [{ session: [] }]
       parameters:
@@ -7119,7 +7119,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: approve, module: ropa }
+      x-permission: { action: approve, module: retention }
       summary: 'Approve the erasure. Holds are checked again: a task a hold now covers is BLOCKED_BY_HOLD, not approved.'
       security: [{ session: [] }]
       parameters:
@@ -7143,7 +7143,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Start executing. Refused (409 blocked_by_hold) while a legal hold applies, and until the rule's waiting period has ended.
       security: [{ session: [] }]
       parameters:
@@ -7167,7 +7167,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Record the completed deletion with evidence. Needs no active hold and every processor task completed. Emits deletion_task.completed.
       security: [{ session: [] }]
       parameters:
@@ -7197,7 +7197,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Record a failed attempt, with a reason.
       security: [{ session: [] }]
       parameters:
@@ -7226,7 +7226,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Cancel the task, with a reason.
       security: [{ session: [] }]
       parameters:
@@ -7255,7 +7255,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Reopen a failed task for another attempt. A completed or cancelled task is final.
       security: [{ session: [] }]
       parameters:
@@ -7284,7 +7284,7 @@ paths:
       tags: [governance]
       x-status: planned
       x-owner: D3
-      x-permission: { action: update, module: ropa }
+      x-permission: { action: update, module: retention }
       summary: Create one task per processor. The parent cannot complete until each has.
       security: [{ session: [] }]
       parameters:
@@ -8460,6 +8460,7 @@ paths:
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' } # more than 5000 flows: details.code export_too_large; nothing is cut off
   /data-flows/{id}:
     get:
       operationId: getDataFlow
