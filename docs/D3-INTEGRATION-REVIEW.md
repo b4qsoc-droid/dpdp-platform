@@ -43,7 +43,7 @@ grievance cases (D2's tables and flows).
 3. ~~`apps/worker` and queues~~ **Done in this PR (needs Yash review):** nightly `evidence-expiry`, `retention-review`
    and `vendor-review` per active tenant, and reminders for breach notice and report (24 h / 6 h), retention,
    vendor and finding. Needs D1's `app_active_tenant_ids()` and `app_governance_reminder_candidates()`
-   (migration `20261218120000`). Not yet run as a live worker process against real mail.
+   (migration `20261221120000`). Not yet run as a live worker process against real mail.
 4. **Malware scanner.** The `files` queue must call `recordScanResult(db, ctx, storage, fileObjectId, result)`.
    Until then no uploaded file can be approved or downloaded.
 5. **Readiness engine** consuming `evidence.invalidated` (T10).
