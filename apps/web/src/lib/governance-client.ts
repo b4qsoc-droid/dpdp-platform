@@ -20,10 +20,22 @@ export function governanceError(result: ClientResult<unknown>, fallback: string)
     case 409:
       return `The item changed or is not in a state that allows this.${says}`;
     case 422:
-      return `The request was refused.${says}`;
+      return `The request was refused.${says}${fieldHint(result.details)}`;
     default:
       return describeError(result, fallback);
   }
+}
+
+/** Names the fields a 422 points at (`details.errors[].field`), never the values that were submitted. */
+function fieldHint(details: unknown): string {
+  const errors = (details as { errors?: { field?: unknown }[] } | null)?.errors;
+  if (!Array.isArray(errors)) return '';
+  const names = [
+    ...new Set(
+      errors.flatMap((e) => (typeof e.field === 'string' ? [e.field.replace(/_/g, ' ')] : [])),
+    ),
+  ];
+  return names.length > 0 ? ` Check: ${names.join(', ')}.` : '';
 }
 
 /** A fresh Idempotency-Key per submit: the same key with a different body would be refused. */
@@ -37,3 +49,6 @@ export async function sha256Hex(file: File): Promise<string> {
 
 /** `2025-01-31` from a date input to an ISO instant at the start of that UTC day. */
 export const dateToIso = (value: string) => `${value}T00:00:00.000Z`;
+
+/** `2026-12-19T09:30` from a datetime-local input (read as UTC, as the screens show UTC) to an ISO instant. */
+export const utcDateTimeToIso = (value: string) => `${value}:00.000Z`;
