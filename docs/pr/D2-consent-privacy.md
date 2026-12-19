@@ -95,16 +95,16 @@ lapsed (`essentialRights`); a CLOSED tenant is refused.
 
 - **Scripts that run before the SDK loads cannot be blocked**; the MutationObserver cannot stop a fetch the browser already started;
   HttpOnly and third-party cookies are out of reach. SDK UI is English only; no CDN or published SRI hash; only Chromium is tested.
-- **No D2 screens.** M07 to M11 and M14 to M16 are API only. `notice_url` in `/sdk/config` points at `/p/{slug}/notices/...`, a page that
-  does not exist yet. Case notification emails therefore link to `/workspace`.
+- **Screens:** delivered in the "Web UI part 1" section below (this was API only until 19-20 Dec).
 - A malformed body is refused before the site key is resolved (D1's order), so such an error answer has no CORS headers and a browser
   cannot read it.
 - EMAIL_OTP only (`PHONE_OTP` is 501). No document upload for identity checks (staff verify manually with a note). No `Idempotency-Key`
   on portal routes. No acknowledgement email on case creation.
 - Legacy import takes CSV text only, runs synchronously and keeps staged rows encrypted in `validation_report`.
-- Webhook delivery does not exist yet (M32 is next); outbox rows are relayed but no endpoint receives them.
+- Webhook delivery and its API are in `docs/pr/D2-M32-webhooks.md`; its screens are in the Web UI part 1 section.
 - Grievance categories (NOTICE, CONSENT, RIGHTS_REQUEST, DATA_ACCURACY, SECURITY, OTHER) are a proposal for the GRC owner to confirm.
-- No endpoint sets `rights_response_days` or `grievance_sla_days`.
+- No endpoint or screen sets `rights_response_days`, `grievance_sla_days` or the privacy contact (tenant profile, D1). The privacy centre
+  cannot be published without a contact, so the e2e test seeds the profile through the database.
 - Audit-scoped auditors cannot read consent routes. Support staff under a support grant cannot use the rights staff routes (`ownData` gate).
 - `identify()` and the anonymous ref are self-declared by the page.
 
@@ -139,5 +139,103 @@ lapsed (`essentialRights`); a CLOSED tenant is refused.
 
 1. Consume `privacy_request.erasure_approved` (M23). D2 writes none of D3's tables.
 2. Move the case state machine (`applyCaseAction`) to a shared package once D1 accepts D3's proposal.
+
+## Web UI part 1 (20 Dec): public privacy centre and consent admin screens
+
+Prompt 11. Uses D1's patterns (`api()`, `send()`, `@dpdp/ui`, `requireWorkspace`); no second UI kit, no new runtime dependency (vitest added as a
+dev dependency of apps/web, same version as the rest of the repo).
+
+### Commits
+
+1. `webhooks: block IPv4-compatible ::/96`: `['::', 96]` replaces `::/128` and `::1/128` (both are inside it); tests for `::127.0.0.1`, `::a00:1`.
+2. `consent: GET /notices`: **new endpoint** (OpenAPI first, types regenerated, contract and route test). There was no way to list notices
+   and their versions, which the notice screens need. Permission `read notices`; version summaries only, no content.
+3. `web: public privacy centre` (Part A) with the notice renderer, the strings module and the lint rule.
+4. `web: consent and privacy admin screens` (Part B).
+5. `worker: point case and webhook notifications at the real pages (needs D1 review)`.
+
+### Part A: `/p/[slug]` (no staff session)
+
+| Page                     | What it does                                                                                                                                                                                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/p/[slug]`              | Display name, privacy contact, published notices, links to consent, request and grievance. Server-rendered from `GET /public/privacy-centres/{slug}`. Unknown and unpublished slugs, and unknown notice ids, render the same 404 (`app/p/not-found.tsx`).        |
+| `/p/[slug]/notices/[id]` | The SDK's `notice_url`. Stored structured content rendered by `components/notice-body.tsx` with React elements only; links only if `https://` or a single-slash path.                                                                                            |
+| `/p/[slug]/verify`       | Email code. Same message for every address. Shows when the code expires and how many of the 5 attempts this page has used. No phone option (PHONE_OTP is 501).                                                                                                   |
+| `/p/[slug]/me?tab=`      | My consents (withdraw, two-step confirmation, receipt reference), my requests (create, list, status, staff responses shown only here), my nominee (create via a NOMINATION request, revoke), my grievances (create, list, due date). Writes send `X-CSRF-Token`. |
+
+- **One verification per purpose.** The API ties a portal session to one purpose (`manage_consent`, `privacy_request`, `grievance`), so each tab
+  asks for its own email check; a second verification replaces the first cookie. The screens say so instead of hiding it.
+- The portal cookie is HttpOnly and scoped to `/api/v1/public/privacy-centres/{slug}`, so the pages under `/p/...` cannot read it; the
+  `/me` tabs therefore load in the browser. The CSRF token the server returns is kept in `sessionStorage` for that tab only.
+- Branding: two allow-listed colours, re-validated (`^#[0-9a-fA-F]{6}$`) and written into a `<style nonce>` element (the CSP forbids inline
+  style attributes). **A logo is not shown**: the platform has no public address for stored files in Phase 1.
+- All strings are in `apps/web/src/lib/portal-strings.ts` (English only). Multi-language is M35 (D1).
+- Accessibility: labels on every field, skip link, `aria-current`, `aria-live` for the code status, errors as `role="alert"`, keyboard-only
+  confirmation (no browser dialogs). Checked at 360 px (no horizontal scroll, asserted in the e2e test). **Not** audited with a screen reader.
+
+### Part B: staff screens
+
+Navigation entries appear per role (`roleMay`, cosmetic; each page also asks the API): Applications, Privacy centre and Webhooks need
+`tenant_admin:manage` (CLIENT_ADMIN); Purposes `consent:read`; Notices `notices:read`; Requests `privacy_requests:read`; Grievances `grievances:read`.
+
+| Screen                                                 | Notes                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/consent/applications`                                | Create, install snippet with the site key, domains (token and DNS TXT record shown once with copy; HTTP_FILE is not offered and says so), API keys (scope checkboxes, secret shown once, rotate and revoke with confirmation).                                                                        |
+| `/consent/purposes`                                    | Data elements, create purpose, new version (prefilled), submit, approve (button replaced by a note for the creator; the server refuses the creator too, asserted), retire (the server's 409 reason is shown).                                                                                         |
+| `/consent/notices`                                     | List, create, structured editor (sections with heading, paragraphs and links; purposes from APPROVED versions, optional or required, order) with a live preview that uses the same renderer as Part A; approve, publish; read-only version page with the content hash (SUPERSEDED versions included). |
+| `/privacy/centre`                                      | Slug, display name, two colours, publish and unpublish. The server's 400/409 reasons are shown as returned.                                                                                                                                                                                           |
+| `/consent/webhooks` (+ `/[id]`)                        | List, create (event checkboxes, secret once), rotate, disable and enable, send test, delivery log with redeliver.                                                                                                                                                                                     |
+| `/privacy/requests`, `/privacy/grievances` (+ `/[id]`) | Queue with status, type and overdue filters (plain GET form), detail with decrypted fields only where the API returns them, the actions allowed in the current state, history timeline, messages.                                                                                                     |
+
+Every screen has loading (`loading.tsx`), error (`error.tsx`), empty and 403/404 states; destructive actions ask twice; no figures are invented.
+Server-side permission is the source of truth: hidden buttons are only cosmetic, and the e2e tests send forged writes.
+
+### Tests
+
+- `apps/web/e2e/consent-privacy.spec.ts` (12 tests): (a) admin creates an application, purpose (a second user approves, the creator is refused),
+  notice, publishes it and the privacy centre; (b) Data Principal reads the centre and notice, verifies by emailed code (Mailpit), withdraws
+  consent, raises two requests, a nomination (and revokes it) and a grievance; (c) staff assign, work, respond and close, and the principal
+  sees the response on `/me`; (d) a PRIVACY_OFFICER sees no API key, webhook or privacy-centre screen (and gets 403 from the API), a
+  DEPARTMENT_OWNER sees only the request assigned to them and cannot open another or any grievance.
+- `apps/web/test` (vitest, 8 tests): the notice renderer (a `<script>` string renders as text; only safe link targets are linked), the strings
+  module (non-empty, no markup, every status and type named) and a scan that fails on `dangerouslySetInnerHTML` or `.innerHTML =`.
+- ESLint `no-restricted-syntax` forbids `dangerouslySetInnerHTML` and `innerHTML` in `apps/web/src`.
+- `packages/consent`: route test for `GET /notices`.
+
+### Results (20 Dec)
+
+See the table in the hand-over message; numbers are repeated here: lint, typecheck and format clean; unit tests per package as listed in the
+verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshots `docs/screenshots/24-*.png` to `35-*.png`
+(`pnpm --filter @dpdp/web e2e:screenshots`).
+
+### Limitations and findings
+
+- **Webhook creation is not clicked through in a test.** The server refuses any address that does not resolve to a public host, so a test
+  would need the internet. The e2e test proves the screen loads and shows the server's refusal for `https://127.0.0.1`; the API tests
+  cover creation. The delivery-log screen is therefore verified by typecheck and the API contract, not by a browser test.
+- **Production build refuses the local master key.** `LocalKeyProvider.fromEnv` throws `KeyConfigError` when `NODE_ENV=production`, so
+  every route that encrypts (rights requests, grievances, and verification for those purposes) fails in a production build until the KMS
+  adapter exists. The e2e server sets `ALLOW_LOCAL_MASTER_KEY=true` (test environment only, `e2e/env.ts`). D1's 29 tests never reach those
+  routes, so this was not visible before. **Needs D1: KMS adapter, or an explicit decision for staging.**
+- **Verification attempts left** are counted on the page (the API does not return a count): "used N of 5" is an estimate that ignores
+  attempts made elsewhere. The expiry time comes from `expires_in_seconds`.
+- **No screen sets the privacy contact or the grievance period** (tenant profile, D1); publishing the centre needs the contact (`privacy_contact_required`).
+- **Applications list is readable by PRIVACY_OFFICER at the API** (`tenant_admin:read`), including key prefixes. The screen requires `manage`
+  so that role sees no API key screen, as the brief asks; the data itself is not secret (no key material). Worth a decision: make the API match.
+- **DEPARTMENT_OWNER has no `grievances` grant**, so the Grievances screen is 403 for them (the brief says "assigned requests/grievances").
+  Needs a decision from D1/GRC (grant `grievances` with the same `ownData` rule as requests?).
+- **No manual intake screen** for requests (`POST /privacy-requests` exists, no form), no bulk actions or export (Part C).
+- Rights request and grievance actions offered per status mirror `case-machine.ts` by hand (`components/consent/case-view.tsx`). The API still
+  decides; if the machine changes, this table must change with it.
+- A notice cannot be edited in place (by design: a new version). A draft that is wrong is left as a draft; there is no "discard draft" API.
+- The domain verification token cannot be shown again (only its hash is stored): a lost token means adding the domain again.
+- The install snippet shows `<sdk-host>` as a placeholder: the platform does not host the SDK file in Phase 1.
+
+### Needs D1 review
+
+1. `worker/src/templates.ts` links (commit 5). 2. `eslint.config.mjs` rule. 3. `apps/web/package.json` (vitest, `test` script),
+   `tsconfig.json` includes. 4. `client-api.ts` `send()` gained an optional headers argument (used for `X-CSRF-Token`). 5. `e2e/env.ts`
+   `ALLOW_LOCAL_MASTER_KEY` and `e2e/helpers.ts` `waitForPortalCode`; `playwright.config.ts` adds the spec to the screenshots project.
+2. App shell navigation. 7. The KMS point above.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

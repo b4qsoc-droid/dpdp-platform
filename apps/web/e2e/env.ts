@@ -28,6 +28,9 @@ export function serverEnv(): Record<string, string> {
     APP_BASE_URL: BASE_URL,
     BETTER_AUTH_URL: BASE_URL,
     WORKER_QUEUE_PREFIX: 'e2e',
+    // The server under test is a production build, which refuses the local master key unless told that
+    // this is a test run (a KMS adapter is pending). Rights requests and grievances encrypt personal data.
+    ALLOW_LOCAL_MASTER_KEY: 'true',
     // Many sign-ins per minute from one machine are normal for a test run; the limits themselves are
     // covered by the auth package tests.
     RATE_LIMIT_AUTH_PER_MINUTE: '1000',

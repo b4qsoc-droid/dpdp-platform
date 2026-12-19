@@ -213,3 +213,34 @@ export function screenshotter(page: Page, testInfo: TestInfo) {
     await page.screenshot({ path: path.join(shotsDir, `${name}.png`), fullPage: true });
   };
 }
+
+/**
+ * The newest "Your verification code" email for `to` that is not in `seen` (several codes go to one
+ * address in a flow, so the first match would be an old one). Adds the message id to `seen`.
+ */
+export async function waitForPortalCode(
+  to: string,
+  seen: Set<string>,
+  timeoutMs = 20_000,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const search = await fetch(
+      `${mailpit()}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`,
+    );
+    const { messages } = (await search.json()) as { messages: { ID: string; Subject: string }[] };
+    const fresh = messages.find(
+      (m) => m.Subject.includes('Your verification code') && !seen.has(m.ID),
+    );
+    if (fresh) {
+      seen.add(fresh.ID);
+      const message = await fetch(`${mailpit()}/api/v1/message/${fresh.ID}`);
+      const text = ((await message.json()) as { Text: string }).Text;
+      const code = /\b(\d{6})\b/.exec(text)?.[1];
+      if (!code) throw new Error('No 6-digit code in the email');
+      return code;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`No new verification code for ${to} within ${timeoutMs} ms`);
+}

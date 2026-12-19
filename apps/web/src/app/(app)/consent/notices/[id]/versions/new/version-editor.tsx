@@ -69,8 +69,10 @@ export function VersionEditor({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const update = (i: number, patch: Partial<SectionDraft>) =>
+  const update = (i: number, patch: Partial<SectionDraft>) => {
+    setError(null);
     setSections((all) => all.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  };
   const updateLink = (i: number, k: number, patch: Partial<LinkDraft>) =>
     update(i, { links: sections[i]!.links.map((l, m) => (m === k ? { ...l, ...patch } : l)) });
 
@@ -90,7 +92,11 @@ export function VersionEditor({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'The version was not saved.'));
+      setError(
+        result.status === 400
+          ? 'The server refused this content. Check that no field contains < or >, that every link starts with https:// or a single /, and that the limits are met.'
+          : describeError(result, 'The version was not saved.'),
+      );
       return;
     }
     router.push('/consent/notices');
@@ -147,7 +153,7 @@ export function VersionEditor({
               />
             </Field>
             {s.links.map((l, k) => (
-              <div key={k} className="grid gap-2 rounded-md bg-muted p-2 sm:grid-cols-3">
+              <div key={k} className="grid gap-2 rounded-md bg-muted p-2">
                 <Field id={`ll-${i}-${k}`} label="Link text">
                   <Input
                     id={`ll-${i}-${k}`}
@@ -181,7 +187,7 @@ export function VersionEditor({
                     <option value="OTHER">Other</option>
                   </Select>
                 </Field>
-                <div className="sm:col-span-3">
+                <div>
                   <Button
                     size="sm"
                     variant="outline"

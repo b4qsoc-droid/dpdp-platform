@@ -87,10 +87,19 @@ Results: see the PR description for the final CI-sequence output.
   Receivers de-duplicate on `X-DPDP-Event-Id` (documented).
 - Retries are delayed BullMQ jobs: if Redis loses them (no persistence), the `PENDING` row stays and nothing re-queues it
   (there is no sweep). Redelivery from the log is the manual recovery.
-- No UI. There is no developer-centre page for webhooks yet (24 Dec brief covers the API); the "endpoint disabled"
-  notification links to `/workspace` until a settings screen exists.
-- `consent.denied` appears as a `Webhook: yes` row in `docs/events.md` but is not an `EventType` (and nothing emits
-  it), so it cannot be subscribed to. Question for the GRC/D1 owner: remove the row or add the event.
+- UI: delivered in the web UI part 1 commits (`/consent/webhooks`: list, create, rotate, disable/enable, send test, delivery log with
+  redeliver). The "endpoint disabled" notification now links there.
+- `consent.denied` row: **removed from `docs/events.md`** (the event is `consent.declined`), as the 19 Dec audit proposed.
 - `FAILING` in the Prisma enum is unused; the API reports only ACTIVE/DISABLED.
 - A tenant is not limited in how many endpoints it creates.
 - The `X-DPDP-Timestamp` is not part of any stored row; the signature on a retry is made fresh.
+
+## Decisions from the 19 Dec audit (proposed; D1 to confirm in the PR)
+
+1. Keep `tenant_admin` + `manage` for webhook routes, consistent with applications and API keys.
+2. The failure counter counts finished deliveries (FAILED / DEAD_LETTERED), not attempts, as `docs/events.md` says. Kept.
+3. `consent.denied` row removed from `docs/events.md`; the event is `consent.declined`.
+4. `X-DPDP-*` headers kept.
+5. `POST /webhooks` has **no `Idempotency-Key`** (dropped on purpose; a retry creates a second endpoint with a new secret, which the
+   admin can disable). Noted here for the PR.
+6. SSRF: the deprecated IPv4-compatible range `::/96` is now blocked (`['::', 96]`, tests for `::127.0.0.1` and `::a00:1`).

@@ -60,7 +60,6 @@ describe('docs/events.md "Webhook: yes" column', () => {
       .map((l) => l.split('|').map((c) => c.trim()))
       .filter((cells) => cells.at(-2) === 'yes')
       .map((cells) => cells[1]!.replaceAll('`', ''));
-    // consent.denied is listed in the catalogue but is not an EventType (docs question, see PR notes).
     const known = rows.filter((t) => (EVENT_TYPES as readonly string[]).includes(t));
     expect([...WEBHOOK_EVENT_TYPES].sort()).toEqual(known.sort());
   });

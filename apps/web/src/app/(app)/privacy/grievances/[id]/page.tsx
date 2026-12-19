@@ -14,7 +14,7 @@ import { requireWorkspace } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Grievance' };
 
-const NOT_SHOWN = 'Not shown to your role.';
+const NOT_SHOWN = 'Not recorded, or not shown to your role.';
 
 export default async function GrievancePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
