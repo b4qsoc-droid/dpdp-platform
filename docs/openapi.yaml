@@ -1523,6 +1523,128 @@ components:
           type: boolean
           const: true
           description: The operator confirms the GRC owner approved this version. Publishing makes it immutable.
+    CatalogueApprover:
+      type: object
+      description: The platform staff member who published the version (staff views only).
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: [string, 'null'], description: Null when the account no longer exists. }
+    AdminCatalogueVersion:
+      description: A catalogue version as platform staff see it, with who published it.
+      allOf:
+        - $ref: '#/components/schemas/CatalogueVersionSummary'
+        - type: object
+          required: [approved_by]
+          properties:
+            approved_by:
+              oneOf:
+                - $ref: '#/components/schemas/CatalogueApprover'
+                - type: 'null'
+    AdminCatalogueVersionList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminCatalogueVersion' } }
+    CatalogueCondition:
+      type: object
+      description: One condition of an applicability rule, exactly as imported. Exactly one of equals, in, includes is present.
+      required: [question]
+      properties:
+        question: { type: string }
+        equals: { description: 'boolean, string or number' }
+        in: { type: array, items: {} }
+        includes: { description: 'A value a MULTI_CHOICE answer must contain' }
+    CatalogueApplicabilityRule:
+      type: object
+      description: When the control applies (docs/CATALOGUE_FORMAT.md). all_of and any_of both hold when both are given.
+      properties:
+        all_of: { type: array, items: { $ref: '#/components/schemas/CatalogueCondition' } }
+        any_of: { type: array, items: { $ref: '#/components/schemas/CatalogueCondition' } }
+    CatalogueVersionContent:
+      type: object
+      description: >
+        Everything a catalogue version holds, in import order, with the document's own keys. Bounded by the
+        import limits (200 questions, 2,000 requirements, 2,000 controls), so it is not paginated.
+      required: [version, questions, requirements, controls]
+      properties:
+        version: { $ref: '#/components/schemas/AdminCatalogueVersion' }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [key, text, help_text, answer_type, options]
+            properties:
+              key: { type: string }
+              text: { type: string }
+              help_text: { type: [string, 'null'] }
+              answer_type: { $ref: '#/components/schemas/AnswerType' }
+              options:
+                type: [array, 'null']
+                items:
+                  type: object
+                  required: [value, label]
+                  properties:
+                    value: { type: string }
+                    label: { type: string }
+        requirements:
+          type: array
+          items:
+            type: object
+            required: [reference, title, summary, source_citation, effective_at, is_mandatory]
+            properties:
+              reference: { type: string }
+              title: { type: string }
+              summary: { type: string }
+              source_citation: { type: string }
+              effective_at: { type: [string, 'null'], format: date-time }
+              is_mandatory: { type: boolean }
+        controls:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                code,
+                title,
+                description,
+                category,
+                is_mandatory,
+                requirements,
+                evidence_criteria,
+                rule6_clause,
+                review_interval_days,
+                applies_when,
+              ]
+            properties:
+              code: { type: string }
+              title: { type: string }
+              description: { type: string }
+              category: { type: string }
+              is_mandatory: { type: boolean }
+              requirements:
+                type: array
+                items: { type: string }
+                description: References of the requirements this control satisfies.
+              evidence_criteria:
+                type: array
+                items:
+                  type: object
+                  required: [criterion, evidence_type]
+                  properties:
+                    criterion: { type: string }
+                    evidence_type:
+                      { type: string, enum: [FILE, URL, SYSTEM_RECORD, ATTESTATION, SCREENSHOT] }
+              rule6_clause:
+                oneOf:
+                  - $ref: '#/components/schemas/Rule6Clause'
+                  - type: 'null'
+              review_interval_days: { type: [integer, 'null'], minimum: 1 }
+              applies_when:
+                description: Null when the control always applies.
+                oneOf:
+                  - $ref: '#/components/schemas/CatalogueApplicabilityRule'
+                  - type: 'null'
     AssessmentCatalogueRef:
       type: object
       required: [id, framework_code, version, effective_at, legal_source_note]
@@ -3702,7 +3824,7 @@ paths:
       tags: [platform]
       x-status: implemented
       x-platform-permission: catalogue.read
-      summary: Catalogue versions (all statuses). Metadata and counts only.
+      summary: Catalogue versions (all statuses). Metadata, counts and who published each.
       security: [{ session: [] }]
       responses:
         '200':
@@ -3710,7 +3832,8 @@ paths:
             description: OK,
             content:
               {
-                application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionList' } },
+                application/json:
+                  { schema: { $ref: '#/components/schemas/AdminCatalogueVersionList' } },
               },
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -3759,7 +3882,7 @@ paths:
       tags: [platform]
       x-status: implemented
       x-platform-permission: catalogue.read
-      summary: One catalogue version (metadata and counts).
+      summary: One catalogue version (metadata, counts and who published it).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -3770,7 +3893,7 @@ paths:
             content:
               {
                 application/json:
-                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+                  { schema: { $ref: '#/components/schemas/AdminCatalogueVersion' } },
               },
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -3791,6 +3914,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /admin/catalogue/versions/{id}/content:
+    get:
+      operationId: getCatalogueVersionContent
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: Everything one catalogue version holds (questions, requirements, controls, applicability rules), for review.
+      description: >
+        Read-only, any status. Shows the content exactly as the GRC owner supplied it; the platform does not
+        reword it. Platform staff only: workspaces see a version's controls through their assessment.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionContent' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /admin/catalogue/versions/{id}/publish:
     post:
       operationId: publishCatalogueVersion

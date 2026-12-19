@@ -383,6 +383,91 @@ describe('catalogue import console', () => {
     ).toBe(0);
   });
 
+  it('any staff can review the content of a version as imported, and see who published it', async () => {
+    const imported = await importDraft();
+    const id = imported.body.id;
+    const url = `/api/v1/admin/catalogue/versions/${id}/content`;
+    const draft = await call<Schemas['CatalogueVersionContent']>(operator, 'GET', url);
+    expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    expect(draft.body.version).toMatchObject({ id, status: 'DRAFT', approved_by: null });
+    expect(draft.body.questions.map((q) => q.key)).toEqual(['TEST-Q-1', 'TEST-Q-2', 'TEST-Q-3']);
+    expect(draft.body.questions[0]).toMatchObject({ answer_type: 'BOOLEAN', options: null });
+    expect(draft.body.questions[2]!.options).toEqual([
+      { value: 'small', label: 'Synthetic small' },
+      { value: 'large', label: 'Synthetic large' },
+    ]);
+    expect(draft.body.requirements[1]).toMatchObject({
+      reference: 'TEST-REQ-2',
+      source_citation: 'TEST-CITE-2',
+      effective_at: '2099-01-01T00:00:00.000Z',
+      is_mandatory: true,
+    });
+    const ctl = (c: string) => draft.body.controls.find((x) => x.code === c)!;
+    expect(draft.body.controls.map((c) => c.code)).toEqual([
+      'TEST-CTL-1',
+      'TEST-CTL-2',
+      'TEST-CTL-3',
+      'TEST-CTL-4',
+    ]);
+    expect(ctl('TEST-CTL-1')).toMatchObject({ rule6_clause: 'a', applies_when: null });
+    expect(ctl('TEST-CTL-3')).toMatchObject({
+      is_mandatory: false,
+      review_interval_days: 30,
+      applies_when: { all_of: [{ question: 'TEST-Q-2', equals: true }] },
+    });
+    expect(ctl('TEST-CTL-4')).toMatchObject({
+      requirements: ['TEST-REQ-1', 'TEST-REQ-2'],
+      evidence_criteria: [{ criterion: 'Synthetic criterion', evidence_type: 'SYSTEM_RECORD' }],
+      rule6_clause: null,
+      applies_when: { any_of: [{ question: 'TEST-Q-3', in: ['large'] }] },
+    });
+
+    // Staff only, and an unknown id is a 404.
+    const ws = await workspace();
+    expect((await call(ws.admin, 'GET', url)).status).toBe(403);
+    expect(
+      (
+        await call(
+          operator,
+          'GET',
+          `/api/v1/admin/catalogue/versions/${crypto.randomUUID()}/content`,
+        )
+      ).status,
+    ).toBe(404);
+
+    // Once published, the list, the version and its content name the approver.
+    const published = await call(
+      superAdmin,
+      'POST',
+      `/api/v1/admin/catalogue/versions/${id}/publish`,
+      {
+        confirm_grc_approval: true,
+      },
+    );
+    expect(published.status).toBe(200);
+    const list = await call<Schemas['AdminCatalogueVersionList']>(
+      operator,
+      'GET',
+      '/api/v1/admin/catalogue/versions',
+    );
+    const row = list.body.data.find((v) => v.id === id)!;
+    expect(row.approved_by?.id).toBe(superAdmin.userId);
+    expect(row.approved_by?.email).toMatch(/^super-.*@example\.test$/);
+    const one = await call(operator, 'GET', `/api/v1/admin/catalogue/versions/${id}`);
+    expect(one.body.approved_by).toEqual(row.approved_by);
+    const after = await call(operator, 'GET', url);
+    expect(after.body.version.approved_by).toEqual(row.approved_by);
+    // Workspaces never see who on the platform published a version.
+    const offered = await call(ws.admin, 'GET', '/api/v1/compliance/catalogue');
+    expect(JSON.stringify(offered.body)).not.toContain('approved_by');
+
+    await call(superAdmin, 'POST', `/api/v1/admin/catalogue/versions/${id}/retire`);
+    const audit = await owner.platformAuditEvent.findFirst({
+      where: { action: 'catalogue.content_viewed', targetId: id },
+    });
+    expect(audit?.metadata).toMatchObject({ status: 'DRAFT', controlCount: 4 });
+  });
+
   it('writes a platform audit row for each action, with counts and ids only', async () => {
     const rows = await owner.platformAuditEvent.findMany({
       where: { action: { startsWith: 'catalogue.' } },

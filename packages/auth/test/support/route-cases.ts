@@ -307,6 +307,7 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
   'GET /admin/catalogue/versions': () => ({}),
   'POST /admin/catalogue/versions': () => ({ body: { format: 'json', content: '{}' } }),
   'GET /admin/catalogue/versions/{id}': () => ({ params: { id: randomUUID() } }),
+  'GET /admin/catalogue/versions/{id}/content': () => ({ params: { id: randomUUID() } }),
   'DELETE /admin/catalogue/versions/{id}': () => ({ params: { id: randomUUID() } }),
   'POST /admin/catalogue/versions/{id}/publish': () => ({
     params: { id: randomUUID() },
