@@ -124,6 +124,7 @@ dpdp-platform/
 │  ├─ database/            Prisma schema (multi-file), migrations, RLS, withTenant & audit writers  [created]
 │  ├─ auth/                Better Auth, sessions + MFA, tenant/API-key/site-key resolution, RBAC, route layer  [created]
 │  ├─ crypto/              Envelope encryption (KMS interface), lookup HMACs, API key format  [created]
+│  ├─ logging/             Structured JSON logs, request_id, redaction of secrets and personal data  [created]
 │  ├─ shared-types/        Types generated from docs/openapi.yaml, error envelope, pagination, event catalogue  [created]
 │  ├─ ui/                  Design system on shadcn/ui + Tailwind (@dpdp/ui)  [created]
 │  ├─ consent/             Purposes, notices, consent ledger, processing decisions (D2)
@@ -217,6 +218,10 @@ preflight). `packages/auth/src/cors.ts`:
 | `dpdp_app`      | web + worker tenant workloads | RLS-filtered tenant tables. Ledgers are SELECT/INSERT only. Reference data is read-only.                          |
 | `dpdp_auth`     | Better Auth                   | identity tables only (users, sessions, accounts, verifications, two_factors)                                      |
 | `dpdp_platform` | Super Admin console           | tenants, subscriptions, entitlements, support grants, invitations, plans, catalogue. **No** tenant business data. |
+
+In the staging compose file the migration role is `dpdp_migrator` instead: it owns the database and the `public` schema,
+runs `prisma migrate deploy` in a one-shot container, and is **not** a superuser (cannot create roles or databases, does not
+bypass RLS). Local Docker keeps `dpdp_owner` as a superuser. The web and worker never receive the migrator's password.
 
 ### 5.4 Background jobs (BullMQ on Redis, `noeviction`)
 
@@ -504,3 +509,10 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 India-region hosting is preferred for staging and production. Confirm contractual and sector
 obligations.
+
+**Staging operations (hosting not decided).** Provider-neutral Docker images for the web app, the worker and the migration job
+(`apps/web/Dockerfile`, `apps/worker/Dockerfile`, `packages/database/Dockerfile`), a Compose stack (`infrastructure/staging/`),
+liveness and readiness endpoints (`GET /api/health`, `GET /api/ready`; the worker serves `/health` and `/ready` on
+`WORKER_HEALTH_PORT`), structured redacted JSON logs (`packages/logging`), encrypted backup and restore scripts with a restore
+drill (`infrastructure/backup/`), and `docs/RUNBOOK.md`. `pnpm release:check` runs every gate and builds the images; CI scans the
+images and Dockerfiles with Trivy and fails the build on a high or critical finding that has a fix.

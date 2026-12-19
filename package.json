@@ -25,6 +25,7 @@
     "db:studio": "pnpm --filter @dpdp/database run db:studio",
     "db:verify-security": "pnpm --filter @dpdp/database run db:verify-security",
     "db:seed": "pnpm --filter @dpdp/database run db:seed",
+    "db:seed-reference": "pnpm --filter @dpdp/database run db:seed-reference",
     "db:grant-staff": "pnpm --filter @dpdp/database run db:grant-staff",
     "worker:start": "pnpm --filter @dpdp/worker run start",
     "dev": "pnpm infra:up && pnpm db:deploy && pnpm --filter @dpdp/web run dev",
@@ -36,7 +37,11 @@
     "lint:fix": "eslint . --fix",
     "test": "pnpm -r --if-present run test",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "release:check": "node scripts/release-check.mjs",
+    "release:images": "node scripts/release-check.mjs --images-only",
+    "backup:restore-drill": "bash infrastructure/backup/restore-drill.sh",
+    "staging:env": "bash infrastructure/staging/generate-env.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

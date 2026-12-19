@@ -51,4 +51,9 @@ export interface ObjectStorage {
   copy(from: ObjectRef, to: ObjectRef): Promise<void>;
   /** Deleting a missing object is not an error. */
   delete(ref: ObjectRef): Promise<void>;
+  /**
+   * Readiness probe: a read-only HEAD on each of the three buckets. Throws if the store is unreachable,
+   * refuses the credentials or a bucket is missing. Reads and writes no object.
+   */
+  ping(): Promise<void>;
 }

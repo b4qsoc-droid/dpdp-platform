@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liveness. Answers 200 while the process can serve a request. Checks no dependency.
+         * @description Use it to decide whether to RESTART the process. It never touches the database, Redis or the object store, so an outage of a dependency cannot make an orchestrator restart healthy web processes in a loop. Use `/ready` to decide whether to send traffic.
+         */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness. 200 when the database, Redis and the object store all answer; otherwise 503.
+         * @description Each dependency is probed with a read-only call (`SELECT 1` as the application role, Redis `PING`, `HEAD` on each private bucket) under a 2 s limit. The body names which dependency failed and nothing else: no hostnames, error text, credentials or versions. Never cached.
+         */
+        get: operations["getReady"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -2826,6 +2866,24 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
+        HealthLiveness: {
+            /** @enum {string} */
+            status: "ok";
+        };
+        HealthReadiness: {
+            /** @enum {string} */
+            status: "ready" | "unavailable";
+            checks: {
+                /** @enum {string} */
+                database: "ok" | "fail";
+                /** @enum {string} */
+                redis: "ok" | "fail";
+                /** @enum {string} */
+                object_store: "ok" | "fail";
+            };
+            /** @description The dependencies that failed. `configuration` means the server could not start because its environment is invalid (names only are logged, never values). */
+            failed: ("database" | "redis" | "object_store" | "configuration")[];
+        };
         ErrorEnvelope: {
             error: {
                 /** @description Stable machine-readable code, e.g. `unauthenticated`, `mfa_required`, `not_found`. */
@@ -5751,6 +5809,55 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The process is alive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthLiveness"];
+                };
+            };
+        };
+    };
+    getReady: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every dependency answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthReadiness"];
+                };
+            };
+            /** @description At least one dependency failed. `failed` names them */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthReadiness"];
+                };
+            };
+        };
+    };
     getMe: {
         parameters: {
             query?: never;

@@ -31,5 +31,11 @@ minimumReleaseAgeExclude:
 # openapi-typescript 7.13.0 declares a TypeScript ^5 peer. It generates correctly with
 # TypeScript 6.0.3 (the generated file typechecks, and CI regenerates it and checks it is unchanged).
 # This rewrites only that package's typescript peer range. Remove when it supports TypeScript 6.
+#
+# effect: Prisma 7.10.1 pins effect 3.20.0 (via @prisma/config), which has a high-severity ReDoS
+# (GHSA-7589-6fvf-x4pw, fixed in 3.22.1). Prisma uses effect only inside its CLI and config loader.
+# Use the patched release until Prisma bumps it; remove this override once `pnpm why effect` shows
+# 3.22.1 or later without it.
 overrides:
   'openapi-typescript>typescript:peer': '6.0.3'
+  effect: 3.22.5

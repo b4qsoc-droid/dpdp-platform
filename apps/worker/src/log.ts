@@ -1,19 +1,23 @@
 /**
- * Structured logging that cannot leak an address: every string field is checked and anything that
- * looks like an email address is replaced. Log ids, codes and counts, never messages from libraries
- * (an SMTP or Redis error text can contain an address).
+ * Worker logging: one JSON line per event on stdout, built on @dpdp/logging. Every field is redacted
+ * by key name and by value shape (addresses, tokens, cookies, keys, S3 credentials), so a careless
+ * field cannot leak. Log ids, codes and counts, never messages from libraries (an SMTP or Redis error
+ * text can contain an address): use `errorCode` / `errorFields`.
  */
-const EMAIL = /[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+/g;
+import { createLogger, redactString, type LogSink } from '@dpdp/logging';
 
 type Field = string | number | boolean | null | undefined;
 
+/** Kept for callers that clean a single string. */
 export function scrub(value: Field): Field {
-  return typeof value === 'string' ? value.replace(EMAIL, '[redacted]') : value;
+  return typeof value === 'string' ? redactString(value) : value;
 }
 
-export type LogSink = (line: string) => void;
+export type { LogSink };
 
 let sink: LogSink = (line) => process.stdout.write(`${line}\n`);
+
+const logger = createLogger({ service: 'worker', sink: (line) => sink(line) });
 
 /** Tests capture output here. */
 export function setLogSink(next: LogSink): () => void {
@@ -29,7 +33,5 @@ export function log(
   event: string,
   fields: Record<string, Field> = {},
 ) {
-  const clean: Record<string, Field> = {};
-  for (const [k, v] of Object.entries(fields)) clean[k] = scrub(v);
-  sink(JSON.stringify({ t: new Date().toISOString(), level, event: scrub(event), ...clean }));
+  logger[level](event, fields);
 }
