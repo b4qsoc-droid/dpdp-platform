@@ -318,6 +318,60 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
     Number(reportGuard.rows[0]?.n) === 1,
   );
 
+  // D3 governance jobs: cross-tenant discovery for the nightly jobs and the reminder scan. Each is a
+  // SECURITY DEFINER function with a fixed search_path, executable by dpdp_app only (never PUBLIC, never the
+  // auth or platform roles), and it may return ids, text kinds and timestamps only: nothing from a tenant's
+  // own data such as a title or a name.
+  const definerChecks: { id: string; fn: string }[] = [
+    { id: 'S16', fn: 'app_active_tenant_ids' },
+    { id: 'S17', fn: 'app_governance_reminder_candidates' },
+  ];
+  for (const { id, fn } of definerChecks) {
+    const q = await owner.query<{
+      n: string;
+      app: boolean;
+      auth: boolean;
+      platform: boolean;
+      pub: boolean;
+      definer: boolean;
+      search_path: string | null;
+      result_types: string[];
+    }>(
+      `SELECT count(*) OVER () AS n,
+              has_function_privilege('dpdp_app', p.oid, 'EXECUTE') AS app,
+              has_function_privilege('dpdp_auth', p.oid, 'EXECUTE') AS auth,
+              has_function_privilege('dpdp_platform', p.oid, 'EXECUTE') AS platform,
+              has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
+              p.prosecdef AS definer,
+              (SELECT substr(c, length('search_path=') + 1) FROM unnest(p.proconfig) c
+                WHERE c LIKE 'search_path=%') AS search_path,
+              coalesce((SELECT array_agg(format_type(t.type_oid, NULL))
+                 FROM unnest(p.proallargtypes, p.proargmodes) AS t(type_oid, mode)
+                WHERE t.mode = 't'), ARRAY[]::text[]) AS result_types
+         FROM pg_proc p
+        WHERE p.proname = $1 AND p.pronamespace = 'public'::regnamespace`,
+      [fn],
+    );
+    const r = q.rows[0];
+    const typesOk =
+      r !== undefined &&
+      r.result_types.length > 0 &&
+      r.result_types.every((t) => ['uuid', 'text', 'timestamp without time zone'].includes(t));
+    check(
+      `${id} ${fn}() is SECURITY DEFINER with a fixed search_path, executable by dpdp_app only (never PUBLIC) and returns only uuid, text and timestamp columns`,
+      r !== undefined &&
+        Number(r.n) === 1 &&
+        r.definer &&
+        r.search_path === 'public, pg_temp' &&
+        r.app &&
+        !r.auth &&
+        !r.platform &&
+        !r.pub &&
+        typesOk,
+      JSON.stringify(r),
+    );
+  }
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies
