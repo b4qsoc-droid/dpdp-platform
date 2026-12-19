@@ -123,6 +123,14 @@ export type RouteDefinition =
        * objects and treat anything else as not found (see compliance-routes.ts `ownerScope`).
        */
       objectScoped?: boolean;
+      /**
+       * The handler enforces the audit scope itself (audits and findings). For an AUDITOR the route-level
+       * check passes the first audit in their scope, so the role grant, MFA, entitlement, tenant status and
+       * 'has an engagement' are still checked here; the handler must then check the exact audit with
+       * can(ctx, action, { module, auditId }) and treat any other audit as out of scope. An auditor with no
+       * AUDIT scope is still refused here. Other roles are unaffected.
+       */
+      auditScoped?: boolean;
     })
   | (BaseRoute<PlatformRequestContext, z.ZodType | undefined> & {
       auth: 'platform';
@@ -141,8 +149,13 @@ type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
 
-const resourceOf = (permission: Permission, ownerUserId?: string | null) => ({
+const resourceOf = (
+  permission: Permission,
+  ownerUserId?: string | null,
+  auditId?: string | null,
+) => ({
   module: permission.module,
+  ...(auditId ? { auditId } : {}),
   ...(permission.essentialRights ? { essentialRights: true } : {}),
   ...(permission.ownData ? { ownData: true } : {}),
   ...(ownerUserId ? { ownerUserId } : {}),
@@ -159,6 +172,7 @@ export function defineRoute<S extends z.ZodType | undefined = undefined>(
     auth: 'tenant';
     permission: Permission;
     objectScoped?: boolean;
+    auditScoped?: boolean;
   },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
@@ -378,7 +392,13 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           const decision = can(
             ctx,
             route.permission.action,
-            resourceOf(route.permission, route.objectScoped ? ctx.userId : null),
+            resourceOf(
+              route.permission,
+              route.objectScoped ? ctx.userId : null,
+              route.auditScoped && ctx.role === 'AUDITOR'
+                ? (ctx.scopes.find((s) => s.type === 'AUDIT')?.value ?? null)
+                : null,
+            ),
           );
           if (!decision.allowed) throw decisionError(decision.reason);
           await recordSupportUse(ctx, request.method, route.path);
