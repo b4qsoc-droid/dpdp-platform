@@ -1,5 +1,5 @@
 /** M09: notices. draft -> approved -> published -> superseded; content is structured JSON, never HTML. */
-import { HttpError, defineRoute, notFound } from '@dpdp/auth';
+import { HttpError, defineRoute, notFound, parsePage, toPage } from '@dpdp/auth';
 import { withTenant, writeAuditEvent } from '@dpdp/database';
 import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
@@ -50,6 +50,70 @@ const versionBody = z
   );
 
 export function noticeRoutes() {
+  const list = defineRoute({
+    method: 'GET',
+    path: '/api/v1/notices',
+    auth: 'tenant',
+    permission: { action: 'read', module: 'notices' },
+    handler: async ({ ctx, query }) => {
+      const page = parsePage(query);
+      const rows = await withTenant(ctx.db, (db) =>
+        db.notice.findMany({
+          where: { tenantId: ctx.tenantId, ...(page.cursor ? { id: { gt: page.cursor } } : {}) },
+          include: {
+            // No `content`: the list stays small. One version is read with GET /notices/:id/versions/:versionId.
+            versions: {
+              orderBy: [{ locale: 'asc' }, { version: 'asc' }],
+              select: {
+                id: true,
+                noticeId: true,
+                version: true,
+                locale: true,
+                title: true,
+                status: true,
+                contentHash: true,
+                createdById: true,
+                approvedAt: true,
+                publishedAt: true,
+                supersededAt: true,
+                createdAt: true,
+              },
+            },
+          },
+          orderBy: { id: 'asc' },
+          take: page.limit + 1,
+        }),
+      );
+      const { data, next_cursor } = toPage(rows, page.limit, (r) => r.id);
+      const body: Schemas['NoticePage'] = {
+        data: data.map((n) => ({
+          id: n.id,
+          name: n.name,
+          channel: n.channel,
+          application_id: n.applicationId,
+          is_legacy_notice: n.isLegacyNotice,
+          created_at: iso(n.createdAt),
+          versions: n.versions.map((v) => ({
+            id: v.id,
+            notice_id: v.noticeId,
+            version: v.version,
+            locale: v.locale,
+            title: v.title,
+            status: v.status,
+            content_hash: v.contentHash,
+            created_by_id: v.createdById,
+            approved_at: isoOrNull(v.approvedAt),
+            published_at: isoOrNull(v.publishedAt),
+            superseded_at: isoOrNull(v.supersededAt),
+            created_at: iso(v.createdAt),
+          })),
+        })),
+        next_cursor,
+      };
+      return { body };
+    },
+  });
+
   const create = defineRoute({
     method: 'POST',
     path: '/api/v1/notices',
@@ -367,5 +431,5 @@ export function noticeRoutes() {
     },
   });
 
-  return [create, createVersion, getVersion, approve, publish];
+  return [list, create, createVersion, getVersion, approve, publish];
 }

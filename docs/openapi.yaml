@@ -1522,6 +1522,37 @@ components:
             published_at: { type: [string, 'null'], format: date-time }
             superseded_at: { type: [string, 'null'], format: date-time }
             created_at: { type: string, format: date-time }
+    NoticeListItem:
+      type: object
+      required: [id, name, channel, application_id, is_legacy_notice, created_at, versions]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        channel: { $ref: '#/components/schemas/NoticeChannel' }
+        application_id: { type: [string, 'null'], format: uuid }
+        is_legacy_notice: { type: boolean }
+        created_at: { type: string, format: date-time }
+        versions:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/NoticeVersionSummary'
+              - type: object
+                required: [title, created_by_id, approved_at, published_at, superseded_at, created_at]
+                properties:
+                  title: { type: string }
+                  created_by_id: { type: string, format: uuid }
+                  approved_at: { type: [string, 'null'], format: date-time }
+                  published_at: { type: [string, 'null'], format: date-time }
+                  superseded_at: { type: [string, 'null'], format: date-time }
+                  created_at: { type: string, format: date-time }
+    NoticePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/NoticeListItem' } }
     PublishNoticeRequest:
       type: object
       additionalProperties: false
@@ -4341,6 +4372,25 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /notices:
+    get:
+      operationId: listNotices
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: notices }
+      summary: 'List notices with a summary of each version (no content).'
+      description: 'Added for the notice screens. Use `GET /notices/{id}/versions/{versionId}` for the content of one version.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticePage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createNotice
       tags: [consent]

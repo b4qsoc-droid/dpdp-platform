@@ -391,7 +391,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List notices with a summary of each version (no content).
+         * @description Added for the notice screens. Use `GET /notices/{id}/versions/{versionId}` for the content of one version.
+         */
+        get: operations["listNotices"];
         put?: never;
         /** Create a notice (identity only). Content is added with POST /notices/{id}/versions. */
         post: operations["createNotice"];
@@ -3657,6 +3661,33 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        NoticeListItem: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            channel: components["schemas"]["NoticeChannel"];
+            /** Format: uuid */
+            application_id: string | null;
+            is_legacy_notice: boolean;
+            /** Format: date-time */
+            created_at: string;
+            versions: (components["schemas"]["NoticeVersionSummary"] & {
+                title: string;
+                /** Format: uuid */
+                created_by_id: string;
+                /** Format: date-time */
+                approved_at: string | null;
+                /** Format: date-time */
+                published_at: string | null;
+                /** Format: date-time */
+                superseded_at: string | null;
+                /** Format: date-time */
+                created_at: string;
+            })[];
+        };
+        NoticePage: components["schemas"]["PageInfo"] & {
+            data: components["schemas"]["NoticeListItem"][];
+        };
         PublishNoticeRequest: {
             /** Format: uuid */
             notice_version_id: string;
@@ -6052,6 +6083,33 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listNotices: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     createNotice: {

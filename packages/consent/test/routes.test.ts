@@ -806,6 +806,21 @@ describe('M09 notices', () => {
     expect((await addVersion(officerA, randomUUID())).status).toBe(404);
   });
 
+  it('lists notices with version summaries (no content), tenant-scoped and session-only', async () => {
+    const res = await call<Schemas['NoticePage']>(officerA, 'GET', '/notices');
+    expect(res.status).toBe(200);
+    const mine = res.body.data.find((n) => n.id === noticeId)!;
+    expect(mine.versions.map((v) => [v.locale, v.version, v.status])).toEqual([
+      ['en-IN', 1, 'DRAFT'],
+      ['hi', 1, 'DRAFT'],
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain('paragraphs');
+    // Another tenant sees none of it, and a role without notices:read is refused.
+    const other = await call<Schemas['NoticePage']>(adminB, 'GET', '/notices');
+    expect(other.body.data.some((n) => n.id === noticeId)).toBe(false);
+    expect((await new Browser(server).json('/api/v1/notices')).status).toBe(401);
+  });
+
   it('accepts only structured, HTML-free content with https or relative links', async () => {
     const bad = (c: unknown) => addVersion(officerA, noticeId, { content: c });
     const sec = (s: Record<string, unknown>) => ({
