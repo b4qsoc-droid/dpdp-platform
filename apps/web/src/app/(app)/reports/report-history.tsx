@@ -15,9 +15,10 @@ import {
 } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 import { formatDateTime } from '@/lib/format';
-import { FAILURE_LABEL, JOB_STATUS_LABEL, REPORT_LABEL } from './report-labels';
+import { FAILURE_LABEL_KEY, JOB_STATUS_LABEL_KEY, REPORT_LABEL_KEY } from './report-labels';
 
 const POLL_MS = 2500;
 const VARIANT: Record<Schemas['JobStatus'], 'success' | 'warning' | 'destructive' | 'secondary'> = {
@@ -29,6 +30,7 @@ const VARIANT: Record<Schemas['JobStatus'], 'success' | 'warning' | 'destructive
 };
 
 export function ReportHistory({ initial }: { initial: Schemas['Report'][] }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -50,8 +52,8 @@ export function ReportHistory({ initial }: { initial: Schemas['Report'][] }) {
     if (!result.ok || !url) {
       setError(
         result.code === 'storage_unavailable'
-          ? 'The file store is not available, so the file cannot be downloaded right now.'
-          : describeError(result, 'We could not get a download link.'),
+          ? t('reports.storageUnavailable')
+          : describeError(t, result, t('reports.linkFailed')),
       );
       return;
     }
@@ -61,8 +63,8 @@ export function ReportHistory({ initial }: { initial: Schemas['Report'][] }) {
 
   if (initial.length === 0) {
     return (
-      <EmptyState title="No reports yet">
-        <span data-testid="no-reports">Reports you request appear here.</span>
+      <EmptyState title={t('reports.noneYet')}>
+        <span data-testid="no-reports">{t('reports.noneYetHint')}</span>
       </EmptyState>
     );
   }
@@ -73,46 +75,49 @@ export function ReportHistory({ initial }: { initial: Schemas['Report'][] }) {
       <Table data-testid="report-history">
         <TableHeader>
           <TableRow>
-            <TableHead>Report</TableHead>
-            <TableHead>Requested</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Details</TableHead>
-            <TableHead className="text-right">File</TableHead>
+            <TableHead>{t('reports.report')}</TableHead>
+            <TableHead>{t('reports.col.requested')}</TableHead>
+            <TableHead>{t('controls.col.status')}</TableHead>
+            <TableHead>{t('reports.col.details')}</TableHead>
+            <TableHead className="text-right">{t('reports.col.file')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {initial.map((r) => (
             <TableRow key={r.id} data-testid="report-row" data-status={r.status}>
               <TableCell>
-                {REPORT_LABEL[r.type]}
+                {REPORT_LABEL_KEY[r.type] ? t(REPORT_LABEL_KEY[r.type]) : r.type}
                 {r.from && r.to ? (
                   <span className="block text-xs text-muted-foreground">
-                    {formatDateTime(r.from)} to {formatDateTime(r.to)} (end excluded)
+                    {t('reports.range', { from: formatDateTime(r.from), to: formatDateTime(r.to) })}
                   </span>
                 ) : null}
               </TableCell>
               <TableCell>{formatDateTime(r.requested_at)}</TableCell>
               <TableCell>
                 <Badge variant={VARIANT[r.status]} data-testid="report-status">
-                  {JOB_STATUS_LABEL[r.status]}
+                  {t(JOB_STATUS_LABEL_KEY[r.status])}
                 </Badge>
                 {r.status === 'FAILED' ? (
                   <span className="block text-xs text-muted-foreground">
-                    {(r.error_code && FAILURE_LABEL[r.error_code]) ??
-                      'The report could not be made.'}
+                    {t(
+                      (r.error_code && FAILURE_LABEL_KEY[r.error_code]) || 'reports.failedGeneric',
+                    )}
                   </span>
                 ) : null}
               </TableCell>
               <TableCell className="text-xs text-muted-foreground">
                 {r.status === 'SUCCEEDED' ? (
                   <>
-                    <span className="block">Generated {formatDateTime(r.generated_at)}</span>
+                    <span className="block">
+                      {t('reports.generated', { date: formatDateTime(r.generated_at) })}
+                    </span>
                     {r.row_count !== null ? (
-                      <span className="block">{r.row_count} rows</span>
+                      <span className="block">{t.plural('reports.rows', r.row_count)}</span>
                     ) : null}
                     {r.sha256 ? (
                       <span className="block font-mono" title={r.sha256}>
-                        SHA-256 {r.sha256.slice(0, 12)}…
+                        {t('reports.sha', { hash: r.sha256.slice(0, 12) })}
                       </span>
                     ) : null}
                   </>
@@ -130,7 +135,7 @@ export function ReportHistory({ initial }: { initial: Schemas['Report'][] }) {
                     onClick={() => download(r.id)}
                     data-testid="report-download"
                   >
-                    {busyId === r.id ? 'Preparing…' : 'Download'}
+                    {busyId === r.id ? t('reports.preparing') : t('reports.download')}
                   </Button>
                 ) : null}
               </TableCell>

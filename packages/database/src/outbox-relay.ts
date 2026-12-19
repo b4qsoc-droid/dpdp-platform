@@ -105,7 +105,7 @@ export async function runOutboxRelayPass(options: RelayOptions): Promise<RelayRe
   return result;
 }
 
-export type ReminderKind = 'trial_ending' | 'support_request_lapsing';
+export type ReminderKind = 'trial_ending' | 'support_request_lapsing' | 'document_review_due';
 
 export interface ReminderCandidate {
   tenantId: string;
@@ -121,6 +121,11 @@ export interface ReminderWindows {
   requestTtlHours: number;
   /** Requests lapsing within this many hours (default use: 6). */
   requestWindowHours: number;
+  /**
+   * Approved/published documents whose review date is within this many days (M28). Optional for callers
+   * written before documents existed; omitted, it is 14.
+   */
+  documentWindowDays?: number;
 }
 
 export async function listReminderCandidates(
@@ -129,7 +134,7 @@ export async function listReminderCandidates(
 ): Promise<ReminderCandidate[]> {
   const rows = await getClient('app').$queryRaw<
     { tenant_id: string; kind: ReminderKind; item_id: string; due_at: Date }[]
-  >`SELECT * FROM app_reminder_candidates(${now.toISOString()}::timestamp, ${windows.trialWindowHours}::integer, ${windows.requestTtlHours}::integer, ${windows.requestWindowHours}::integer)`;
+  >`SELECT * FROM app_reminder_candidates(${now.toISOString()}::timestamp, ${windows.trialWindowHours}::integer, ${windows.requestTtlHours}::integer, ${windows.requestWindowHours}::integer, ${windows.documentWindowDays ?? 14}::integer)`;
   return rows.map((r) => ({
     tenantId: r.tenant_id,
     kind: r.kind,

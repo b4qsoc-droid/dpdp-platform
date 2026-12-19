@@ -20,6 +20,7 @@ const config: NextConfig = {
     '@dpdp/crypto',
     '@dpdp/database',
     '@dpdp/governance',
+    '@dpdp/i18n',
     '@dpdp/shared-types',
     '@dpdp/ui',
   ],

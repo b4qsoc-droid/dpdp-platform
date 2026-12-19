@@ -5,14 +5,16 @@ import { Alert, Button, Input, Select } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
-import { REPORT_LABEL } from './report-labels';
+import { REPORT_LABEL_KEY } from './report-labels';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function RequestReportForm({ mayAuditTrail }: { mayAuditTrail: boolean }) {
+  const t = useT();
   const router = useRouter();
-  const kinds = (Object.keys(REPORT_LABEL) as Array<Schemas['ReportKind']>).filter(
+  const kinds = (Object.keys(REPORT_LABEL_KEY) as Array<Schemas['ReportKind']>).filter(
     (k) => k !== 'AUDIT_TRAIL' || mayAuditTrail,
   );
   const [kind, setKind] = useState<Schemas['ReportKind']>(kinds[0]!);
@@ -32,7 +34,7 @@ export function RequestReportForm({ mayAuditTrail }: { mayAuditTrail: boolean })
       const to = String(form.get('to') ?? '');
       if (!from || !to) {
         setBusy(false);
-        setError('Choose the first and the last day to include.');
+        setError(t('reports.chooseDays'));
         return;
       }
       // Dates are days in UTC; the API range is inclusive at the start and exclusive at the end.
@@ -44,16 +46,16 @@ export function RequestReportForm({ mayAuditTrail }: { mayAuditTrail: boolean })
     if (!result.ok) {
       setError(
         result.code === 'too_many_reports_in_progress'
-          ? 'Several reports are still being generated. Wait for one to finish and try again.'
+          ? t('reports.tooMany')
           : result.code === 'date_range_too_long'
-            ? 'The date range is too long. Choose at most one year.'
+            ? t('reports.rangeTooLong')
             : result.code === 'invalid_date_range'
-              ? 'The last day must not be before the first day, and cannot be in the future.'
-              : describeError(result, 'We could not request the report.'),
+              ? t('reports.rangeInvalid')
+              : describeError(t, result, t('reports.requestFailed')),
       );
       return;
     }
-    setNotice('Requested. It appears in the history below and is ready in a moment.');
+    setNotice(t('reports.requested'));
     router.refresh();
   }
 
@@ -65,7 +67,7 @@ export function RequestReportForm({ mayAuditTrail }: { mayAuditTrail: boolean })
         </Alert>
       ) : null}
       {notice ? <Alert data-testid="request-report-notice">{notice}</Alert> : null}
-      <Field id="report-type" label="Report">
+      <Field id="report-type" label={t('reports.report')}>
         <Select
           id="report-type"
           name="type"
@@ -74,24 +76,24 @@ export function RequestReportForm({ mayAuditTrail }: { mayAuditTrail: boolean })
         >
           {kinds.map((k) => (
             <option key={k} value={k}>
-              {REPORT_LABEL[k]}
+              {t(REPORT_LABEL_KEY[k])}
             </option>
           ))}
         </Select>
       </Field>
       {kind === 'AUDIT_TRAIL' ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="report-from" label="From (UTC, inclusive)">
+          <Field id="report-from" label={t('reports.from')}>
             <Input id="report-from" name="from" type="date" required />
           </Field>
-          <Field id="report-to" label="To (UTC, inclusive)" hint="At most one year.">
+          <Field id="report-to" label={t('reports.to')} hint={t('reports.toHint')}>
             <Input id="report-to" name="to" type="date" required />
           </Field>
         </div>
       ) : null}
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Requesting…' : 'Request report'}
+          {busy ? t('reports.requesting') : t('reports.request')}
         </Button>
       </div>
     </form>

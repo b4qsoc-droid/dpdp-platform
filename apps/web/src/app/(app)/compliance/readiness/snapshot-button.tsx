@@ -3,9 +3,11 @@
 import { Alert, Button } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function SnapshotButton() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,11 +23,11 @@ export function SnapshotButton() {
             setError(null);
             const result = await send('POST', '/api/v1/readiness/snapshot');
             setBusy(false);
-            if (!result.ok) setError(describeError(result, 'We could not store the snapshot.'));
+            if (!result.ok) setError(describeError(t, result, t('readiness.snapshotFailed')));
             else router.refresh();
           }}
         >
-          {busy ? 'Storing…' : 'Store a snapshot'}
+          {busy ? t('readiness.storing') : t('readiness.storeSnapshot')}
         </Button>
       </div>
     </div>

@@ -5,17 +5,27 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ApplicabilityBadge, StatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
-import { loadCompliance, memberNames, STATUS_LABEL } from '@/lib/compliance';
+import {
+  APPLICABILITY_LABEL_KEY,
+  loadCompliance,
+  memberNames,
+  STATUS_LABEL_KEY,
+} from '@/lib/compliance';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ControlActions } from './control-actions';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Control' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.control') };
+}
 
 export default async function ControlPage({ params }: { params: Promise<{ id: string }> }) {
   const { membership } = await requireWorkspace();
   const compliance = await loadCompliance();
+  const t = await getT();
   if (compliance.state !== 'ready') return null;
   const { id } = await params;
   const [result, names] = await Promise.all([
@@ -25,13 +35,15 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
   if (!result.data) notFound();
   const c = result.data;
   const owner = (userId: string | null) =>
-    userId ? (names.get(userId) ?? 'A team member') : 'Unassigned';
+    userId ? (names.get(userId) ?? t('common.aTeamMember')) : t('common.unassigned');
+  const actor = (type: string) =>
+    t.has(`labels.actorType.${type}`) ? t(`labels.actorType.${type}`) : type.toLowerCase();
 
   return (
     <div className="grid gap-6">
       <div>
         <Link className="text-sm text-primary underline" href="/compliance/controls">
-          ← All controls
+          {t('controls.back')}
         </Link>
         <h1 className="mt-1 text-2xl font-semibold" data-testid="control-heading">
           {c.code} · {c.title}
@@ -40,20 +52,22 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
           <StatusBadge status={c.status} />
           <ApplicabilityBadge value={c.applicability} />
           <span className="text-muted-foreground">
-            {c.is_mandatory ? 'Mandatory' : 'Optional'}
-            {c.rule6_clause ? ` · Rule 6 clause (${c.rule6_clause})` : ''} · {c.category}
+            {c.is_mandatory ? t('controls.mandatory') : t('controls.optional')}
+            {c.rule6_clause
+              ? ` · ${t('controls.rule6Clause', { clause: c.rule6_clause })}`
+              : ''} · {c.category}
           </span>
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>What it asks for</CardTitle>
+          <CardTitle>{t('controls.whatItAsks')}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <p>{c.description}</p>
           <div>
-            <p className="font-medium">Evidence a reviewer looks for</p>
+            <p className="font-medium">{t('controls.evidenceLooksFor')}</p>
             <ul className="list-disc pl-5">
               {c.evidence_criteria.map((e, i) => (
                 <li key={i}>
@@ -63,14 +77,17 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
             </ul>
           </div>
           <div>
-            <p className="font-medium">Requirements it covers</p>
+            <p className="font-medium">{t('controls.requirementsCovered')}</p>
             <ul className="list-disc pl-5" data-testid="control-requirements">
               {c.requirements.map((r) => (
                 <li key={r.reference}>
                   <span className="font-medium">{r.reference}</span> · {r.title}
                   <div className="text-muted-foreground">
                     {r.summary} ({r.source_citation}
-                    {r.effective_at ? `, effective ${formatDate(r.effective_at)}` : ''})
+                    {r.effective_at
+                      ? `, ${t('controls.effective', { date: formatDate(r.effective_at) })}`
+                      : ''}
+                    )
                   </div>
                 </li>
               ))}
@@ -81,21 +98,33 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
 
       <Card>
         <CardHeader>
-          <CardTitle>Where it stands</CardTitle>
+          <CardTitle>{t('controls.whereItStands')}</CardTitle>
           <CardDescription>
-            Owner: {owner(c.owner_user_id)} · due {formatDate(c.due_at)} · evidence on file:{' '}
-            <span data-testid="evidence-count">{c.evidence.length}</span>
-            {c.expires_at ? ` · verified until ${formatDate(c.expires_at)}` : ''}
+            {t.rich(
+              'controls.standing',
+              { n: (chunks) => <span data-testid="evidence-count">{chunks}</span> },
+              {
+                owner: owner(c.owner_user_id),
+                due: formatDate(c.due_at),
+                count: c.evidence.length,
+              },
+            )}
+            {c.expires_at
+              ? ` · ${t('controls.verifiedUntil', { date: formatDate(c.expires_at) })}`
+              : ''}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">
-          {c.gap_description ? <p>Gap: {c.gap_description}</p> : null}
-          {c.na_rationale ? <p>Not-applicable rationale: {c.na_rationale}</p> : null}
+          {c.gap_description ? <p>{t('controls.gap', { text: c.gap_description })}</p> : null}
+          {c.na_rationale ? <p>{t('controls.naRationale', { text: c.na_rationale })}</p> : null}
           <ControlActions
             controlId={c.id}
             status={c.status}
             applicability={c.applicability}
-            allowed={c.allowed_status_changes.map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+            allowed={c.allowed_status_changes.map((s) => ({
+              value: s,
+              label: t(STATUS_LABEL_KEY[s]),
+            }))}
             ownerUserId={c.owner_user_id}
             dueAt={c.due_at}
             gapDescription={c.gap_description}
@@ -109,8 +138,8 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
 
       <Card>
         <CardHeader>
-          <CardTitle>History</CardTitle>
-          <CardDescription>Every change, with who made it and why. Never edited.</CardDescription>
+          <CardTitle>{t('controls.history')}</CardTitle>
+          <CardDescription>{t('controls.historyHint')}</CardDescription>
         </CardHeader>
         <CardContent>
           <ol className="grid gap-2 text-sm" data-testid="control-history">
@@ -118,18 +147,23 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
               <li key={e.id} className="border-l-2 pl-3">
                 <span className="font-medium">
                   {e.from_status && e.from_status !== e.to_status
-                    ? `${STATUS_LABEL[e.from_status]} → ${STATUS_LABEL[e.to_status]}`
-                    : STATUS_LABEL[e.to_status]}
+                    ? `${t(STATUS_LABEL_KEY[e.from_status])} → ${t(STATUS_LABEL_KEY[e.to_status])}`
+                    : t(STATUS_LABEL_KEY[e.to_status])}
                 </span>
                 {e.from_applicability !== e.to_applicability ? (
                   <span>
                     {' '}
-                    · applicability {e.to_applicability.toLowerCase().replaceAll('_', ' ')}
+                    ·{' '}
+                    {t('controls.applicabilityChange', {
+                      value: t(APPLICABILITY_LABEL_KEY[e.to_applicability]).toLocaleLowerCase(
+                        t.locale,
+                      ),
+                    })}
                   </span>
                 ) : null}
                 <div className="text-xs text-muted-foreground">
                   {formatDateTime(e.occurred_at)} ·{' '}
-                  {e.actor_type === 'USER' ? owner(e.actor_id) : e.actor_type.toLowerCase()}
+                  {e.actor_type === 'USER' ? owner(e.actor_id) : actor(e.actor_type)}
                   {e.note ? ` · ${e.note}` : ''}
                 </div>
               </li>

@@ -204,6 +204,16 @@ afterAll(async () => {
 // ---- "No approved catalogue" (must run before any catalogue is published) ---------------------
 
 describe('before any catalogue is approved', () => {
+  // Test files share one database and run one at a time in an order Vitest chooses (by cached duration
+  // and size). Files that ran earlier may have approved synthetic catalogues (seedAssessment,
+  // `TEST-FW-*`); retire those so this file starts from the empty state it is about, whatever the order.
+  beforeAll(async () => {
+    await owner.catalogueVersion.updateMany({
+      where: { status: 'APPROVED', framework: { code: { startsWith: 'TEST-FW-' } } },
+      data: { status: 'RETIRED' },
+    });
+  });
+
   it('lists nothing and refuses to start an assessment', async () => {
     const ws = await workspace();
     const list = await call(ws.admin, 'GET', '/api/v1/compliance/catalogue');

@@ -971,6 +971,440 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The template library (M28) with every version's metadata. No body. */
+        get: operations["listTemplates"];
+        put?: never;
+        /**
+         * Import a template version (Markdown) supplied by the GRC owner, as DRAFT.
+         * @description Creates the template on its first import, otherwise adds version + 1. A body with an unknown or malformed placeholder is refused as a whole (422 `invalid_template`, `issues` lists each problem). The platform does not write or reword template content.
+         */
+        post: operations["importTemplateVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/templates/{id}/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Map a template to control definition codes (metadata; no new version). */
+        put: operations["setTemplateControls"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/templates/versions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One template version, with its Markdown body. */
+        get: operations["getTemplateVersion"];
+        put?: never;
+        post?: never;
+        /** Delete a DRAFT template version. */
+        delete: operations["deleteTemplateVersion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/templates/versions/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DRAFT -> APPROVED with the GRC owner's approval confirmed. The version becomes immutable. */
+        post: operations["approveTemplateVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/templates/versions/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** APPROVED -> RETIRED. No new drafts start from it; existing documents keep their link. */
+        post: operations["retireTemplateVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/document-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved templates a document can be generated from (newest approved version each). */
+        get: operations["listDocumentTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Documents of the workspace. A department owner sees only documents they own. */
+        get: operations["listDocuments"];
+        put?: never;
+        /**
+         * Generate an editable draft from an approved template.
+         * @description The newest APPROVED version of the template is copied with organisation_name (workspace profile legal name, else the workspace name), responsible_owner (form, else the owner's name), scope and references (form) filled in. A value not given stays as its placeholder and blocks submission. Generating a document does not verify any control.
+         */
+        post: operations["generateDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a document from the client's own existing file.
+         * @description Returns a signed PUT URL to the quarantine bucket. After the upload, call `POST /documents/{id}/versions/{version}/upload-complete`. The malware scan queue scans the file; it can be approved and downloaded only once the scan is CLEAN.
+         */
+        post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A document with its version history, draft, preview, control links and exports. */
+        get: operations["getDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Title, owner and review date. */
+        patch: operations["updateDocument"];
+        trace?: never;
+    };
+    "/documents/{id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the open draft (text, change note, effective date). */
+        put: operations["saveDocumentDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a new draft version from the newest approved one, or from a new upload. */
+        post: operations["createDocumentVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions/{version}/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A fresh signed upload URL for a version whose upload is not completed yet. */
+        post: operations["renewDocumentUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions/{version}/upload-complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a finished upload. Size and file type are checked from the stored bytes.
+         * @description A file whose size or bytes do not match what was declared is deleted (422 `file_type_mismatch`); ask for a new upload URL and try again.
+         */
+        post: operations["completeDocumentUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions/{version}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A signed download link for an uploaded version's original file (CLEAN scans only). */
+        get: operations["getDocumentVersionFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** DRAFT -> IN_REVIEW. Refused while content placeholders are unfilled. */
+        post: operations["submitDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** IN_REVIEW -> DRAFT with a note for the author. */
+        post: operations["returnDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * IN_REVIEW -> APPROVED. The version becomes immutable.
+         * @description Where the workspace has more than one active CLIENT_ADMIN/PRIVACY_OFFICER, the approver must not be the submitter (409 `approver_must_differ`). In a one-approver workspace the submitter may approve with `confirm_self_approval: true` (else 409 `self_approval_unconfirmed`); the version records `self_approved: true`. An uploaded file must have a CLEAN scan (409 `file_not_scanned`).
+         */
+        post: operations["approveDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** APPROVED -> PUBLISHED. An earlier published version becomes SUPERSEDED. */
+        post: operations["publishDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive the document. Final; its history is kept. */
+        post: operations["archiveDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the document's control links. Never changes a control's status.
+         * @description Records which controls the document relates to. No control status changes, no status event is written and no evidence is created: linking or generating a document is not a claim that a control is met.
+         */
+        put: operations["setDocumentControls"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export an approved version as PDF or Markdown (a report job; 202). */
+        post: operations["createDocumentExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/exports/{exportId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An export's status and, once generated, a signed download link. */
+        get: operations["getDocumentExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/languages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The platform's languages and which ones this workspace has enabled (M35).
+         * @description Only languages the platform has APPROVED can be enabled; Phase 1 approves English only. The Eighth Schedule languages are listed as NOT_YET_AVAILABLE.
+         */
+        get: operations["listTenantLanguages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenant/languages/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable a platform-approved language for the workspace's notices and portal. */
+        put: operations["enableTenantLanguage"];
+        post?: never;
+        /** Disable a language. The default locale cannot be disabled. */
+        delete: operations["disableTenantLanguage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications": {
         parameters: {
             query?: never;
@@ -3581,9 +4015,9 @@ export interface components {
         ReportRequestedData: {
             /** Format: uuid */
             report_id: string;
-            report_type: components["schemas"]["ReportKind"];
+            report_type: components["schemas"]["ReportJobKind"];
             /** @enum {string} */
-            format: "PDF" | "CSV";
+            format: "PDF" | "CSV" | "MARKDOWN";
         };
         ReportReadyData: {
             /** Format: uuid */
@@ -5712,6 +6146,403 @@ export interface components {
             type: "readiness.snapshot_created";
             data: components["schemas"]["ReadinessSnapshotCreatedData"];
         };
+        /** @enum {string} */
+        TemplateStatus: "DRAFT" | "APPROVED" | "RETIRED";
+        TemplateVersionSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            template_id: string;
+            version: number;
+            status: components["schemas"]["TemplateStatus"];
+            /** @description SHA-256 (hex) of the Markdown body. */
+            content_hash: string;
+            /** @description The placeholder names the body uses, in order of first appearance. */
+            placeholders: string[];
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        TemplateVersionDetail: components["schemas"]["TemplateVersionSummary"] & {
+            template_code: string;
+            template_title: string;
+            /** @description The Markdown exactly as imported. */
+            body: string;
+        };
+        Template: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            title: string;
+            category: string;
+            description: string | null;
+            /** @description Control definition codes the template supports. Informational: it suggests which controls a generated document may support and never verifies any of them. */
+            control_codes: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** @description Newest first. */
+            versions: components["schemas"]["TemplateVersionSummary"][];
+        };
+        TemplateList: {
+            data: components["schemas"]["Template"][];
+        };
+        ImportTemplateRequest: {
+            /** @description The template's code in the library (e.g. the essential-template number). A new version of an existing code is version + 1. */
+            code: string;
+            title: string;
+            category: string;
+            description?: string | null;
+            /** @description Replaces the template's control mapping when given and not empty. */
+            control_codes?: string[];
+            /** @description Markdown supplied by the GRC owner. Placeholders are written {{name}}; the only names are organisation_name, responsible_owner, scope, references (filled when a draft is generated) and version, approval_date, effective_date, review_date (filled from the document's record). Any other name is refused. */
+            body: string;
+        };
+        ImportTemplateResponse: {
+            template: components["schemas"]["Template"];
+            version: components["schemas"]["TemplateVersionSummary"];
+        };
+        TemplateRejected: {
+            error: {
+                code: string;
+                message: string;
+                /** Format: uuid */
+                request_id: string;
+            };
+            issues: {
+                path: string;
+                message: string;
+            }[];
+        };
+        ApproveTemplateVersionRequest: {
+            /**
+             * @description Confirms that the GRC owner approved this exact version (its content_hash).
+             * @constant
+             */
+            confirm_grc_approval: true;
+        };
+        SetTemplateControlsRequest: {
+            control_codes: string[];
+        };
+        TemplateControlsResult: {
+            template: components["schemas"]["Template"];
+            /** @description Codes no APPROVED catalogue version defines yet (stored anyway). */
+            unknown_codes: string[];
+        };
+        ApprovedTemplate: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            title: string;
+            category: string;
+            description: string | null;
+            control_codes: string[];
+            version: components["schemas"]["TemplateVersionSummary"];
+        };
+        ApprovedTemplateList: {
+            data: components["schemas"]["ApprovedTemplate"][];
+        };
+        /**
+         * @description The workflow state of the document's newest version (ARCHIVED is final).
+         * @enum {string}
+         */
+        DocumentStatus: "DRAFT" | "IN_REVIEW" | "APPROVED" | "PUBLISHED" | "ARCHIVED";
+        /** @enum {string} */
+        DocumentVersionState: "DRAFT" | "IN_REVIEW" | "APPROVED" | "PUBLISHED" | "SUPERSEDED";
+        DocumentSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            document_type: string;
+            /** @enum {string} */
+            source: "TEMPLATE" | "UPLOAD";
+            /** Format: uuid */
+            template_id: string | null;
+            template_code: string | null;
+            status: components["schemas"]["DocumentStatus"];
+            /** Format: uuid */
+            owner_user_id: string | null;
+            current_version_no: number;
+            published_version_no: number | null;
+            /** Format: date-time */
+            review_due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DocumentPage: {
+            data: components["schemas"]["DocumentSummary"][];
+            next_cursor: string | null;
+        };
+        DocumentFile: {
+            file_name: string;
+            size_bytes: number;
+            content_type: string;
+            /** @enum {string} */
+            scan_status: "PENDING" | "CLEAN" | "INFECTED" | "ERROR";
+            upload_completed: boolean;
+        };
+        DocumentVersion: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            kind: "CONTENT" | "FILE";
+            state: components["schemas"]["DocumentVersionState"];
+            /** @description SHA-256 (hex). For an approved version, of exactly the approved text (or file). */
+            content_hash: string | null;
+            change_note: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+            /** Format: uuid */
+            template_version_id: string | null;
+            template_version: number | null;
+            /** Format: uuid */
+            created_by_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            submitted_by_id: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by_id: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** @description The submitter approved it (allowed only where the workspace has one approver). */
+            self_approved: boolean;
+            /** Format: uuid */
+            published_by_id: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** @description The reviewer's note when the submission was returned. */
+            review_note: string | null;
+            file: null | components["schemas"]["DocumentFile"];
+        };
+        MarkdownInline: {
+            /** @enum {string} */
+            t: "text";
+            v: string;
+        } | {
+            /** @enum {string} */
+            t: "strong";
+            c: components["schemas"]["MarkdownInline"][];
+        } | {
+            /** @enum {string} */
+            t: "em";
+            c: components["schemas"]["MarkdownInline"][];
+        } | {
+            /** @enum {string} */
+            t: "code";
+            v: string;
+        } | {
+            /** @enum {string} */
+            t: "link";
+            c: components["schemas"]["MarkdownInline"][];
+            href: string | null;
+        };
+        /** @description A parsed Markdown block. The text is data: clients render it as text nodes, never as HTML. */
+        MarkdownBlock: {
+            /** @enum {string} */
+            t: "heading";
+            /** @enum {integer} */
+            level: 1 | 2 | 3 | 4 | 5 | 6;
+            c: components["schemas"]["MarkdownInline"][];
+        } | {
+            /** @enum {string} */
+            t: "paragraph";
+            c: components["schemas"]["MarkdownInline"][];
+        } | {
+            /** @enum {string} */
+            t: "list";
+            ordered: boolean;
+            start: number;
+            items: components["schemas"]["MarkdownInline"][][];
+        } | {
+            /** @enum {string} */
+            t: "quote";
+            c: components["schemas"]["MarkdownInline"][];
+        } | {
+            /** @enum {string} */
+            t: "code";
+            v: string;
+        } | {
+            /** @enum {string} */
+            t: "rule";
+        } | {
+            /** @enum {string} */
+            t: "table";
+            head: components["schemas"]["MarkdownInline"][][];
+            rows: components["schemas"]["MarkdownInline"][][][];
+        };
+        DocumentPreview: {
+            version: number;
+            blocks: components["schemas"]["MarkdownBlock"][];
+        };
+        DocumentDraft: {
+            version: number;
+            /** @description The editable Markdown. */
+            body: string;
+            /** @description Content placeholders still unfilled; they block submission. */
+            unfilled_placeholders: string[];
+            /** @description Placeholders filled from the record (version, dates) when shown and at approval. */
+            record_placeholders: string[];
+        };
+        DocumentControlRef: {
+            /** Format: uuid */
+            control_id: string;
+            /** Format: uuid */
+            assessment_id: string;
+            code: string;
+            title: string;
+            status: components["schemas"]["ControlStatus"];
+            applicability: components["schemas"]["ControlApplicability"];
+        };
+        DocumentExport: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            format: "PDF" | "MARKDOWN";
+            status: components["schemas"]["JobStatus"];
+            version: number;
+            /** Format: uuid */
+            requested_by_id: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            generated_at: string | null;
+            error_code: string | null;
+        };
+        DocumentExportDetail: components["schemas"]["DocumentExport"] & {
+            download: null | components["schemas"]["ReportDownload"];
+        };
+        DocumentDetail: components["schemas"]["DocumentSummary"] & {
+            /** @description Newest first. Every version is kept; approved ones never change. */
+            versions: components["schemas"]["DocumentVersion"][];
+            draft: null | components["schemas"]["DocumentDraft"];
+            preview: null | components["schemas"]["DocumentPreview"];
+            /** @description Controls this document is linked to. A link records a relationship only: it does not change a control's status and is not evidence that the control is met. */
+            controls: components["schemas"]["DocumentControlRef"][];
+            /** @description Controls of an open assessment that the template is mapped to, not linked yet. */
+            suggested_controls: components["schemas"]["DocumentControlRef"][];
+            exports: components["schemas"]["DocumentExport"][];
+            /** @description Active CLIENT_ADMIN and PRIVACY_OFFICER members. With more than one, the approver must not be the submitter; with one, self-approval must be confirmed and is recorded. */
+            approver_count: number;
+        };
+        GenerateDocumentRequest: {
+            /** Format: uuid */
+            template_id: string;
+            title?: string;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            responsible_owner?: string;
+            scope?: string;
+            references?: string;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /** Format: date-time */
+            review_due_at?: string | null;
+        };
+        UploadSpec: {
+            file_name: string;
+            /** @enum {string} */
+            content_type: "application/pdf" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "text/markdown" | "text/plain";
+            size_bytes: number;
+        };
+        UploadTicket: {
+            /** @description Signed PUT URL to the quarantine bucket. */
+            url: string;
+            /** @description Send these headers unchanged; they are part of the signature. */
+            headers: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+        };
+        UploadDocumentRequest: {
+            title: string;
+            document_type: string;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            effective_at?: string | null;
+            /** Format: date-time */
+            review_due_at?: string | null;
+            file: components["schemas"]["UploadSpec"];
+        };
+        DocumentWithUpload: {
+            document: components["schemas"]["DocumentDetail"];
+            upload: null | components["schemas"]["UploadTicket"];
+        };
+        UpdateDocumentRequest: {
+            title?: string;
+            /** Format: uuid */
+            owner_user_id?: string | null;
+            /** Format: date-time */
+            review_due_at?: string | null;
+        };
+        SaveDraftRequest: {
+            body?: string;
+            change_note?: string | null;
+            /** Format: date-time */
+            effective_at?: string | null;
+        };
+        CreateDocumentVersionRequest: {
+            change_note?: string | null;
+            file?: components["schemas"]["UploadSpec"];
+        };
+        ReturnDocumentRequest: {
+            note: string;
+        };
+        ApproveDocumentRequest: {
+            /** @description Required (true) when the approver is the submitter in a one-approver workspace. */
+            confirm_self_approval?: boolean;
+        };
+        SetDocumentControlsRequest: {
+            control_ids: string[];
+        };
+        CreateDocumentExportRequest: {
+            /** @enum {string} */
+            format: "PDF" | "MARKDOWN";
+            /** @description An approved version; default the newest approved one. */
+            version?: number;
+        };
+        FileDownload: {
+            /** @description Signed short-lived GET URL (attachment). */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+            file_name: string;
+        };
+        /**
+         * @description ReportKind plus the document exports (M28), which are report jobs too.
+         * @enum {string}
+         */
+        ReportJobKind: "READINESS" | "CONTROLS_REGISTER" | "TASKS" | "AUDIT_TRAIL" | "DOCUMENT_PDF" | "DOCUMENT_MARKDOWN";
+        TenantLanguage: {
+            /** @description BCP 47 tag */
+            locale: string;
+            english_name: string;
+            /** @description Listed in the Eighth Schedule to the Constitution of India. */
+            eighth_schedule: boolean;
+            /**
+             * @description Only APPROVED languages can be enabled. Phase 1 approves English only.
+             * @enum {string}
+             */
+            platform_status: "APPROVED" | "NOT_YET_AVAILABLE";
+            enabled: boolean;
+            /** @description The workspace default locale; always enabled. */
+            is_default: boolean;
+            /** Format: date-time */
+            enabled_at: string | null;
+        };
+        TenantLanguageList: {
+            default_locale: string;
+            data: components["schemas"]["TenantLanguage"][];
+        };
     };
     responses: {
         /** @description Invalid body or query. */
@@ -7429,6 +8260,825 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportTemplateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The template has problems; nothing was stored. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateRejected"];
+                };
+            };
+        };
+    };
+    setTemplateControls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTemplateControlsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateControlsResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateVersionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    approveTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveTemplateVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateVersionSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    retireTemplateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateVersionSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listDocumentTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedTemplateList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listDocuments: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `next_cursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: components["schemas"]["DocumentStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    generateDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentWithUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    saveDocumentDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createDocumentVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDocumentVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentWithUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    renewDocumentUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadTicket"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    completeDocumentUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentVersion"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocumentVersionFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileDownload"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    submitDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    returnDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    approveDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    publishDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    archiveDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setDocumentControls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDocumentControlsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createDocumentExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDocumentExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentExport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            402: components["responses"]["PaymentRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getDocumentExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                exportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentExportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listTenantLanguages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLanguageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    enableTenantLanguage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLanguageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    disableTenantLanguage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLanguageList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     createApplication: {

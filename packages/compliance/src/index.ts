@@ -38,3 +38,20 @@ export {
 export * from './reports/types.js';
 export * from './state-machine.js';
 export * from './tasks.js';
+export * from './documents/markdown.js';
+export * from './documents/placeholders.js';
+export {
+  TemplateFormatError,
+  approveTemplateVersion,
+  deleteDraftTemplateVersion,
+  getTemplateVersion,
+  importTemplateVersion,
+  listApprovedTemplates,
+  listTemplates,
+  parseTemplateImport,
+  retireTemplateVersion,
+  setTemplateControls,
+  type TemplateImport,
+} from './documents/templates.js';
+export * from './documents/service.js';
+export { DOCUMENT_EXPORT_LIMITATION, buildDocumentExport, fileSlug } from './documents/export.js';

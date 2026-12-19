@@ -106,6 +106,11 @@ export const TEMPLATES = {
     body: 'An audit finding in your workspace is past its remediation due date. Review it here:\n{link}\n',
     path: '/workspace', // TODO: repoint to the register when its screen exists
   },
+  document_review_due: {
+    title: 'A document is due for review',
+    body: 'A document you are responsible for in your workspace has reached, or will soon reach, its review date. Open your documents here:\n{link}\n',
+    path: '/documents',
+  },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
     body: 'Platform operations reactivated your workspace. Changes are possible again. Open it here:\n{link}\n',
