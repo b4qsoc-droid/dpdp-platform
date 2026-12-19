@@ -24,7 +24,7 @@ screens only react to its answers (401, 403, 404, 409, 422, 429 with the error e
   5000 records is refused with 422 (`details.code = export_too_large`) and the screen says so.
 - **Evidence.** Upload goes browser to storage with the signed URL the API returns (the file is hashed in the
   browser; the server checks size, content type and hash again). Fields: title, source, date collected, scope,
-  expiry, links to controls. Files show **Pending scan**; the page says plainly that no scanner is connected.
+  expiry, links to controls. Files show **Pending scan**; the page says plainly that a file stays pending until the scanner has checked it, and that it stays pending where no scanner runs.
 - **Evidence review.** Queue of submitted and in-review items with approve or reject, a rationale and a
   `valid_until`. The uploader cannot decide on their own upload: the controls are disabled and say why (the API
   refuses with 403 `separation_of_duties` as well). A file that has not been scanned cannot be approved (the
@@ -33,9 +33,10 @@ screens only react to its answers (401, 403, 404, 409, 422, 429 with the error e
 
 ## Limitations (also in the PR)
 
-- **No malware scanner is active by default.** D1's file-scan worker exists but `FILE_SCANNER` defaults to `off` and
-  the screens' wording assumes that default; it is not checked against a running scanner. Uploaded files stay pending scan, so they cannot be approved or downloaded
-  until D1's scanner calls `recordScanResult`. The e2e test marks a file clean through that same service call
+- **No malware scanner is active by default.** The worker's file-scan queue records through `recordScanResult`, but
+  `FILE_SCANNER` defaults to `off`. The screens do not know whether a scanner runs: they say a file stays pending until
+  it is scanned, and that it stays pending where no scanner runs. With `FILE_SCANNER=off` uploaded files cannot be
+  approved or downloaded. The e2e test marks a file clean through that same service call
   (`markScanClean` in `e2e/governance-helpers.ts`); nothing in the app can do it.
 - **No list of purposes.** D2's purposes API is not served yet, so the RoPA builder takes the purpose **id**
   (UUID). The e2e test seeds a purpose row.

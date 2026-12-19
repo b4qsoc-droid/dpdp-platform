@@ -54,7 +54,7 @@ export const SCAN_LABEL: Record<string, string> = {
 /** What a scan state means for the person looking at it. Nothing here is softened. */
 export const SCAN_MEANING: Record<string, string> = {
   PENDING:
-    'Not scanned yet. No malware scanner is connected to this platform yet, so this file cannot be approved or downloaded.',
+    'Not scanned yet. This file cannot be approved or downloaded until the malware scanner has checked it. If no scanner is running in this environment, it stays pending.',
   CLEAN: 'The file passed the malware scan.',
   INFECTED: 'The scan found malware. The file was deleted and cannot be approved.',
   ERROR:

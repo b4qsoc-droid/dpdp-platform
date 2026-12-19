@@ -49,8 +49,9 @@ export default async function EvidenceReviewPage() {
         </Alert>
       ) : null}
       <Alert variant="warning" data-testid="scanner-notice">
-        No malware scanner is connected yet, so an uploaded file stays pending scan and cannot be
-        approved. You can still reject it. Evidence without a file can be approved now.
+        An uploaded file stays pending scan until the malware scanner has checked it, and cannot be
+        approved before then. If no scanner is running in this environment, it stays pending. You
+        can still reject it. Evidence without a file can be approved now.
       </Alert>
       <Alert variant="info">
         You cannot review evidence that you added yourself. Another reviewer has to decide on it.

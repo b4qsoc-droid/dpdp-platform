@@ -2,7 +2,7 @@
  * Governance in the browser (M17 data inventory, M20 RoPA, M29 evidence, M38 evidence review):
  * a client admin adds an asset, imports a CSV file that has one bad row (refused, nothing stored),
  * then a good one; builds a RoPA record and exports it; uploads evidence straight to storage, where
- * it sits "pending scan" (no scanner exists, so it cannot be approved or downloaded); the test
+ * it sits "pending scan" (the e2e stack runs no scanner, so it cannot be approved or downloaded); the test
  * marks the scan clean through the service call the scanner will make; a second person approves it;
  * and D1's readiness page counts the control as verified. Synthetic @example.test identities and
  * TEST-* content only.
@@ -212,7 +212,7 @@ test.describe.serial('governance', () => {
     await admin.goto('/governance/evidence');
     await expect(admin.getByText('No evidence yet')).toBeVisible();
     await expect(admin.getByTestId('scanner-notice')).toContainText(
-      'No malware scanner is connected yet',
+      'Uploaded files are checked by a malware scanner',
     );
     const form = admin.getByTestId('evidence-form');
     await form.getByLabel('Title').fill(`TEST-Evidence-${tag}`);

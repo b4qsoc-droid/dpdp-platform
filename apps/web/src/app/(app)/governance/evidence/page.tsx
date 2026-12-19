@@ -69,11 +69,12 @@ export default async function EvidencePage({
       </div>
 
       <Alert variant="warning" data-testid="scanner-notice">
-        <p className="font-medium">No malware scanner is connected yet.</p>
+        <p className="font-medium">Uploaded files are checked by a malware scanner.</p>
         <p className="mt-1">
-          Uploaded files stay <strong>pending scan</strong>. A file that is pending scan cannot be
-          approved or downloaded. Evidence that is a link, a system record or an attestation has no
-          file and can be reviewed now.
+          Until a file has been scanned it stays <strong>pending scan</strong>, and a file that is
+          pending scan cannot be approved or downloaded. If no scanner is running in this
+          environment (the default for a local set-up), it stays pending. Evidence that is a link, a
+          system record or an attestation has no file and can be reviewed now.
         </p>
       </Alert>
 
