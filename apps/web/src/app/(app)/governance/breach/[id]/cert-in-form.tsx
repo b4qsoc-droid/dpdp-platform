@@ -1,0 +1,71 @@
+'use client';
+
+import { Alert, Button, Select, Textarea } from '@dpdp/ui';
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+import { Field } from '@/components/field';
+import { send } from '@/lib/client-api';
+import { governanceError } from '@/lib/governance-client';
+
+/** Records the person's CERT-In assessment. The platform stores the answer; it does not decide it. */
+export function CertInForm({
+  incidentId,
+  current,
+  notes,
+}: {
+  incidentId: string;
+  current: boolean | null;
+  notes: string | null;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const note = String(form.get('notes') ?? '').trim();
+    setBusy(true);
+    setError(null);
+    const result = await send('PATCH', `/api/v1/incidents/${incidentId}`, {
+      cert_in_applicable: String(form.get('applicable')) === 'yes',
+      ...(note ? { cert_in_assessment_notes: note } : {}),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(governanceError(result, 'The assessment was not saved.'));
+      return;
+    }
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="grid gap-3" aria-label="CERT-In assessment">
+      {error ? <Alert variant="destructive">{error}</Alert> : null}
+      <div className="grid gap-3 sm:grid-cols-[16rem_1fr]">
+        <Field id="certin-applicable" label="Does CERT-In reporting apply?">
+          <Select
+            id="certin-applicable"
+            name="applicable"
+            defaultValue={current === null ? '' : current ? 'yes' : 'no'}
+            required
+          >
+            <option value="" disabled>
+              Not assessed yet
+            </option>
+            <option value="yes">Yes, it applies</option>
+            <option value="no">No, it does not apply</option>
+          </Select>
+        </Field>
+        <Field id="certin-notes" label="Notes (optional)">
+          <Textarea id="certin-notes" name="notes" defaultValue={notes ?? ''} maxLength={2000} />
+        </Field>
+      </div>
+      <div>
+        <Button type="submit" variant="outline" disabled={busy}>
+          {busy ? 'Saving…' : 'Save assessment'}
+        </Button>
+      </div>
+    </form>
+  );
+}
