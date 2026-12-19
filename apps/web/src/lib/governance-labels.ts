@@ -98,149 +98,162 @@ export const clauseLetter = (clause: string) => clause.slice(-1).toLowerCase();
 
 // ---- Breach (M26) --------------------------------------------------------------------------------
 
-export const INCIDENT_STATUS_LABEL: Record<string, string> = {
-  REPORTED: 'Reported',
-  TRIAGE: 'In triage',
-  CONFIRMED_BREACH: 'Confirmed breach',
-  NOT_A_BREACH: 'Not a breach',
-  CONTAINED: 'Contained',
-  NOTIFYING: 'Notifying',
-  CLOSED: 'Closed',
+export const INCIDENT_STATUS_LABEL_KEY: Record<string, string> = {
+  REPORTED: 'governance.breach.status.REPORTED',
+  TRIAGE: 'governance.breach.status.TRIAGE',
+  CONFIRMED_BREACH: 'governance.breach.status.CONFIRMED_BREACH',
+  NOT_A_BREACH: 'governance.breach.status.NOT_A_BREACH',
+  CONTAINED: 'governance.breach.status.CONTAINED',
+  NOTIFYING: 'governance.breach.status.NOTIFYING',
+  CLOSED: 'governance.breach.status.CLOSED',
 };
 
-/** The moves the state machine allows from each status (the API checks them again). */
-export const INCIDENT_NEXT: Record<string, { to: string; label: string; needsReason?: boolean }[]> =
-  {
-    REPORTED: [{ to: 'TRIAGE', label: 'Start triage' }],
-    TRIAGE: [
-      { to: 'CONFIRMED_BREACH', label: 'Confirm as a breach' },
-      { to: 'NOT_A_BREACH', label: 'Rule out a breach', needsReason: true },
-    ],
-    CONFIRMED_BREACH: [{ to: 'CONTAINED', label: 'Mark contained' }],
-    CONTAINED: [{ to: 'NOTIFYING', label: 'Start notifying' }],
-    NOTIFYING: [{ to: 'CLOSED', label: 'Close the incident' }],
-    NOT_A_BREACH: [{ to: 'CLOSED', label: 'Close the incident' }],
-    CLOSED: [],
-  };
-
-export const AUDIENCE_LABEL: Record<string, string> = {
-  DATA_PRINCIPALS: 'Data principals',
-  DATA_PROTECTION_BOARD: 'Data Protection Board',
-  CERT_IN: 'CERT-In',
-  OTHER_AUTHORITY: 'Other authority',
-  DATA_FIDUCIARY_CLIENT: 'Data fiduciary client',
+export const INCIDENT_NEXT: Record<
+  string,
+  { to: string; labelKey: string; needsReason?: boolean }[]
+> = {
+  REPORTED: [{ to: 'TRIAGE', labelKey: 'governance.breach.move.REPORTED.TRIAGE' }],
+  TRIAGE: [
+    { to: 'CONFIRMED_BREACH', labelKey: 'governance.breach.move.TRIAGE.CONFIRMED_BREACH' },
+    {
+      to: 'NOT_A_BREACH',
+      labelKey: 'governance.breach.move.TRIAGE.NOT_A_BREACH',
+      needsReason: true,
+    },
+  ],
+  CONFIRMED_BREACH: [
+    { to: 'CONTAINED', labelKey: 'governance.breach.move.CONFIRMED_BREACH.CONTAINED' },
+  ],
+  CONTAINED: [{ to: 'NOTIFYING', labelKey: 'governance.breach.move.CONTAINED.NOTIFYING' }],
+  NOTIFYING: [{ to: 'CLOSED', labelKey: 'governance.breach.move.NOTIFYING.CLOSED' }],
+  NOT_A_BREACH: [{ to: 'CLOSED', labelKey: 'governance.breach.move.NOT_A_BREACH.CLOSED' }],
+  CLOSED: [],
 };
 
-export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
-  INTIMATION: 'Intimation',
-  DETAILED_REPORT: 'Detailed report',
-  UPDATE: 'Update',
+export const AUDIENCE_LABEL_KEY: Record<string, string> = {
+  DATA_PRINCIPALS: 'governance.breach.audience.DATA_PRINCIPALS',
+  DATA_PROTECTION_BOARD: 'governance.breach.audience.DATA_PROTECTION_BOARD',
+  CERT_IN: 'governance.breach.audience.CERT_IN',
+  OTHER_AUTHORITY: 'governance.breach.audience.OTHER_AUTHORITY',
+  DATA_FIDUCIARY_CLIENT: 'governance.breach.audience.DATA_FIDUCIARY_CLIENT',
 };
 
-export const NOTIFICATION_STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Draft',
-  APPROVED: 'Approved',
-  SENT: 'Sent',
-  FAILED: 'Failed',
+export const NOTIFICATION_KIND_LABEL_KEY: Record<string, string> = {
+  INTIMATION: 'governance.breach.kind.INTIMATION',
+  DETAILED_REPORT: 'governance.breach.kind.DETAILED_REPORT',
+  UPDATE: 'governance.breach.kind.UPDATE',
 };
 
-export const SEVERITY_LABEL: Record<string, string> = {
-  LOW: 'Low',
-  MEDIUM: 'Medium',
-  HIGH: 'High',
-  CRITICAL: 'Critical',
+export const NOTIFICATION_STATUS_LABEL_KEY: Record<string, string> = {
+  DRAFT: 'governance.breach.notificationStatus.DRAFT',
+  APPROVED: 'governance.breach.notificationStatus.APPROVED',
+  SENT: 'governance.breach.notificationStatus.SENT',
+  FAILED: 'governance.breach.notificationStatus.FAILED',
+};
+
+export const SEVERITY_LABEL_KEY: Record<string, string> = {
+  LOW: 'governance.breach.severity.LOW',
+  MEDIUM: 'governance.breach.severity.MEDIUM',
+  HIGH: 'governance.breach.severity.HIGH',
+  CRITICAL: 'governance.breach.severity.CRITICAL',
 };
 
 // ---- Retention and legal holds (M22) -------------------------------------------------------------
 
-export const RETENTION_TRIGGER_LABEL: Record<string, string> = {
-  FROM_COLLECTION: 'From collection',
-  PURPOSE_COMPLETION: 'When the purpose is completed',
-  LAST_INTERACTION: 'From the last interaction',
-  CONTRACT_END: 'From the end of the contract',
-  CONSENT_WITHDRAWAL: 'On consent withdrawal',
-  STATUTORY_PERIOD: 'Statutory period',
-  MANUAL_REVIEW: 'Manual review',
+export const RETENTION_TRIGGER_LABEL_KEY: Record<string, string> = {
+  FROM_COLLECTION: 'governance.retention.trigger.FROM_COLLECTION',
+  PURPOSE_COMPLETION: 'governance.retention.trigger.PURPOSE_COMPLETION',
+  LAST_INTERACTION: 'governance.retention.trigger.LAST_INTERACTION',
+  CONTRACT_END: 'governance.retention.trigger.CONTRACT_END',
+  CONSENT_WITHDRAWAL: 'governance.retention.trigger.CONSENT_WITHDRAWAL',
+  STATUTORY_PERIOD: 'governance.retention.trigger.STATUTORY_PERIOD',
+  MANUAL_REVIEW: 'governance.retention.trigger.MANUAL_REVIEW',
 };
 
 // ---- Erasure (M23) -------------------------------------------------------------------------------
 
-export const ERASURE_SOURCE_LABEL: Record<string, string> = {
-  RETENTION_REVIEW: 'Retention review',
-  PRIVACY_REQUEST: 'Privacy request',
-  CONSENT_WITHDRAWAL: 'Consent withdrawal',
-  MANUAL: 'Manual',
+export const ERASURE_SOURCE_LABEL_KEY: Record<string, string> = {
+  RETENTION_REVIEW: 'governance.erasure.source.RETENTION_REVIEW',
+  PRIVACY_REQUEST: 'governance.erasure.source.PRIVACY_REQUEST',
+  CONSENT_WITHDRAWAL: 'governance.erasure.source.CONSENT_WITHDRAWAL',
+  MANUAL: 'governance.erasure.source.MANUAL',
 };
 
 // ---- Vendors (M24) -------------------------------------------------------------------------------
 
-export const VENDOR_ROLE_LABEL: Record<string, string> = {
-  DATA_PROCESSOR: 'Processes data for us',
-  DATA_FIDUCIARY: 'Decides how data is used (own fiduciary)',
-  NO_PERSONAL_DATA: 'No personal data',
+export const VENDOR_ROLE_LABEL_KEY: Record<string, string> = {
+  DATA_PROCESSOR: 'governance.vendors.role.DATA_PROCESSOR',
+  DATA_FIDUCIARY: 'governance.vendors.role.DATA_FIDUCIARY',
+  NO_PERSONAL_DATA: 'governance.vendors.role.NO_PERSONAL_DATA',
 };
 
-export const VENDOR_STATUS_LABEL: Record<string, string> = {
-  PROPOSED: 'Proposed',
-  ACTIVE: 'Active',
-  UNDER_REVIEW: 'Under review',
-  OFFBOARDED: 'Offboarded',
+export const VENDOR_STATUS_LABEL_KEY: Record<string, string> = {
+  PROPOSED: 'governance.vendors.status.PROPOSED',
+  ACTIVE: 'governance.vendors.status.ACTIVE',
+  UNDER_REVIEW: 'governance.vendors.status.UNDER_REVIEW',
+  OFFBOARDED: 'governance.vendors.status.OFFBOARDED',
 };
 
-export const VENDOR_NEXT: Record<string, { to: string; label: string }[]> = {
+export const VENDOR_NEXT: Record<
+  string,
+  { to: string; labelKey: string; needsReason?: boolean }[]
+> = {
   PROPOSED: [
-    { to: 'ACTIVE', label: 'Activate' },
-    { to: 'OFFBOARDED', label: 'Offboard' },
+    { to: 'ACTIVE', labelKey: 'governance.vendors.move.PROPOSED.ACTIVE' },
+    { to: 'OFFBOARDED', labelKey: 'governance.vendors.move.PROPOSED.OFFBOARDED' },
   ],
   ACTIVE: [
-    { to: 'UNDER_REVIEW', label: 'Start review' },
-    { to: 'OFFBOARDED', label: 'Offboard' },
+    { to: 'UNDER_REVIEW', labelKey: 'governance.vendors.move.ACTIVE.UNDER_REVIEW' },
+    { to: 'OFFBOARDED', labelKey: 'governance.vendors.move.ACTIVE.OFFBOARDED' },
   ],
   UNDER_REVIEW: [
-    { to: 'ACTIVE', label: 'Back to active' },
-    { to: 'OFFBOARDED', label: 'Offboard' },
+    { to: 'ACTIVE', labelKey: 'governance.vendors.move.UNDER_REVIEW.ACTIVE' },
+    { to: 'OFFBOARDED', labelKey: 'governance.vendors.move.UNDER_REVIEW.OFFBOARDED' },
   ],
   OFFBOARDED: [],
 };
 
-export const DUE_DILIGENCE_LABEL: Record<string, string> = {
-  NOT_STARTED: 'Not started',
-  IN_PROGRESS: 'In progress',
-  SATISFACTORY: 'Satisfactory',
-  CONCERNS: 'Concerns',
-  UNSATISFACTORY: 'Unsatisfactory',
+export const DUE_DILIGENCE_LABEL_KEY: Record<string, string> = {
+  NOT_STARTED: 'governance.vendors.dueDiligence.NOT_STARTED',
+  IN_PROGRESS: 'governance.vendors.dueDiligence.IN_PROGRESS',
+  SATISFACTORY: 'governance.vendors.dueDiligence.SATISFACTORY',
+  CONCERNS: 'governance.vendors.dueDiligence.CONCERNS',
+  UNSATISFACTORY: 'governance.vendors.dueDiligence.UNSATISFACTORY',
 };
 
 // ---- Audits and findings (M30) -------------------------------------------------------------------
 
-export const AUDIT_STATUS_LABEL: Record<string, string> = {
-  PLANNED: 'Planned',
-  FIELDWORK: 'Fieldwork',
-  REPORTING: 'Reporting',
-  CLOSED: 'Closed',
+export const AUDIT_STATUS_LABEL_KEY: Record<string, string> = {
+  PLANNED: 'governance.audits.status.PLANNED',
+  FIELDWORK: 'governance.audits.status.FIELDWORK',
+  REPORTING: 'governance.audits.status.REPORTING',
+  CLOSED: 'governance.audits.status.CLOSED',
 };
 
-export const FINDING_STATUS_LABEL: Record<string, string> = {
-  OPEN: 'Open',
-  REMEDIATION: 'In remediation',
-  RETEST: 'Awaiting retest',
-  CLOSED: 'Closed',
-  RISK_ACCEPTED: 'Risk accepted',
+export const FINDING_STATUS_LABEL_KEY: Record<string, string> = {
+  OPEN: 'governance.audits.findingStatus.OPEN',
+  REMEDIATION: 'governance.audits.findingStatus.REMEDIATION',
+  RETEST: 'governance.audits.findingStatus.RETEST',
+  CLOSED: 'governance.audits.findingStatus.CLOSED',
+  RISK_ACCEPTED: 'governance.audits.findingStatus.RISK_ACCEPTED',
 };
 
-export const FINDING_NEXT: Record<string, { to: string; label: string }[]> = {
+export const FINDING_NEXT: Record<
+  string,
+  { to: string; labelKey: string; needsReason?: boolean }[]
+> = {
   OPEN: [
-    { to: 'REMEDIATION', label: 'Start remediation' },
-    { to: 'RISK_ACCEPTED', label: 'Accept the risk' },
+    { to: 'REMEDIATION', labelKey: 'governance.audits.move.OPEN.REMEDIATION' },
+    { to: 'RISK_ACCEPTED', labelKey: 'governance.audits.move.OPEN.RISK_ACCEPTED' },
   ],
   REMEDIATION: [
-    { to: 'RETEST', label: 'Ready for retest' },
-    { to: 'RISK_ACCEPTED', label: 'Accept the risk' },
+    { to: 'RETEST', labelKey: 'governance.audits.move.REMEDIATION.RETEST' },
+    { to: 'RISK_ACCEPTED', labelKey: 'governance.audits.move.REMEDIATION.RISK_ACCEPTED' },
   ],
   RETEST: [
-    { to: 'CLOSED', label: 'Close (needs a passed retest)' },
-    { to: 'REMEDIATION', label: 'Back to remediation' },
-    { to: 'RISK_ACCEPTED', label: 'Accept the risk' },
+    { to: 'CLOSED', labelKey: 'governance.audits.move.RETEST.CLOSED' },
+    { to: 'REMEDIATION', labelKey: 'governance.audits.move.RETEST.REMEDIATION' },
+    { to: 'RISK_ACCEPTED', labelKey: 'governance.audits.move.RETEST.RISK_ACCEPTED' },
   ],
   CLOSED: [],
   RISK_ACCEPTED: [],

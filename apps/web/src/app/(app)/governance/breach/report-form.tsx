@@ -4,12 +4,14 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey, utcDateTimeToIso } from '@/lib/governance-client';
-import { SEVERITY_LABEL } from '@/lib/governance-labels';
+import { SEVERITY_LABEL_KEY } from '@/lib/governance-labels';
 
 /** Report an incident. `aware_at` starts the 72-hour clock and cannot be edited afterwards. */
 export function ReportForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,48 +39,52 @@ export function ReportForm() {
     );
     setBusy(false);
     if (!result.ok || !result.data) {
-      setError(governanceError(result, 'The incident was not saved.'));
+      setError(governanceError(t, result, t('governance.breach.notSaved')));
       return;
     }
     router.push(`/governance/breach/${result.data.id}`);
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="Report an incident">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.breach.reportTitle')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="inc-title" label="Title">
+        <Field id="inc-title" label={t('governance.breach.field.title')}>
           <Input id="inc-title" name="title" required maxLength={200} />
         </Field>
-        <Field id="inc-severity" label="Severity">
+        <Field id="inc-severity" label={t('governance.breach.field.severity')}>
           <Select id="inc-severity" name="severity" defaultValue="MEDIUM">
-            {Object.entries(SEVERITY_LABEL).map(([value, label]) => (
+            {Object.entries(SEVERITY_LABEL_KEY).map(([value, key]) => (
               <option key={value} value={value}>
-                {label}
+                {t(key)}
               </option>
             ))}
           </Select>
         </Field>
-        <Field id="inc-detected" label="Detected at (UTC)">
+        <Field id="inc-detected" label={t('governance.breach.field.detectedAt')}>
           <Input id="inc-detected" name="detected_at" type="datetime-local" required />
         </Field>
         <Field
           id="inc-aware"
-          label="Aware at (UTC)"
-          hint="When the organisation became aware of the breach. This starts the 72-hour clock and cannot be changed later."
+          label={t('governance.breach.field.awareAt')}
+          hint={t('governance.breach.field.awareAtHint')}
         >
           <Input id="inc-aware" name="aware_at" type="datetime-local" required />
         </Field>
-        <Field id="inc-estimate" label="Estimated people affected (optional)">
+        <Field id="inc-estimate" label={t('governance.breach.field.estimate')}>
           <Input id="inc-estimate" name="estimate" type="number" min={0} step={1} />
         </Field>
       </div>
-      <Field id="inc-description" label="What happened (optional, no personal data)">
+      <Field id="inc-description" label={t('governance.breach.field.description')}>
         <Textarea id="inc-description" name="description" maxLength={2000} />
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Report incident'}
+          {busy ? t('common.saving') : t('governance.breach.submit')}
         </Button>
       </div>
     </form>

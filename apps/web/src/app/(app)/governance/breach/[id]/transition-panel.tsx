@@ -4,6 +4,7 @@ import { Alert, Button, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
@@ -13,13 +14,17 @@ export function TransitionPanel({
   moves,
 }: {
   incidentId: string;
-  moves: { to: string; label: string; needsReason?: boolean }[];
+  moves: { to: string; labelKey: string; needsReason?: boolean }[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
-  if (moves.length === 0) return <p className="text-sm text-muted-foreground">No further steps.</p>;
+  if (moves.length === 0)
+    return (
+      <p className="text-sm text-muted-foreground">{t('governance.breach.transition.none')}</p>
+    );
 
   async function move(to: string, needsReason: boolean | undefined) {
     setBusy(true);
@@ -30,7 +35,7 @@ export function TransitionPanel({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The step was not saved.'));
+      setError(governanceError(t, result, t('governance.breach.transition.notSaved')));
       router.refresh();
       return;
     }
@@ -47,8 +52,8 @@ export function TransitionPanel({
       {moves.some((m) => m.needsReason) ? (
         <Field
           id={`reason-${incidentId}`}
-          label="Reason for ruling out a breach"
-          hint="Needed only for “Rule out a breach”."
+          label={t('governance.breach.transition.reason')}
+          hint={t('governance.breach.transition.reasonHint')}
         >
           <Textarea
             id={`reason-${incidentId}`}
@@ -66,7 +71,7 @@ export function TransitionPanel({
             disabled={busy}
             onClick={() => move(m.to, m.needsReason)}
           >
-            {m.label}
+            {t(m.labelKey)}
           </Button>
         ))}
       </div>

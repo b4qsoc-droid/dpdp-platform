@@ -1,8 +1,8 @@
 /** Browser-side helpers shared by the governance forms. */
-import { SOURCE_LOCALE } from '@/i18n/config';
+import { SOURCE_LOCALE, type WebTranslator } from '@/i18n/config';
 import { describeError, type ClientResult } from './client-api';
 
-type Translate = Parameters<typeof describeError>[0];
+type Translate = WebTranslator;
 
 /**
  * One sentence for every refusal the API can give: 401 the session ended, 403 not allowed (or

@@ -4,10 +4,12 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey } from '@/lib/governance-client';
 
 export function HoldForm({ assets }: { assets: { id: string; label: string }[] }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +35,7 @@ export function HoldForm({ assets }: { assets: { id: string; label: string }[] }
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The hold was not saved.'));
+      setError(governanceError(t, result, t('governance.retention.holdForm.notSaved')));
       return;
     }
     formEl.reset();
@@ -41,15 +43,19 @@ export function HoldForm({ assets }: { assets: { id: string; label: string }[] }
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="New legal hold">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.retention.holdForm.label')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="hold-name" label="Name">
+        <Field id="hold-name" label={t('governance.retention.holdForm.name')}>
           <Input id="hold-name" name="name" required maxLength={200} />
         </Field>
-        <Field id="hold-asset" label="System held (optional)">
+        <Field id="hold-asset" label={t('governance.retention.holdForm.asset')}>
           <Select id="hold-asset" name="asset" defaultValue="">
-            <option value="">None</option>
+            <option value="">{t('governance.retention.holdForm.none')}</option>
             {assets.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label}
@@ -58,19 +64,19 @@ export function HoldForm({ assets }: { assets: { id: string; label: string }[] }
           </Select>
         </Field>
       </div>
-      <Field id="hold-reason" label="Reason">
+      <Field id="hold-reason" label={t('governance.retention.holdForm.reason')}>
         <Textarea id="hold-reason" name="reason" required maxLength={1000} />
       </Field>
       <Field
         id="hold-scope"
-        label="Scope description"
-        hint="Needed when no system is chosen. Describe what is held, without personal data."
+        label={t('governance.retention.holdForm.scope')}
+        hint={t('governance.retention.holdForm.scopeHint')}
       >
         <Textarea id="hold-scope" name="scope" maxLength={1000} />
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Add legal hold'}
+          {busy ? t('common.saving') : t('governance.retention.holdForm.submit')}
         </Button>
       </div>
     </form>

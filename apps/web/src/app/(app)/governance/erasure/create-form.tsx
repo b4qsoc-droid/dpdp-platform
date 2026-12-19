@@ -4,11 +4,13 @@ import { Alert, Button, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey } from '@/lib/governance-client';
 
 /** A manual erasure task, or one tied to a retention rule. Privacy-request erasures come from D2's screens. */
 export function CreateErasureForm({ rules }: { rules: { id: string; label: string }[] }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ export function CreateErasureForm({ rules }: { rules: { id: string; label: strin
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The erasure task was not saved.'));
+      setError(governanceError(t, result, t('governance.erasure.form.notSaved')));
       return;
     }
     formEl.reset();
@@ -41,24 +43,28 @@ export function CreateErasureForm({ rules }: { rules: { id: string; label: strin
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="New erasure task">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.erasure.form.label')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="er-source" label="Where it comes from">
+        <Field id="er-source" label={t('governance.erasure.form.source')}>
           <Select
             id="er-source"
             value={source}
             onChange={(e) => setSource(e.target.value as typeof source)}
           >
-            <option value="MANUAL">Manual</option>
-            <option value="RETENTION_REVIEW">Retention review</option>
+            <option value="MANUAL">{t('governance.erasure.form.manual')}</option>
+            <option value="RETENTION_REVIEW">{t('governance.erasure.form.retentionReview')}</option>
           </Select>
         </Field>
         {source === 'RETENTION_REVIEW' ? (
-          <Field id="er-rule" label="Retention rule">
+          <Field id="er-rule" label={t('governance.erasure.form.rule')}>
             <Select id="er-rule" name="rule" required defaultValue="">
               <option value="" disabled>
-                Choose a rule
+                {t('governance.erasure.form.chooseRule')}
               </option>
               {rules.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -71,14 +77,14 @@ export function CreateErasureForm({ rules }: { rules: { id: string; label: strin
       </div>
       <Field
         id="er-scope"
-        label="What is deleted, and where"
-        hint="Describe the data and the system, without personal data."
+        label={t('governance.erasure.form.scope')}
+        hint={t('governance.erasure.form.scopeHint')}
       >
         <Textarea id="er-scope" name="scope" required maxLength={1000} />
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Add erasure task'}
+          {busy ? t('common.saving') : t('governance.erasure.form.submit')}
         </Button>
       </div>
     </form>

@@ -4,11 +4,13 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey } from '@/lib/governance-client';
-import { RETENTION_TRIGGER_LABEL } from '@/lib/governance-labels';
+import { RETENTION_TRIGGER_LABEL_KEY } from '@/lib/governance-labels';
 
 export function RuleForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export function RuleForm() {
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The rule was not saved.'));
+      setError(governanceError(t, result, t('governance.retention.ruleForm.notSaved')));
       return;
     }
     formEl.reset();
@@ -51,36 +53,40 @@ export function RuleForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="New retention rule">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.retention.ruleForm.label')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="rule-name" label="Name">
+        <Field id="rule-name" label={t('governance.retention.ruleForm.name')}>
           <Input id="rule-name" name="name" required maxLength={200} />
         </Field>
-        <Field id="rule-trigger" label="Retention starts">
+        <Field id="rule-trigger" label={t('governance.retention.ruleForm.trigger')}>
           <Select id="rule-trigger" name="trigger" defaultValue="FROM_COLLECTION">
-            {Object.entries(RETENTION_TRIGGER_LABEL).map(([v, l]) => (
+            {Object.entries(RETENTION_TRIGGER_LABEL_KEY).map(([v, key]) => (
               <option key={v} value={v}>
-                {l}
+                {t(key)}
               </option>
             ))}
           </Select>
         </Field>
-        <Field id="rule-period" label="Retention period in days (optional)">
+        <Field id="rule-period" label={t('governance.retention.ruleForm.period')}>
           <Input id="rule-period" name="period" type="number" min={1} max={36500} />
         </Field>
-        <Field id="rule-review" label="Review every … days (optional)">
+        <Field id="rule-review" label={t('governance.retention.ruleForm.review')}>
           <Input id="rule-review" name="review" type="number" min={1} max={3650} />
         </Field>
       </div>
       <Field
         id="rule-basis"
-        label="Legal basis"
-        hint="The statute, contract or policy that justifies the period. Your legal owner confirms it."
+        label={t('governance.retention.ruleForm.basis')}
+        hint={t('governance.retention.ruleForm.basisHint')}
       >
         <Textarea id="rule-basis" name="legal_basis" required maxLength={1000} />
       </Field>
-      <Field id="rule-description" label="Description (optional)">
+      <Field id="rule-description" label={t('governance.retention.ruleForm.description')}>
         <Textarea id="rule-description" name="description" maxLength={2000} />
       </Field>
       <div className="grid gap-3">
@@ -91,20 +97,20 @@ export function RuleForm() {
             onChange={(e) => setAdvance(e.target.checked)}
             aria-describedby="rule-advance-hint"
           />
-          Advance erasure intimation applies to this rule (Rule 8(2))
+          {t('governance.retention.ruleForm.advance')}
         </label>
         <p id="rule-advance-hint" className="text-xs text-muted-foreground">
-          Tick only where your legal owner has confirmed it applies.
+          {t('governance.retention.ruleForm.advanceHint')}
         </p>
         {advance ? (
-          <Field id="rule-notice" label="Notice period in hours">
+          <Field id="rule-notice" label={t('governance.retention.ruleForm.notice')}>
             <Input id="rule-notice" name="notice" type="number" min={1} max={8760} required />
           </Field>
         ) : null}
       </div>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Add rule'}
+          {busy ? t('common.saving') : t('governance.retention.ruleForm.submit')}
         </Button>
       </div>
     </form>

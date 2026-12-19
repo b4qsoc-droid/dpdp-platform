@@ -4,6 +4,7 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
@@ -33,6 +34,7 @@ export function ErasureActions({
   mayApprove: boolean;
   evidence: EvidenceOption[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,7 @@ export function ErasureActions({
     setError(null);
     const result = await send('POST', `/api/v1/erasure/${id}/${step}`, body);
     setBusy(false);
-    if (!result.ok) setError(governanceError(result, 'The step was not saved.'));
+    if (!result.ok) setError(governanceError(t, result, t('governance.erasure.actions.notSaved')));
     router.refresh();
   }
 
@@ -66,7 +68,7 @@ export function ErasureActions({
             disabled={busy}
             onClick={() => post('recheck-holds')}
           >
-            Check legal holds again
+            {t('governance.erasure.actions.recheck')}
           </Button>
         ) : null}
         {status === 'AWAITING_ADVANCE_NOTICE' && requiresNotice && !noticeSent ? (
@@ -76,17 +78,17 @@ export function ErasureActions({
             disabled={busy}
             onClick={() => post('advance-notice')}
           >
-            Record that the advance notice was sent
+            {t('governance.erasure.actions.recordNotice')}
           </Button>
         ) : null}
         {(status === 'PENDING_REVIEW' || status === 'AWAITING_ADVANCE_NOTICE') && mayApprove ? (
           <Button type="button" disabled={busy} onClick={() => post('approve')}>
-            Approve
+            {t('governance.erasure.actions.approve')}
           </Button>
         ) : null}
         {status === 'APPROVED' ? (
           <Button type="button" disabled={busy} onClick={() => post('start')}>
-            Start erasure
+            {t('governance.erasure.actions.start')}
           </Button>
         ) : null}
       </div>
@@ -94,7 +96,7 @@ export function ErasureActions({
       {status === 'IN_PROGRESS' ? (
         <form
           className="grid gap-3 sm:grid-cols-3"
-          aria-label="Complete erasure"
+          aria-label={t('governance.erasure.actions.completeLabel')}
           onSubmit={(e) => {
             e.preventDefault();
             const form = new FormData(e.currentTarget);
@@ -106,13 +108,13 @@ export function ErasureActions({
             });
           }}
         >
-          <Field id={`del-${id}`} label="Records deleted (confirmed by the system)">
+          <Field id={`del-${id}`} label={t('governance.erasure.actions.deleted')}>
             <Input id={`del-${id}`} name="deleted" type="number" min={0} required />
           </Field>
-          <Field id={`ev-${id}`} label="Confirmation evidence">
+          <Field id={`ev-${id}`} label={t('governance.erasure.actions.evidence')}>
             <Select id={`ev-${id}`} name="evidence" required defaultValue="">
               <option value="" disabled>
-                Choose accepted evidence
+                {t('governance.erasure.actions.chooseEvidence')}
               </option>
               {evidence.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -121,19 +123,19 @@ export function ErasureActions({
               ))}
             </Select>
           </Field>
-          <Field id={`notes-${id}`} label="Notes (optional)">
+          <Field id={`notes-${id}`} label={t('governance.erasure.actions.notes')}>
             <Input id={`notes-${id}`} name="notes" maxLength={1000} />
           </Field>
           <div className="sm:col-span-3">
             <Button type="submit" disabled={busy}>
-              Mark complete
+              {t('governance.erasure.actions.complete')}
             </Button>
           </div>
         </form>
       ) : null}
 
       <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-        <Field id={`reason-${id}`} label="Reason (to cancel, fail or reopen)">
+        <Field id={`reason-${id}`} label={t('governance.erasure.actions.reason')}>
           <Textarea
             id={`reason-${id}`}
             value={reason}
@@ -149,7 +151,7 @@ export function ErasureActions({
             disabled={busy}
             onClick={() => post('fail', { reason: reason.trim() })}
           >
-            Mark failed
+            {t('governance.erasure.actions.fail')}
           </Button>
         ) : null}
         {status === 'FAILED' ? (
@@ -159,7 +161,7 @@ export function ErasureActions({
             disabled={busy}
             onClick={() => post('reopen', { reason: reason.trim() })}
           >
-            Reopen
+            {t('governance.erasure.actions.reopen')}
           </Button>
         ) : status !== 'IN_PROGRESS' ? (
           <Button
@@ -168,7 +170,7 @@ export function ErasureActions({
             disabled={busy}
             onClick={() => post('cancel', { reason: reason.trim() })}
           >
-            Cancel task
+            {t('governance.erasure.actions.cancel')}
           </Button>
         ) : null}
       </div>

@@ -1048,7 +1048,13 @@
       "ropa": "RoPA",
       "ropaNew": "New RoPA record",
       "evidence": "Evidence",
-      "evidenceReview": "Evidence review"
+      "evidenceReview": "Evidence review",
+      "breach": "Breach and incidents",
+      "incident": "Incident",
+      "erasure": "Erasure",
+      "retention": "Retention and legal holds",
+      "vendors": "Vendors",
+      "audits": "Audits and findings"
     },
     "inventory": {
       "theInventory": "the data inventory",
@@ -1289,6 +1295,452 @@
       "conflict": "The item changed or is not in a state that allows this.",
       "refused": "The request was refused.",
       "check": "Check: {fields}."
+    },
+    "breach": {
+      "status": {
+        "REPORTED": "Reported",
+        "TRIAGE": "In triage",
+        "CONFIRMED_BREACH": "Confirmed breach",
+        "NOT_A_BREACH": "Not a breach",
+        "CONTAINED": "Contained",
+        "NOTIFYING": "Notifying",
+        "CLOSED": "Closed"
+      },
+      "move": {
+        "REPORTED": {
+          "TRIAGE": "Start triage"
+        },
+        "TRIAGE": {
+          "CONFIRMED_BREACH": "Confirm as a breach",
+          "NOT_A_BREACH": "Rule out a breach"
+        },
+        "CONFIRMED_BREACH": {
+          "CONTAINED": "Mark contained"
+        },
+        "CONTAINED": {
+          "NOTIFYING": "Start notifying"
+        },
+        "NOTIFYING": {
+          "CLOSED": "Close the incident"
+        },
+        "NOT_A_BREACH": {
+          "CLOSED": "Close the incident"
+        },
+        "CLOSED": {}
+      },
+      "audience": {
+        "DATA_PRINCIPALS": "Data principals",
+        "DATA_PROTECTION_BOARD": "Data Protection Board",
+        "CERT_IN": "CERT-In",
+        "OTHER_AUTHORITY": "Other authority",
+        "DATA_FIDUCIARY_CLIENT": "Data fiduciary client"
+      },
+      "kind": {
+        "INTIMATION": "Intimation",
+        "DETAILED_REPORT": "Detailed report",
+        "UPDATE": "Update"
+      },
+      "notificationStatus": {
+        "DRAFT": "Draft",
+        "APPROVED": "Approved",
+        "SENT": "Sent",
+        "FAILED": "Failed"
+      },
+      "severity": {
+        "LOW": "Low",
+        "MEDIUM": "Medium",
+        "HIGH": "High",
+        "CRITICAL": "Critical"
+      },
+      "theIncidents": "incidents",
+      "theIncident": "this incident",
+      "title": "Breach and incidents",
+      "intro": "Record an incident when your organisation becomes aware of it. The platform starts a 72-hour clock from that moment and creates the notice and report tasks. Whether a report is legally required, and what it must say, is for your legal owner to decide.",
+      "reportTitle": "Report an incident",
+      "reportHelp": "Describe what happened without personal data: no names, contact details or identifiers of the people affected.",
+      "emptyTitle": "No incidents recorded",
+      "emptyBody": "Incidents you report appear here with their deadline.",
+      "list": "Incidents",
+      "col": {
+        "reference": "Reference",
+        "title": "Title",
+        "status": "Status",
+        "severity": "Severity",
+        "awareAt": "Aware at",
+        "reportDue": "Report due"
+      },
+      "notSaved": "The incident was not saved.",
+      "submit": "Report incident",
+      "field": {
+        "title": "Title",
+        "severity": "Severity",
+        "detectedAt": "Detected at (UTC)",
+        "awareAt": "Aware at (UTC)",
+        "awareAtHint": "When the organisation became aware of the breach. This starts the 72-hour clock and cannot be changed later.",
+        "estimate": "Estimated people affected (optional)",
+        "description": "What happened (optional, no personal data)"
+      },
+      "allIncidents": "All incidents",
+      "referenceSeverity": "{reference} · severity {severity}",
+      "clock": {
+        "title": "72-hour clock",
+        "help": "The platform sets the report deadline to 72 hours after the time you were aware, and shows a Board extension if one is recorded. It records the deadline; it does not decide whether a report is legally required.",
+        "line": "Aware at {aware}. Report due <due>{due}</due>{original}.",
+        "original": " (original deadline {at})",
+        "extension": "Board extension to {until}, reference {reference}.",
+        "closed": "Incident closed",
+        "span": "{hours} h {minutes} min",
+        "left": "{span} left",
+        "overdue": "Overdue by {span}"
+      },
+      "nextStep": "Next step",
+      "readOnly": "Your role can read this incident only.",
+      "closingNeeds": "Closing needs a sent intimation and a sent detailed report to the Board, each with delivery proof. The platform tells you what is missing.",
+      "certin": {
+        "title": "CERT-In assessment",
+        "help": "A person records whether CERT-In reporting applies to this incident. The incident cannot be closed until it is recorded. The platform stores the answer; it does not decide it.",
+        "notAssessed": "Not assessed yet.",
+        "applies": "Recorded: it applies.",
+        "notApplies": "Recorded: it does not apply.",
+        "question": "Does CERT-In reporting apply?",
+        "optNone": "Not assessed yet",
+        "optYes": "Yes, it applies",
+        "optNo": "No, it does not apply",
+        "notes": "Notes (optional)",
+        "save": "Save assessment",
+        "notSaved": "The assessment was not saved."
+      },
+      "tasks": "Tasks",
+      "noTasks": "No tasks",
+      "taskLine": "{title} · {status}",
+      "taskLineDue": "{title} · {status} · due {due}",
+      "taskStatus": {
+        "OPEN": "open",
+        "IN_PROGRESS": "in progress",
+        "BLOCKED": "blocked",
+        "DONE": "done",
+        "CANCELLED": "cancelled"
+      },
+      "notices": {
+        "title": "Notices and reports",
+        "help": "Delivery to the Board or anyone else happens outside this platform. Record it here with the proof you received.",
+        "cannotSee": "You cannot see the notices of this incident.",
+        "empty": "No notices or reports recorded yet.",
+        "noticeTo": "{kind} to {audience}",
+        "sent": "Sent {at}. Delivery proof: {proof}.",
+        "evidenceItem": "an evidence item",
+        "approve": "Approve draft",
+        "markSent": "Mark as sent",
+        "sentAt": "Sent at (UTC)",
+        "proof": "Delivery proof (reference or acknowledgement)",
+        "audience": "Audience",
+        "kind": "Kind",
+        "recipients": "Recipients (description only)",
+        "recipientsHint": "Describe who, for example “affected customers, by email”. No names or contact details.",
+        "draft": "Draft text (optional)",
+        "addDraft": "Add draft",
+        "addDraftLabel": "Add a notice draft",
+        "draftNotSaved": "The draft was not saved.",
+        "notSent": "The notice was not marked as sent.",
+        "notApproved": "The draft was not approved."
+      },
+      "transition": {
+        "none": "No further steps.",
+        "notSaved": "The step was not saved.",
+        "reason": "Reason for ruling out a breach",
+        "reasonHint": "Needed only for “Rule out a breach”."
+      },
+      "extension": {
+        "title": "Record a Board extension",
+        "help": "Only when the Board has granted more time. Its reference and a reason are required, and the change is audited.",
+        "until": "New deadline (UTC)",
+        "reference": "The Board's reference",
+        "reason": "Reason",
+        "submit": "Record extension",
+        "notSaved": "The extension was not saved."
+      }
+    },
+    "retention": {
+      "trigger": {
+        "FROM_COLLECTION": "From collection",
+        "PURPOSE_COMPLETION": "When the purpose is completed",
+        "LAST_INTERACTION": "From the last interaction",
+        "CONTRACT_END": "From the end of the contract",
+        "CONSENT_WITHDRAWAL": "On consent withdrawal",
+        "STATUTORY_PERIOD": "Statutory period",
+        "MANUAL_REVIEW": "Manual review"
+      },
+      "theRules": "retention rules",
+      "title": "Retention and legal holds",
+      "intro": "A retention rule says how long a kind of data is kept and why. A legal hold stops erasure of what it covers until it is released. The platform records both and blocks erasure against an active hold; it never deletes anything on its own.",
+      "newRule": "New retention rule",
+      "newRuleHelp": "The legal basis (statute, contract or policy) is required. A rule needs a retention period or a review interval. An approver confirms it; changing an approved rule clears the approval.",
+      "rules": "Retention rules",
+      "noRules": "No retention rules yet",
+      "noRulesBody": "Rules you add appear here.",
+      "col": {
+        "name": "Name",
+        "trigger": "Trigger",
+        "period": "Period",
+        "legalBasis": "Legal basis",
+        "approval": "Approval",
+        "nextReview": "Next review",
+        "reason": "Reason",
+        "scope": "Scope",
+        "status": "Status"
+      },
+      "days": "{days} days",
+      "approvedOn": "Approved {date}",
+      "notApproved": "Not approved",
+      "approve": "Approve",
+      "approveFailed": "The rule was not approved.",
+      "newHold": "New legal hold",
+      "newHoldHelp": "Name what is held and why. Choose a system or describe the scope. Do not enter names or contact details of people.",
+      "holds": "Legal holds",
+      "noHolds": "No legal holds",
+      "noHoldsBody": "Holds you add appear here.",
+      "activeSince": "Active since {date}",
+      "release": "Release hold",
+      "releaseFailed": "The hold was not released.",
+      "releaseConfirm": "Release this legal hold? Erasure it was blocking can then go ahead.",
+      "released": "Released {date}",
+      "holdForm": {
+        "notSaved": "The hold was not saved.",
+        "label": "New legal hold",
+        "name": "Name",
+        "asset": "System held (optional)",
+        "none": "None",
+        "reason": "Reason",
+        "scope": "Scope description",
+        "scopeHint": "Needed when no system is chosen. Describe what is held, without personal data.",
+        "submit": "Add legal hold"
+      },
+      "ruleForm": {
+        "notSaved": "The rule was not saved.",
+        "label": "New retention rule",
+        "name": "Name",
+        "trigger": "Retention starts",
+        "period": "Retention period in days (optional)",
+        "review": "Review every … days (optional)",
+        "basis": "Legal basis",
+        "basisHint": "The statute, contract or policy that justifies the period. Your legal owner confirms it.",
+        "description": "Description (optional)",
+        "advance": "Advance erasure intimation applies to this rule (Rule 8(2))",
+        "advanceHint": "Tick only where your legal owner has confirmed it applies.",
+        "notice": "Notice period in hours",
+        "submit": "Add rule"
+      }
+    },
+    "erasure": {
+      "source": {
+        "RETENTION_REVIEW": "Retention review",
+        "PRIVACY_REQUEST": "Privacy request",
+        "CONSENT_WITHDRAWAL": "Consent withdrawal",
+        "MANUAL": "Manual"
+      },
+      "theTasks": "erasure tasks",
+      "title": "Erasure",
+      "intro": "Tasks to delete data that is no longer needed. The platform blocks a task while a legal hold covers its scope, needs an approver, and needs confirmation evidence to complete. It tracks the work; the deletion itself happens in your systems.",
+      "newTask": "New erasure task",
+      "emptyTitle": "No erasure tasks",
+      "emptyBody": "Tasks you add appear here.",
+      "status": {
+        "PENDING_REVIEW": "Pending review",
+        "BLOCKED_BY_HOLD": "Blocked by a legal hold",
+        "AWAITING_ADVANCE_NOTICE": "Awaiting advance notice",
+        "APPROVED": "Approved",
+        "IN_PROGRESS": "In progress",
+        "COMPLETED": "Completed",
+        "FAILED": "Failed",
+        "CANCELLED": "Cancelled"
+      },
+      "sourceDue": "{source} · due {date}",
+      "blocked": "A legal hold covers this task, so it cannot go ahead. Release the hold on the Retention page, then check holds again.",
+      "noticeSent": "Advance notice: sent {at}.",
+      "noticeSentEarliest": "Advance notice: sent {at}, earliest execution {earliest}.",
+      "noticeNone": "Advance notice: not recorded yet.",
+      "executed": "Executed {at}.",
+      "form": {
+        "notSaved": "The erasure task was not saved.",
+        "label": "New erasure task",
+        "source": "Where it comes from",
+        "manual": "Manual",
+        "retentionReview": "Retention review",
+        "rule": "Retention rule",
+        "chooseRule": "Choose a rule",
+        "scope": "What is deleted, and where",
+        "scopeHint": "Describe the data and the system, without personal data.",
+        "submit": "Add erasure task"
+      },
+      "actions": {
+        "notSaved": "The step was not saved.",
+        "recheck": "Check legal holds again",
+        "recordNotice": "Record that the advance notice was sent",
+        "approve": "Approve",
+        "start": "Start erasure",
+        "completeLabel": "Complete erasure",
+        "deleted": "Records deleted (confirmed by the system)",
+        "evidence": "Confirmation evidence",
+        "chooseEvidence": "Choose accepted evidence",
+        "notes": "Notes (optional)",
+        "complete": "Mark complete",
+        "reason": "Reason (to cancel, fail or reopen)",
+        "fail": "Mark failed",
+        "reopen": "Reopen",
+        "cancel": "Cancel task"
+      }
+    },
+    "vendors": {
+      "role": {
+        "DATA_PROCESSOR": "Processes data for us",
+        "DATA_FIDUCIARY": "Decides how data is used (own fiduciary)",
+        "NO_PERSONAL_DATA": "No personal data"
+      },
+      "status": {
+        "PROPOSED": "Proposed",
+        "ACTIVE": "Active",
+        "UNDER_REVIEW": "Under review",
+        "OFFBOARDED": "Offboarded"
+      },
+      "move": {
+        "PROPOSED": {
+          "ACTIVE": "Activate",
+          "OFFBOARDED": "Offboard"
+        },
+        "ACTIVE": {
+          "UNDER_REVIEW": "Start review",
+          "OFFBOARDED": "Offboard"
+        },
+        "UNDER_REVIEW": {
+          "ACTIVE": "Back to active",
+          "OFFBOARDED": "Offboard"
+        },
+        "OFFBOARDED": {}
+      },
+      "dueDiligence": {
+        "NOT_STARTED": "Not started",
+        "IN_PROGRESS": "In progress",
+        "SATISFACTORY": "Satisfactory",
+        "CONCERNS": "Concerns",
+        "UNSATISFACTORY": "Unsatisfactory"
+      },
+      "theVendors": "vendors",
+      "title": "Vendors",
+      "intro": "The companies that process personal data for you. This list records the vendor, its status and when it is next reviewed. Contracts and due-diligence records are not on this screen yet.",
+      "newVendor": "New vendor",
+      "newVendorHelp": "Do not enter personal contact details of people.",
+      "emptyTitle": "No vendors yet",
+      "emptyBody": "Vendors you add appear here.",
+      "col": {
+        "vendor": "Vendor",
+        "role": "Role",
+        "status": "Status",
+        "dueDiligence": "Due diligence",
+        "agreement": "Agreement on file",
+        "nextReview": "Next review",
+        "change": "Change status"
+      },
+      "offboardConfirm": "Offboard this vendor? This cannot be undone.",
+      "statusNotChanged": "The status was not changed.",
+      "form": {
+        "notSaved": "The vendor was not saved.",
+        "label": "New vendor",
+        "name": "Vendor name",
+        "role": "Role",
+        "country": "Country code (optional)",
+        "countryHint": "Two letters, for example IN.",
+        "review": "Next review (optional)",
+        "services": "Services (optional)",
+        "submit": "Add vendor"
+      }
+    },
+    "audits": {
+      "status": {
+        "PLANNED": "Planned",
+        "FIELDWORK": "Fieldwork",
+        "REPORTING": "Reporting",
+        "CLOSED": "Closed"
+      },
+      "findingStatus": {
+        "OPEN": "Open",
+        "REMEDIATION": "In remediation",
+        "RETEST": "Awaiting retest",
+        "CLOSED": "Closed",
+        "RISK_ACCEPTED": "Risk accepted"
+      },
+      "move": {
+        "OPEN": {
+          "REMEDIATION": "Start remediation",
+          "RISK_ACCEPTED": "Accept the risk"
+        },
+        "REMEDIATION": {
+          "RETEST": "Ready for retest",
+          "RISK_ACCEPTED": "Accept the risk"
+        },
+        "RETEST": {
+          "CLOSED": "Close (needs a passed retest)",
+          "REMEDIATION": "Back to remediation",
+          "RISK_ACCEPTED": "Accept the risk"
+        },
+        "CLOSED": {},
+        "RISK_ACCEPTED": {}
+      },
+      "theAudits": "audits",
+      "title": "Audits and findings",
+      "introScoped": "The audits you have been given access to, and their findings. You can read them; you cannot change anything.",
+      "intro": "Plan an audit, record what it found, and follow each finding to a retest and a close. A finding closes only after a passed retest.",
+      "planTitle": "Plan an audit",
+      "planHelp": "This records an engagement. It does not make an audit independent or satisfy any statutory audit requirement.",
+      "audits": "Audits",
+      "noAudits": "No audits",
+      "noAuditsBody": "Audits you plan appear here.",
+      "col": {
+        "audit": "Audit",
+        "type": "Type",
+        "status": "Status",
+        "findings": "Findings",
+        "finding": "Finding",
+        "severity": "Severity",
+        "owner": "Owner",
+        "due": "Due",
+        "next": "Next"
+      },
+      "type": {
+        "INTERNAL": "Internal",
+        "EXTERNAL": "External"
+      },
+      "findingCount": "{count} {status}",
+      "none": "None",
+      "addFinding": "Add a finding",
+      "findings": "Findings",
+      "noFindings": "No findings",
+      "noFindingsBody": "Findings you record appear here.",
+      "teamMember": "A team member",
+      "stepNotSaved": "The step was not saved.",
+      "retestPassed": "Retest passed",
+      "retestFailed": "Retest failed",
+      "auditForm": {
+        "notSaved": "The audit was not saved.",
+        "label": "New audit",
+        "title": "Audit title",
+        "type": "Type",
+        "scope": "Scope (optional)",
+        "submit": "Plan audit"
+      },
+      "findingForm": {
+        "notSaved": "The finding was not saved.",
+        "label": "New finding",
+        "audit": "Audit",
+        "chooseAudit": "Choose an audit",
+        "title": "Finding title",
+        "severity": "Severity",
+        "owner": "Remediation owner (optional)",
+        "noOwner": "No owner",
+        "due": "Due date (optional)",
+        "description": "What was found",
+        "plan": "Remediation plan (optional)",
+        "submit": "Add finding"
+      }
     }
   }
 }

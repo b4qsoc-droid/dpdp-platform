@@ -13,9 +13,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AccessDenied } from '@/components/access-denied';
+import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
-import { INCIDENT_NEXT, INCIDENT_STATUS_LABEL, SEVERITY_LABEL } from '@/lib/governance';
+import {
+  INCIDENT_NEXT,
+  INCIDENT_STATUS_LABEL_KEY,
+  SEVERITY_LABEL_KEY,
+  labelOf,
+} from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { CertInForm } from './cert-in-form';
@@ -24,10 +30,14 @@ import { ExtensionForm } from './extension-form';
 import { NotificationsPanel } from './notifications-panel';
 import { TransitionPanel } from './transition-panel';
 
-export const metadata: Metadata = { title: 'Incident' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('governance.meta.incident') };
+}
 
 export default async function IncidentPage({ params }: { params: Promise<{ id: string }> }) {
   const { membership } = await requireWorkspace();
+  const t = await getT();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const [incident, notices] = await Promise.all([
@@ -35,7 +45,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
     api<Schemas['IncidentNotificationList']>('GET', `/api/v1/incidents/${id}/notifications`),
   ]);
   if (incident.status === 404) notFound();
-  if (!incident.data) return <AccessDenied what="this incident" />;
+  if (!incident.data) return <AccessDenied what={t('governance.breach.theIncident')} />;
   const i = incident.data;
   const mayUpdate = roleMay(membership.role, 'update', 'incidents');
   const mayApprove = roleMay(membership.role, 'approve', 'incidents');
@@ -51,42 +61,53 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       <div>
         <p className="text-sm">
           <Link href="/governance/breach" className="underline">
-            All incidents
+            {t('governance.breach.allIncidents')}
           </Link>
         </p>
         <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-semibold">
           {i.title}
           <Badge variant={closed ? 'secondary' : 'warning'}>
-            {INCIDENT_STATUS_LABEL[i.status] ?? i.status}
+            {labelOf(t, INCIDENT_STATUS_LABEL_KEY, i.status)}
           </Badge>
         </h1>
         <p className="text-sm text-muted-foreground">
-          {i.reference} · severity {SEVERITY_LABEL[i.severity] ?? i.severity}
+          {t('governance.breach.referenceSeverity', {
+            reference: i.reference,
+            severity: labelOf(t, SEVERITY_LABEL_KEY, i.severity),
+          })}
         </p>
       </div>
 
       <Card data-testid="clock-card">
         <CardHeader>
-          <CardTitle>72-hour clock</CardTitle>
-          <CardDescription>
-            The platform sets the report deadline to 72 hours after the time you were aware, and
-            shows a Board extension if one is recorded. It records the deadline; it does not decide
-            whether a report is legally required.
-          </CardDescription>
+          <CardTitle>{t('governance.breach.clock.title')}</CardTitle>
+          <CardDescription>{t('governance.breach.clock.help')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm">
           <p className="text-xl font-semibold">
             <DeadlineClock dueAt={i.effective_report_due_at} stopped={closed || ruledOut} />
           </p>
           <p>
-            Aware at {formatDateTime(i.aware_at)}. Report due{' '}
-            <strong data-testid="due-at">{formatDateTime(i.effective_report_due_at)}</strong>
-            {extended ? ` (original deadline ${formatDateTime(i.detailed_report_due_at)})` : ''}.
+            {t.rich(
+              'governance.breach.clock.line',
+              { due: (chunks) => <strong data-testid="due-at">{chunks}</strong> },
+              {
+                aware: formatDateTime(i.aware_at),
+                due: formatDateTime(i.effective_report_due_at),
+                original: extended
+                  ? t('governance.breach.clock.original', {
+                      at: formatDateTime(i.detailed_report_due_at),
+                    })
+                  : '',
+              },
+            )}
           </p>
           {extended ? (
             <p data-testid="extension-note">
-              Board extension to {formatDateTime(i.board_extension_until)}, reference{' '}
-              {i.board_extension_reference}.
+              {t('governance.breach.clock.extension', {
+                until: formatDateTime(i.board_extension_until),
+                reference: i.board_extension_reference ?? '',
+              })}
             </p>
           ) : null}
         </CardContent>
@@ -94,18 +115,17 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <Card>
         <CardHeader>
-          <CardTitle>Next step</CardTitle>
+          <CardTitle>{t('governance.breach.nextStep')}</CardTitle>
         </CardHeader>
         <CardContent>
           {mayUpdate ? (
             <TransitionPanel incidentId={i.id} moves={moves} />
           ) : (
-            <p className="text-sm text-muted-foreground">Your role can read this incident only.</p>
+            <p className="text-sm text-muted-foreground">{t('governance.breach.readOnly')}</p>
           )}
           {i.status === 'NOTIFYING' ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              Closing needs a sent intimation and a sent detailed report to the Board, each with
-              delivery proof. The platform tells you what is missing.
+              {t('governance.breach.closingNeeds')}
             </p>
           ) : null}
         </CardContent>
@@ -113,11 +133,8 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <Card>
         <CardHeader>
-          <CardTitle>CERT-In assessment</CardTitle>
-          <CardDescription>
-            A person records whether CERT-In reporting applies to this incident. The incident cannot
-            be closed until it is recorded. The platform stores the answer; it does not decide it.
-          </CardDescription>
+          <CardTitle>{t('governance.breach.certin.title')}</CardTitle>
+          <CardDescription>{t('governance.breach.certin.help')}</CardDescription>
         </CardHeader>
         <CardContent>
           {mayUpdate && !closed ? (
@@ -129,10 +146,10 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           ) : (
             <p className="text-sm" data-testid="certin-state">
               {i.cert_in_applicable === null
-                ? 'Not assessed yet.'
+                ? t('governance.breach.certin.notAssessed')
                 : i.cert_in_applicable
-                  ? 'Recorded: it applies.'
-                  : 'Recorded: it does not apply.'}
+                  ? t('governance.breach.certin.applies')
+                  : t('governance.breach.certin.notApplies')}
             </p>
           )}
         </CardContent>
@@ -140,19 +157,29 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <Card>
         <CardHeader>
-          <CardTitle>Tasks</CardTitle>
+          <CardTitle>{t('governance.breach.tasks')}</CardTitle>
         </CardHeader>
         <CardContent>
           {i.tasks.length === 0 ? (
-            <EmptyState title="No tasks" />
+            <EmptyState title={t('governance.breach.noTasks')} />
           ) : (
             <ul className="grid gap-1 text-sm" data-testid="incident-tasks">
-              {i.tasks.map((t) => (
-                <li key={t.id}>
-                  {t.title} · {t.status.toLowerCase().replace('_', ' ')}
-                  {t.due_at ? ` · due ${formatDateTime(t.due_at)}` : ''}
-                </li>
-              ))}
+              {i.tasks.map((task) => {
+                const status = t.has(`governance.breach.taskStatus.${task.status}`)
+                  ? t(`governance.breach.taskStatus.${task.status}`)
+                  : task.status.toLowerCase().replace('_', ' ');
+                return (
+                  <li key={task.id}>
+                    {task.due_at
+                      ? t('governance.breach.taskLineDue', {
+                          title: task.title,
+                          status,
+                          due: formatDateTime(task.due_at),
+                        })
+                      : t('governance.breach.taskLine', { title: task.title, status })}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -160,11 +187,8 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
 
       <Card>
         <CardHeader>
-          <CardTitle>Notices and reports</CardTitle>
-          <CardDescription>
-            Delivery to the Board or anyone else happens outside this platform. Record it here with
-            the proof you received.
-          </CardDescription>
+          <CardTitle>{t('governance.breach.notices.title')}</CardTitle>
+          <CardDescription>{t('governance.breach.notices.help')}</CardDescription>
         </CardHeader>
         <CardContent>
           {notices.data ? (
@@ -176,7 +200,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
               closed={closed}
             />
           ) : (
-            <Alert variant="info">You cannot see the notices of this incident.</Alert>
+            <Alert variant="info">{t('governance.breach.notices.cannotSee')}</Alert>
           )}
         </CardContent>
       </Card>
@@ -184,11 +208,8 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
       {mayApprove && !closed && !ruledOut ? (
         <Card>
           <CardHeader>
-            <CardTitle>Record a Board extension</CardTitle>
-            <CardDescription>
-              Only when the Board has granted more time. Its reference and a reason are required,
-              and the change is audited.
-            </CardDescription>
+            <CardTitle>{t('governance.breach.extension.title')}</CardTitle>
+            <CardDescription>{t('governance.breach.extension.help')}</CardDescription>
           </CardHeader>
           <CardContent>
             <ExtensionForm incidentId={i.id} />

@@ -5,12 +5,14 @@ import { Alert, Badge, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, utcDateTimeToIso } from '@/lib/governance-client';
 import {
-  AUDIENCE_LABEL,
-  NOTIFICATION_KIND_LABEL,
-  NOTIFICATION_STATUS_LABEL,
+  AUDIENCE_LABEL_KEY,
+  NOTIFICATION_KIND_LABEL_KEY,
+  NOTIFICATION_STATUS_LABEL_KEY,
+  labelOf,
 } from '@/lib/governance-labels';
 import { formatDateTime } from '@/lib/format';
 
@@ -34,6 +36,7 @@ export function NotificationsPanel({
   mayApprove: boolean;
   closed: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,7 +47,7 @@ export function NotificationsPanel({
     const result = await send('POST', path, body);
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, fail));
+      setError(governanceError(t, result, fail));
       router.refresh();
       return false;
     }
@@ -66,7 +69,7 @@ export function NotificationsPanel({
         ...(recipients ? { recipient_description: recipients } : {}),
         ...(draft ? { content_draft: draft } : {}),
       },
-      'The draft was not saved.',
+      t('governance.breach.notices.draftNotSaved'),
     );
     if (ok) formEl.reset();
   }
@@ -81,7 +84,7 @@ export function NotificationsPanel({
         sent_at: utcDateTimeToIso(String(form.get('sent_at'))),
         delivery_reference: String(form.get('reference') ?? '').trim(),
       },
-      'The notice was not marked as sent.',
+      t('governance.breach.notices.notSent'),
     );
   }
 
@@ -93,7 +96,7 @@ export function NotificationsPanel({
         </Alert>
       ) : null}
       {notifications.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No notices or reports recorded yet.</p>
+        <p className="text-sm text-muted-foreground">{t('governance.breach.notices.empty')}</p>
       ) : (
         <ul className="grid gap-3" data-testid="notifications">
           {notifications.map((n) => (
@@ -104,10 +107,13 @@ export function NotificationsPanel({
             >
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">
-                  {NOTIFICATION_KIND_LABEL[n.kind]} to {AUDIENCE_LABEL[n.audience] ?? n.audience}
+                  {t('governance.breach.notices.noticeTo', {
+                    kind: labelOf(t, NOTIFICATION_KIND_LABEL_KEY, n.kind),
+                    audience: labelOf(t, AUDIENCE_LABEL_KEY, n.audience),
+                  })}
                 </span>
                 <Badge variant={n.status === 'SENT' ? 'success' : 'secondary'}>
-                  {NOTIFICATION_STATUS_LABEL[n.status] ?? n.status}
+                  {labelOf(t, NOTIFICATION_STATUS_LABEL_KEY, n.status)}
                 </Badge>
               </div>
               {n.recipient_description ? (
@@ -115,8 +121,10 @@ export function NotificationsPanel({
               ) : null}
               {n.status === 'SENT' ? (
                 <p className="text-sm">
-                  Sent {formatDateTime(n.sent_at)}. Delivery proof:{' '}
-                  {n.delivery_reference ?? 'an evidence item'}.
+                  {t('governance.breach.notices.sent', {
+                    at: formatDateTime(n.sent_at),
+                    proof: n.delivery_reference ?? t('governance.breach.notices.evidenceItem'),
+                  })}
                 </p>
               ) : null}
               {mayWrite &&
@@ -132,11 +140,11 @@ export function NotificationsPanel({
                       run(
                         `/api/v1/incidents/${incidentId}/notifications/${n.id}/transitions`,
                         { to_status: 'APPROVED' },
-                        'The draft was not approved.',
+                        t('governance.breach.notices.notApproved'),
                       )
                     }
                   >
-                    Approve draft
+                    {t('governance.breach.notices.approve')}
                   </Button>
                 </div>
               ) : null}
@@ -144,16 +152,16 @@ export function NotificationsPanel({
                 <form
                   onSubmit={(e) => onSend(e, n.id)}
                   className="grid gap-2 border-t pt-2 sm:grid-cols-[14rem_1fr_auto] sm:items-end"
-                  aria-label="Mark as sent"
+                  aria-label={t('governance.breach.notices.markSent')}
                 >
-                  <Field id={`sent-${n.id}`} label="Sent at (UTC)">
+                  <Field id={`sent-${n.id}`} label={t('governance.breach.notices.sentAt')}>
                     <Input id={`sent-${n.id}`} name="sent_at" type="datetime-local" required />
                   </Field>
-                  <Field id={`ref-${n.id}`} label="Delivery proof (reference or acknowledgement)">
+                  <Field id={`ref-${n.id}`} label={t('governance.breach.notices.proof')}>
                     <Input id={`ref-${n.id}`} name="reference" required maxLength={200} />
                   </Field>
                   <Button type="submit" disabled={busy}>
-                    Mark as sent
+                    {t('governance.breach.notices.markSent')}
                   </Button>
                 </form>
               ) : null}
@@ -163,22 +171,26 @@ export function NotificationsPanel({
       )}
 
       {mayWrite && !closed ? (
-        <form onSubmit={onAdd} className="grid gap-3 border-t pt-3" aria-label="Add a notice draft">
+        <form
+          onSubmit={onAdd}
+          className="grid gap-3 border-t pt-3"
+          aria-label={t('governance.breach.notices.addDraftLabel')}
+        >
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field id="n-audience" label="Audience">
+            <Field id="n-audience" label={t('governance.breach.notices.audience')}>
               <Select id="n-audience" name="audience" defaultValue="DATA_PROTECTION_BOARD">
-                {Object.entries(AUDIENCE_LABEL).map(([v, l]) => (
+                {Object.entries(AUDIENCE_LABEL_KEY).map(([v, key]) => (
                   <option key={v} value={v}>
-                    {l}
+                    {t(key)}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field id="n-kind" label="Kind">
+            <Field id="n-kind" label={t('governance.breach.notices.kind')}>
               <Select id="n-kind" name="kind" defaultValue="INTIMATION">
-                {Object.entries(NOTIFICATION_KIND_LABEL).map(([v, l]) => (
+                {Object.entries(NOTIFICATION_KIND_LABEL_KEY).map(([v, key]) => (
                   <option key={v} value={v}>
-                    {l}
+                    {t(key)}
                   </option>
                 ))}
               </Select>
@@ -186,17 +198,17 @@ export function NotificationsPanel({
           </div>
           <Field
             id="n-recipients"
-            label="Recipients (description only)"
-            hint="Describe who, for example “affected customers, by email”. No names or contact details."
+            label={t('governance.breach.notices.recipients')}
+            hint={t('governance.breach.notices.recipientsHint')}
           >
             <Input id="n-recipients" name="recipients" maxLength={500} />
           </Field>
-          <Field id="n-draft" label="Draft text (optional)">
+          <Field id="n-draft" label={t('governance.breach.notices.draft')}>
             <Textarea id="n-draft" name="draft" maxLength={5000} />
           </Field>
           <div>
             <Button type="submit" variant="outline" disabled={busy}>
-              Add draft
+              {t('governance.breach.notices.addDraft')}
             </Button>
           </div>
         </form>

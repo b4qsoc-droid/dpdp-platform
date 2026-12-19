@@ -3,6 +3,7 @@
 import { Alert, Button } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
@@ -13,9 +14,10 @@ export function FindingActions({
   canRetest,
 }: {
   id: string;
-  moves: { to: string; label: string }[];
+  moves: { to: string; labelKey: string }[];
   canRetest: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +27,7 @@ export function FindingActions({
     setError(null);
     const result = await send('POST', `/api/v1/findings/${id}/${path}`, body);
     setBusy(false);
-    if (!result.ok) setError(governanceError(result, 'The step was not saved.'));
+    if (!result.ok) setError(governanceError(t, result, t('governance.audits.stepNotSaved')));
     router.refresh();
   }
 
@@ -41,7 +43,7 @@ export function FindingActions({
               disabled={busy}
               onClick={() => post('retest', { result: 'PASSED' })}
             >
-              Retest passed
+              {t('governance.audits.retestPassed')}
             </Button>
             <Button
               type="button"
@@ -49,7 +51,7 @@ export function FindingActions({
               disabled={busy}
               onClick={() => post('retest', { result: 'FAILED' })}
             >
-              Retest failed
+              {t('governance.audits.retestFailed')}
             </Button>
           </>
         ) : null}
@@ -61,7 +63,7 @@ export function FindingActions({
             disabled={busy}
             onClick={() => post('transitions', { to_status: m.to })}
           >
-            {m.label}
+            {t(m.labelKey)}
           </Button>
         ))}
       </div>

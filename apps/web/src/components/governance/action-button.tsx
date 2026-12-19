@@ -3,6 +3,7 @@
 import { Alert, Button } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError } from '@/lib/governance-client';
 
@@ -14,7 +15,7 @@ export function ActionButton({
   path,
   body,
   label,
-  busyLabel = 'Saving…',
+  busyLabel,
   failure,
   variant = 'outline',
   confirm,
@@ -28,6 +29,7 @@ export function ActionButton({
   /** Asks first (a plain browser confirm) for steps that are hard to take back. */
   confirm?: string;
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export function ActionButton({
     setError(null);
     const result = await send('POST', path, body);
     setBusy(false);
-    if (!result.ok) setError(governanceError(result, failure));
+    if (!result.ok) setError(governanceError(t, result, failure));
     router.refresh();
   }
 
@@ -46,7 +48,7 @@ export function ActionButton({
     <div className="grid gap-2">
       <div>
         <Button type="button" variant={variant} disabled={busy} onClick={run}>
-          {busy ? busyLabel : label}
+          {busy ? (busyLabel ?? t('common.saving')) : label}
         </Button>
       </div>
       {error ? (

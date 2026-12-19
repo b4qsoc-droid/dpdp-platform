@@ -4,11 +4,13 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { dateToIso, governanceError, newIdempotencyKey } from '@/lib/governance-client';
-import { SEVERITY_LABEL } from '@/lib/governance-labels';
+import { SEVERITY_LABEL_KEY } from '@/lib/governance-labels';
 
 export function AuditForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ export function AuditForm() {
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The audit was not saved.'));
+      setError(governanceError(t, result, t('governance.audits.auditForm.notSaved')));
       return;
     }
     formEl.reset();
@@ -40,25 +42,29 @@ export function AuditForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="New audit">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.audits.auditForm.label')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="au-title" label="Audit title">
+        <Field id="au-title" label={t('governance.audits.auditForm.title')}>
           <Input id="au-title" name="title" required maxLength={200} />
         </Field>
-        <Field id="au-type" label="Type">
+        <Field id="au-type" label={t('governance.audits.auditForm.type')}>
           <Select id="au-type" name="type" defaultValue="INTERNAL">
-            <option value="INTERNAL">Internal</option>
-            <option value="EXTERNAL">External</option>
+            <option value="INTERNAL">{t('governance.audits.type.INTERNAL')}</option>
+            <option value="EXTERNAL">{t('governance.audits.type.EXTERNAL')}</option>
           </Select>
         </Field>
       </div>
-      <Field id="au-scope" label="Scope (optional)">
+      <Field id="au-scope" label={t('governance.audits.auditForm.scope')}>
         <Textarea id="au-scope" name="scope" maxLength={2000} />
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Plan audit'}
+          {busy ? t('common.saving') : t('governance.audits.auditForm.submit')}
         </Button>
       </div>
     </form>
@@ -72,6 +78,7 @@ export function FindingForm({
   audits: { id: string; label: string }[];
   owners: { id: string; label: string }[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,7 +108,7 @@ export function FindingForm({
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The finding was not saved.'));
+      setError(governanceError(t, result, t('governance.audits.findingForm.notSaved')));
       return;
     }
     formEl.reset();
@@ -109,13 +116,17 @@ export function FindingForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" aria-label="New finding">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-4"
+      aria-label={t('governance.audits.findingForm.label')}
+    >
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="fi-audit" label="Audit">
+        <Field id="fi-audit" label={t('governance.audits.findingForm.audit')}>
           <Select id="fi-audit" name="audit" required defaultValue="">
             <option value="" disabled>
-              Choose an audit
+              {t('governance.audits.findingForm.chooseAudit')}
             </option>
             {audits.map((a) => (
               <option key={a.id} value={a.id}>
@@ -124,21 +135,21 @@ export function FindingForm({
             ))}
           </Select>
         </Field>
-        <Field id="fi-title" label="Finding title">
+        <Field id="fi-title" label={t('governance.audits.findingForm.title')}>
           <Input id="fi-title" name="title" required maxLength={200} />
         </Field>
-        <Field id="fi-severity" label="Severity">
+        <Field id="fi-severity" label={t('governance.audits.findingForm.severity')}>
           <Select id="fi-severity" name="severity" defaultValue="MEDIUM">
-            {Object.entries(SEVERITY_LABEL).map(([v, l]) => (
+            {Object.entries(SEVERITY_LABEL_KEY).map(([v, key]) => (
               <option key={v} value={v}>
-                {l}
+                {t(key)}
               </option>
             ))}
           </Select>
         </Field>
-        <Field id="fi-owner" label="Remediation owner (optional)">
+        <Field id="fi-owner" label={t('governance.audits.findingForm.owner')}>
           <Select id="fi-owner" name="owner" defaultValue="">
-            <option value="">No owner</option>
+            <option value="">{t('governance.audits.findingForm.noOwner')}</option>
             {owners.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -146,19 +157,19 @@ export function FindingForm({
             ))}
           </Select>
         </Field>
-        <Field id="fi-due" label="Due date (optional)">
+        <Field id="fi-due" label={t('governance.audits.findingForm.due')}>
           <Input id="fi-due" name="due" type="date" />
         </Field>
       </div>
-      <Field id="fi-description" label="What was found">
+      <Field id="fi-description" label={t('governance.audits.findingForm.description')}>
         <Textarea id="fi-description" name="description" required maxLength={2000} />
       </Field>
-      <Field id="fi-plan" label="Remediation plan (optional)">
+      <Field id="fi-plan" label={t('governance.audits.findingForm.plan')}>
         <Textarea id="fi-plan" name="plan" maxLength={2000} />
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Add finding'}
+          {busy ? t('common.saving') : t('governance.audits.findingForm.submit')}
         </Button>
       </div>
     </form>

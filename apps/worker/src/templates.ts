@@ -72,9 +72,8 @@ export const TEMPLATES = {
     body: 'A support access request has not been decided and will lapse within hours. Review it here:\n{link}\n',
     path: '/settings/support-access',
   },
-  // ---- D3 governance reminders. Their registers have no screen yet (P1), so they link to the
-  // workspace home: a link to a page that does not exist would be worse. Repoint when the screens land.
-  //  Category and link only: no incident, vendor, rule or finding name,
+  // ---- D3 governance reminders. They link to the P1 governance screens (breach, retention,
+  // vendors, audits). Category and link only: no incident, vendor, rule or finding name,
   // no person, no count. Deadlines mentioned are the task due dates the workspace set, not statute.
   breach_initial_notice: {
     title: 'A breach notice task is still open',

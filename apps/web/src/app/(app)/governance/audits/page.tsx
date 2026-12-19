@@ -16,13 +16,15 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import { AccessDenied } from '@/components/access-denied';
+import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import {
-  AUDIT_STATUS_LABEL,
+  AUDIT_STATUS_LABEL_KEY,
   FINDING_NEXT,
-  FINDING_STATUS_LABEL,
-  SEVERITY_LABEL,
+  FINDING_STATUS_LABEL_KEY,
+  SEVERITY_LABEL_KEY,
+  labelOf,
   listAll,
   memberLabels,
 } from '@/lib/governance';
@@ -31,16 +33,20 @@ import { requireWorkspace } from '@/lib/session';
 import { FindingActions } from './finding-actions';
 import { AuditForm, FindingForm } from './forms';
 
-export const metadata: Metadata = { title: 'Audits and findings' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('governance.meta.audits') };
+}
 
 export default async function AuditsPage() {
   const { membership } = await requireWorkspace();
+  const t = await getT();
   const [audits, findings, names] = await Promise.all([
     api<Schemas['AuditPage']>('GET', '/api/v1/audits?limit=100'),
     api<Schemas['FindingPage']>('GET', '/api/v1/findings?limit=100'),
     memberLabels(),
   ]);
-  if (!audits.data) return <AccessDenied what="audits" />;
+  if (!audits.data) return <AccessDenied what={t('governance.audits.theAudits')} />;
   const mayCreateAudit = roleMay(membership.role, 'create', 'audits');
   const mayCreateFinding = roleMay(membership.role, 'create', 'audits');
   const mayUpdate = roleMay(membership.role, 'update', 'audits');
@@ -52,22 +58,17 @@ export default async function AuditsPage() {
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Audits and findings</h1>
+        <h1 className="text-2xl font-semibold">{t('governance.audits.title')}</h1>
         <p className="text-sm text-muted-foreground">
-          {scoped
-            ? 'The audits you have been given access to, and their findings. You can read them; you cannot change anything.'
-            : 'Plan an audit, record what it found, and follow each finding to a retest and a close. A finding closes only after a passed retest.'}
+          {scoped ? t('governance.audits.introScoped') : t('governance.audits.intro')}
         </p>
       </div>
 
       {mayCreateAudit ? (
         <Card>
           <CardHeader>
-            <CardTitle>Plan an audit</CardTitle>
-            <CardDescription>
-              This records an engagement. It does not make an audit independent or satisfy any
-              statutory audit requirement.
-            </CardDescription>
+            <CardTitle>{t('governance.audits.planTitle')}</CardTitle>
+            <CardDescription>{t('governance.audits.planHelp')}</CardDescription>
           </CardHeader>
           <CardContent>
             <AuditForm />
@@ -77,31 +78,42 @@ export default async function AuditsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Audits</CardTitle>
+          <CardTitle>{t('governance.audits.audits')}</CardTitle>
         </CardHeader>
         <CardContent>
           {audits.data.data.length === 0 ? (
-            <EmptyState title="No audits">Audits you plan appear here.</EmptyState>
+            <EmptyState title={t('governance.audits.noAudits')}>
+              {t('governance.audits.noAuditsBody')}
+            </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Audit</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Findings</TableHead>
+                  <TableHead>{t('governance.audits.col.audit')}</TableHead>
+                  <TableHead>{t('governance.audits.col.type')}</TableHead>
+                  <TableHead>{t('governance.audits.col.status')}</TableHead>
+                  <TableHead>{t('governance.audits.col.findings')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {audits.data.data.map((a) => (
                   <TableRow key={a.id} data-testid={`audit-${a.id}`}>
                     <TableCell className="font-medium">{a.title}</TableCell>
-                    <TableCell>{a.audit_type === 'INTERNAL' ? 'Internal' : 'External'}</TableCell>
-                    <TableCell>{AUDIT_STATUS_LABEL[a.status] ?? a.status}</TableCell>
+                    <TableCell>
+                      {a.audit_type === 'INTERNAL'
+                        ? t('governance.audits.type.INTERNAL')
+                        : t('governance.audits.type.EXTERNAL')}
+                    </TableCell>
+                    <TableCell>{labelOf(t, AUDIT_STATUS_LABEL_KEY, a.status)}</TableCell>
                     <TableCell>
                       {Object.entries(a.finding_counts)
-                        .map(([s, n]) => `${n} ${(FINDING_STATUS_LABEL[s] ?? s).toLowerCase()}`)
-                        .join(', ') || 'None'}
+                        .map(([s, n]) =>
+                          t('governance.audits.findingCount', {
+                            count: String(n),
+                            status: labelOf(t, FINDING_STATUS_LABEL_KEY, s).toLowerCase(),
+                          }),
+                        )
+                        .join(', ') || t('governance.audits.none')}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -114,7 +126,7 @@ export default async function AuditsPage() {
       {mayCreateFinding && allAudits.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Add a finding</CardTitle>
+            <CardTitle>{t('governance.audits.addFinding')}</CardTitle>
           </CardHeader>
           <CardContent>
             <FindingForm
@@ -127,22 +139,24 @@ export default async function AuditsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Findings</CardTitle>
+          <CardTitle>{t('governance.audits.findings')}</CardTitle>
         </CardHeader>
         <CardContent>
           {!findings.data || findings.data.data.length === 0 ? (
-            <EmptyState title="No findings">Findings you record appear here.</EmptyState>
+            <EmptyState title={t('governance.audits.noFindings')}>
+              {t('governance.audits.noFindingsBody')}
+            </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Finding</TableHead>
-                  <TableHead>Audit</TableHead>
-                  <TableHead>Severity</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Owner</TableHead>
-                  <TableHead>Due</TableHead>
-                  {mayUpdate ? <TableHead>Next</TableHead> : null}
+                  <TableHead>{t('governance.audits.col.finding')}</TableHead>
+                  <TableHead>{t('governance.audits.col.audit')}</TableHead>
+                  <TableHead>{t('governance.audits.col.severity')}</TableHead>
+                  <TableHead>{t('governance.audits.col.status')}</TableHead>
+                  <TableHead>{t('governance.audits.col.owner')}</TableHead>
+                  <TableHead>{t('governance.audits.col.due')}</TableHead>
+                  {mayUpdate ? <TableHead>{t('governance.audits.col.next')}</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -150,14 +164,16 @@ export default async function AuditsPage() {
                   <TableRow key={f.id} data-testid={`finding-${f.id}`}>
                     <TableCell className="font-medium">{f.title}</TableCell>
                     <TableCell>{(f.audit_id && auditTitles.get(f.audit_id)) ?? '–'}</TableCell>
-                    <TableCell>{SEVERITY_LABEL[f.severity] ?? f.severity}</TableCell>
+                    <TableCell>{labelOf(t, SEVERITY_LABEL_KEY, f.severity)}</TableCell>
                     <TableCell>
                       <Badge variant={f.status === 'CLOSED' ? 'success' : 'secondary'}>
-                        {FINDING_STATUS_LABEL[f.status] ?? f.status}
+                        {labelOf(t, FINDING_STATUS_LABEL_KEY, f.status)}
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {f.owner_user_id ? (names.get(f.owner_user_id) ?? 'A team member') : '–'}
+                      {f.owner_user_id
+                        ? (names.get(f.owner_user_id) ?? t('governance.audits.teamMember'))
+                        : '–'}
                     </TableCell>
                     <TableCell>{formatDate(f.due_at)}</TableCell>
                     {mayUpdate ? (
