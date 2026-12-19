@@ -24,6 +24,7 @@ import {
   uniqueEmail,
 } from '../../auth/test/support/helpers.js';
 import { noticeContentHash } from '../src/notice-content.js';
+import { approveLanguagesForTest, enableLanguagesForTest } from './support/locales.js';
 import { FakeVerifier, createConsentTestServer } from './support/server.js';
 
 type Err = Schemas['ErrorEnvelope'];
@@ -73,6 +74,14 @@ beforeAll(async () => {
 
   tenantA = (await seedTenant(owner, adminA.userId)).id;
   tenantB = (await seedTenant(owner, adminB.userId)).id;
+  approveLanguagesForTest('te-IN', 'hi-IN', 'ta-IN', 'mr-IN', 'bn-IN', 'gu-IN');
+  await enableLanguagesForTest(owner, tenantA, adminA.userId, [
+    'hi-IN',
+    'ta-IN',
+    'mr-IN',
+    'bn-IN',
+    'gu-IN',
+  ]);
   for (const t of [tenantA, tenantB]) {
     await seedSubscription(owner, t, ['module.consent', 'module.notices']);
   }
@@ -786,7 +795,7 @@ describe('M09 notices', () => {
     });
     nv1 = res.body.id;
     // A consultant may draft (notices: create).
-    expect((await addVersion(consultantA, noticeId, { locale: 'hi' })).status).toBe(201);
+    expect((await addVersion(consultantA, noticeId, { locale: 'hi-IN' })).status).toBe(201);
 
     const unapproved = await addVersion(officerA, noticeId, {
       purposes: [{ purpose_version_id: draftPv }],
@@ -812,7 +821,7 @@ describe('M09 notices', () => {
     const mine = res.body.data.find((n) => n.id === noticeId)!;
     expect(mine.versions.map((v) => [v.locale, v.version, v.status])).toEqual([
       ['en-IN', 1, 'DRAFT'],
-      ['hi', 1, 'DRAFT'],
+      ['hi-IN', 1, 'DRAFT'],
     ]);
     expect(JSON.stringify(res.body)).not.toContain('paragraphs');
     // Another tenant sees none of it, and a role without notices:read is refused.
@@ -841,6 +850,17 @@ describe('M09 notices', () => {
     expect((await addVersion(officerA, noticeId, preChecked)).status).toBe(400);
     // Nothing from the refused requests was stored (nv1 and the consultant's hi draft).
     expect(await owner.noticeVersion.count({ where: { noticeId } })).toBe(2);
+  });
+
+  it('refuses a notice language the workspace may not use (M35)', async () => {
+    // Approved on the platform (simulated) but this workspace has not enabled it.
+    const notEnabled = await addVersion(officerA, noticeId, { locale: 'te-IN' });
+    expect(notEnabled.status).toBe(400);
+    expect(code(notEnabled)).toBe('language_not_enabled');
+    // Never approved by the platform (Phase 1: English only).
+    const unavailable = await addVersion(officerA, noticeId, { locale: 'fr-FR' });
+    expect(unavailable.status).toBe(400);
+    expect(code(unavailable)).toBe('language_not_available');
   });
 
   it('refuses approval without a withdrawal link and a rights or grievance link (400)', async () => {

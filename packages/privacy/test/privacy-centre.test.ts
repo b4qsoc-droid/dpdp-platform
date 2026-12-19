@@ -6,6 +6,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AuthServer } from '@dpdp/auth';
 import { LookupHasher, sha256Hex } from '@dpdp/crypto';
+import { PLATFORM_LANGUAGES } from '@dpdp/i18n';
 import {
   seedApplication,
   seedMembership,
@@ -359,6 +360,72 @@ describe('public centre', () => {
     expect((await api(`/public/privacy-centres/${slugA}/notices/${randomUUID()}`)).status).toBe(
       404,
     );
+  });
+
+  it('lists each notice once, in the language the Data Principal asks for, else the workspace default (M35)', async () => {
+    // Phase 1 approves English only; simulate a later approval of Hindi, enabled by this workspace.
+    (PLATFORM_LANGUAGES.find((l) => l.locale === 'hi-IN') as { status: string }).status =
+      'APPROVED';
+    await owner.tenantLanguage.create({
+      data: {
+        tenantId: tenantA,
+        locale: 'hi-IN',
+        isApproved: true,
+        approvedById: userA,
+        approvedAt: new Date(),
+      },
+    });
+    const first = await owner.notice.findUniqueOrThrow({ where: { id: noticeId } });
+    const bilingual = await owner.notice.create({
+      data: {
+        tenantId: tenantA,
+        applicationId: first.applicationId,
+        name: 'Two languages',
+        channel: 'WEB',
+      },
+    });
+    const versionIds: Record<string, string> = {};
+    for (const locale of ['en-IN', 'hi-IN', 'ta-IN']) {
+      const content = { sections: [{ heading: locale, body: 'x' }] };
+      const v = await owner.noticeVersion.create({
+        data: {
+          tenantId: tenantA,
+          noticeId: bilingual.id,
+          version: 1,
+          locale,
+          status: 'PUBLISHED',
+          title: `Notice ${locale}`,
+          content,
+          contentHash: sha256Hex(JSON.stringify(content)),
+          createdById: userA,
+          approvedById: userA,
+          approvedAt: new Date(),
+          publishedById: userA,
+          publishedAt: new Date('2020-01-01T00:00:00Z'), // older, so later tests still see the seeded notice as the latest,
+        },
+      });
+      versionIds[locale] = v.id;
+    }
+    const ids = async (headers?: Record<string, string>, query = '') => {
+      const res = await api<Schemas['PublicPrivacyCentre']>(
+        `/public/privacy-centres/${slugA}${query}`,
+        headers ? { headers } : {},
+      );
+      return res.body.notices.map((n) => n.id);
+    };
+    // No preference: the workspace default (en-IN); the one-language notice is unaffected.
+    expect(await ids()).toEqual(expect.arrayContaining([noticeVersionId, versionIds['en-IN']]));
+    expect(await ids()).not.toContain(versionIds['hi-IN']);
+    // Accept-Language hi-IN gets the published hi-IN; ?locale= wins over the header.
+    const hindi = await ids({ 'accept-language': 'hi-IN,en;q=0.5' });
+    expect(hindi).toContain(versionIds['hi-IN']);
+    expect(hindi).not.toContain(versionIds['en-IN']);
+    expect(hindi).toContain(noticeVersionId);
+    expect(await ids({ 'accept-language': 'hi-IN' }, '?locale=en-IN')).toContain(
+      versionIds['en-IN'],
+    );
+    // ta-IN is published but the platform has not approved it: never shown.
+    expect(await ids({ 'accept-language': 'ta-IN' })).not.toContain(versionIds['ta-IN']);
   });
 
   it('unknown and unpublished slugs give the same 404; sdk/config links the notice only while published', async () => {

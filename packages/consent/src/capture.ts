@@ -7,9 +7,11 @@ import { randomBytes } from 'node:crypto';
 import { HttpError, defineRoute, forbidden, notFound, unauthenticated } from '@dpdp/auth';
 import { sha256Hex } from '@dpdp/crypto';
 import { withTenant, type TenantDb } from '@dpdp/database';
+import { noticeLocalesForDataPrincipal, normalizeLocale } from '@dpdp/i18n';
 import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import { consentIdempotencyHash } from './idempotency.js';
+import { tenantLocaleSettings } from './locales.js';
 import { canWithdrawConsent } from './withdraw-auth.js';
 import {
   applicationOf,
@@ -255,12 +257,14 @@ export function captureRoutes(rt: ConsentRuntime) {
         const latest = published[0];
         if (!latest) return null;
         const ofNotice = published.filter((v) => v.noticeId === latest.noticeId);
-        const version =
-          ofNotice.find((v) => v.locale.toLowerCase() === locale?.toLowerCase()) ??
-          // No default locale is stored: fall back to the notice's earliest published locale.
-          ofNotice.reduce((a, b) =>
-            (a.publishedAt?.getTime() ?? 0) <= (b.publishedAt?.getTime() ?? 0) ? a : b,
-          );
+        // M35: ?locale= (the SDK's data-locale), else Accept-Language, else the workspace default.
+        const chosen = noticeLocalesForDataPrincipal(
+          await tenantLocaleSettings(db, ctx.tenantId),
+          ofNotice.map((v) => v.locale),
+          { requested: locale, acceptLanguage: request.headers.get('accept-language') },
+        );
+        const version = ofNotice.find((v) => normalizeLocale(v.locale) === chosen);
+        if (!version) return null;
         // Essential categories first, then display order. Only ACTIVE trackers of the types the SDK enforces.
         const categories = await db.cookieCategory.findMany({
           where: { tenantId: ctx.tenantId, applicationId: ctx.applicationId },
@@ -327,7 +331,7 @@ export function captureRoutes(rt: ConsentRuntime) {
         body,
         headers: {
           'cache-control': 'private, max-age=60',
-          vary: 'Origin, X-Site-Key, X-Subject-Ref',
+          vary: 'Origin, X-Site-Key, X-Subject-Ref, Accept-Language',
         },
       };
     },

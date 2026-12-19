@@ -25,6 +25,8 @@ export async function api<T>(
   const requestHeaders = new Headers();
   const cookie = incoming.get('cookie');
   if (cookie) requestHeaders.set('cookie', cookie);
+  const language = incoming.get('accept-language'); // notices follow the visitor's language (M35)
+  if (language) requestHeaders.set('accept-language', language);
   requestHeaders.set('user-agent', incoming.get('user-agent') ?? 'dpdp-web');
   // Production sits behind a proxy that sets this header (see SECURITY.md); locally it is absent.
   requestHeaders.set('x-forwarded-for', incoming.get('x-forwarded-for') ?? '127.0.0.1');

@@ -460,6 +460,9 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../database
+      '@dpdp/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../shared-types
@@ -585,6 +588,9 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../database
+      '@dpdp/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../shared-types

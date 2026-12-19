@@ -1,6 +1,7 @@
 /** M09: notices. draft -> approved -> published -> superseded; content is structured JSON, never HTML. */
 import { HttpError, defineRoute, notFound, parsePage, toPage } from '@dpdp/auth';
 import { withTenant, writeAuditEvent } from '@dpdp/database';
+import { NoticeLocaleError, assertNoticeLocale } from '@dpdp/i18n';
 import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import {
@@ -9,6 +10,7 @@ import {
   noticeContentHash,
   noticeContentSchema,
 } from './notice-content.js';
+import { tenantLocaleSettings } from './locales.js';
 import { conflictOnUnique, iso, isoOrNull, requireId } from './util.js';
 
 const createBody = z
@@ -165,6 +167,14 @@ export function noticeRoutes() {
           select: { id: true },
         });
         if (!notice) throw notFound();
+        // M35: only a language the workspace may publish in, stored in canonical form.
+        let locale: string;
+        try {
+          locale = assertNoticeLocale(body.locale, await tenantLocaleSettings(db, ctx.tenantId));
+        } catch (e) {
+          if (e instanceof NoticeLocaleError) throw new HttpError(400, e.code, e.message);
+          throw e;
+        }
         const ids = body.purposes.map((p) => p.purpose_version_id);
         const found = await db.purposeVersion.findMany({
           where: { tenantId: ctx.tenantId, id: { in: ids } },
@@ -181,7 +191,7 @@ export function noticeRoutes() {
           );
         }
         const latest = await db.noticeVersion.findFirst({
-          where: { tenantId: ctx.tenantId, noticeId, locale: body.locale },
+          where: { tenantId: ctx.tenantId, noticeId, locale },
           orderBy: { version: 'desc' },
           select: { version: true },
         });
@@ -194,7 +204,7 @@ export function noticeRoutes() {
                 tenantId: ctx.tenantId,
                 noticeId,
                 version: (latest?.version ?? 0) + 1,
-                locale: body.locale,
+                locale,
                 title: body.title,
                 content: body.content,
                 createdById: ctx.userId,

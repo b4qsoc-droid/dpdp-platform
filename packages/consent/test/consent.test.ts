@@ -24,6 +24,7 @@ import {
   uniqueEmail,
 } from '../../auth/test/support/helpers.js';
 import { signSdkToken } from '../src/sdk-token.js';
+import { approveLanguagesForTest, enableLanguagesForTest } from './support/locales.js';
 import { FakeVerifier, createConsentTestServer } from './support/server.js';
 
 type Err = Schemas['ErrorEnvelope'];
@@ -234,6 +235,8 @@ beforeAll(async () => {
   adminB = await newUser('m10-admin-b');
   tenantA = (await seedTenant(owner, adminA.userId)).id;
   tenantB = (await seedTenant(owner, adminB.userId)).id;
+  approveLanguagesForTest('hi-IN');
+  await enableLanguagesForTest(owner, tenantA, adminA.userId, ['hi-IN']);
   for (const t of [tenantA, tenantB]) {
     await seedSubscription(owner, t, ['module.consent', 'module.notices']);
   }
@@ -1387,14 +1390,29 @@ describe('legacy import', () => {
 
 // =================================================================================================
 // Last: publishes a second locale, which changes which version a locale-less config returns.
-describe('GET /sdk/config locales', () => {
-  it('falls back to the earliest published locale, and honours a requested one', async () => {
-    const english = (await sdkConfig()).body.notice_version_id; // V2, published earlier
-    const hi = await publishVersion(noticeId, 'hi', [pA], [pReq]);
-    const fallback = await sdkConfig(undefined, 'fr');
-    expect(fallback.body.notice_version_id).toBe(english);
-    expect((await sdkConfig(undefined, 'hi')).body.notice_version_id).toBe(hi);
-    expect((await sdkConfig(undefined, 'en-in')).body.notice_version_id).toBe(english);
+describe('GET /sdk/config locales (M35 contract)', () => {
+  const sdkWith = (init: { locale?: string; acceptLanguage?: string }) =>
+    site<Schemas['SdkConfig']>(`/sdk/config${init.locale ? `?locale=${init.locale}` : ''}`, {
+      headers: init.acceptLanguage ? { 'accept-language': init.acceptLanguage } : {},
+    });
+
+  it('shows the workspace default until a Data Principal asks for a published language', async () => {
+    const english = (await sdkConfig()).body.notice_version_id;
+    const hi = await publishVersion(noticeId, 'hi-IN', [pA], [pReq]);
+    // No preference: the tenant's default locale, not "the earliest published".
+    expect((await sdkConfig()).body.notice_version_id).toBe(english);
+    // ?locale= (the SDK's data-locale) and Accept-Language both choose the published hi-IN.
+    expect((await sdkConfig(undefined, 'hi-IN')).body.notice_version_id).toBe(hi);
+    expect(
+      (await sdkWith({ acceptLanguage: 'hi-IN,hi;q=0.9,en;q=0.5' })).body.notice_version_id,
+    ).toBe(hi);
+    // The explicit choice wins over the header.
+    expect(
+      (await sdkWith({ locale: 'en-in', acceptLanguage: 'hi-IN' })).body.notice_version_id,
+    ).toBe(english);
+    // A language that is not published (or not usable) falls back to the default.
+    expect((await sdkWith({ acceptLanguage: 'ta-IN' })).body.notice_version_id).toBe(english);
+    expect((await sdkConfig(undefined, 'fr')).body.notice_version_id).toBe(english);
   });
 });
 

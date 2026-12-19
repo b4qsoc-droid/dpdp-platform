@@ -1,8 +1,10 @@
 /** M14 public reads: the tenant-branded centre and exact published notice content. No session. */
 import { defineRoute, notFound } from '@dpdp/auth';
 import { withTenant } from '@dpdp/database';
+import { noticeLocalesForDataPrincipal, normalizeLocale } from '@dpdp/i18n';
 import type { Schemas } from '@dpdp/shared-types';
 import { brandingSchema } from './branding.js';
+import { tenantLocaleSettings } from './locales.js';
 import { iso, requireId } from './util.js';
 import { limitPublic, publishedCentre, type PrivacyRuntime } from './runtime.js';
 
@@ -16,7 +18,7 @@ export function readRoutes(rt: PrivacyRuntime) {
     method: 'GET',
     path: '/api/v1/public/privacy-centres/:slug',
     auth: 'public',
-    handler: async ({ ctx, params, request }) => {
+    handler: async ({ ctx, params, query, request }) => {
       const slug = params.slug!;
       await limitPublic(rt, 'read', slug, request, READ_LIMITS);
       const c = await publishedCentre(rt, slug, request, ctx.requestId);
@@ -27,9 +29,26 @@ export function readRoutes(rt: PrivacyRuntime) {
           where: { tenantId: c.tenantId, status: 'PUBLISHED' },
           orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
           take: 100,
-          select: { id: true, title: true, locale: true, version: true },
+          select: { id: true, noticeId: true, title: true, locale: true, version: true },
         });
-        return { row, profile, notices };
+        return { row, profile, notices, settings: await tenantLocaleSettings(db, c.tenantId) };
+      });
+      // M35: one version per notice, in the locale this Data Principal asked for (?locale=, then
+      // Accept-Language), else the workspace default. A notice with no usable published locale is left out.
+      const byNotice = new Map<string, typeof data.notices>();
+      for (const n of data.notices)
+        byNotice.set(n.noticeId, [...(byNotice.get(n.noticeId) ?? []), n]);
+      const notices = [...byNotice.values()].flatMap((versions) => {
+        const chosen = noticeLocalesForDataPrincipal(
+          data.settings,
+          versions.map((v) => v.locale),
+          {
+            requested: query.get('locale'),
+            acceptLanguage: request.headers.get('accept-language'),
+          },
+        );
+        const v = versions.find((x) => normalizeLocale(x.locale) === chosen);
+        return v ? [{ id: v.id, title: v.title, locale: v.locale, version: v.version }] : [];
       });
       const body: Schemas['PublicPrivacyCentre'] = {
         display_name: data.row.displayName,
@@ -39,7 +58,7 @@ export function readRoutes(rt: PrivacyRuntime) {
           email: data.profile?.privacyContactEmail ?? null,
           phone: data.profile?.privacyContactPhone ?? null,
         },
-        notices: data.notices,
+        notices,
         grievance_sla_days: data.profile?.grievanceSlaDays ?? 30,
       };
       return { body };

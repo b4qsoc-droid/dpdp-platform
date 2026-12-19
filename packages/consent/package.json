@@ -17,6 +17,7 @@
     "@dpdp/auth": "workspace:*",
     "@dpdp/crypto": "workspace:*",
     "@dpdp/database": "workspace:*",
+    "@dpdp/i18n": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "ioredis": "6.2.0",
     "zod": "4.6.7"

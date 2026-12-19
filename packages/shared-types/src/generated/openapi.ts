@@ -454,7 +454,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a DRAFT notice version. Only APPROVED purpose versions may be linked. Structured content only, no HTML. */
+        /**
+         * Create a DRAFT notice version. Only APPROVED purpose versions may be linked. Structured content only, no HTML.
+         * @description `locale` must be a language the workspace may publish in (its default plus the languages it enabled, each
+         *     approved by the platform); it is stored in canonical form (`hi-IN`). Otherwise 400 with
+         *     `invalid_locale`, `language_not_available` or `language_not_enabled`.
+         */
         post: operations["createNoticeVersion"];
         delete?: never;
         options?: never;
@@ -1773,13 +1778,15 @@ export interface paths {
         };
         /**
          * Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application.
-         * @description Returns the most recently published WEB notice of the application (not a legacy notice),
-         *     in `locale` if one is published in that locale, otherwise in the notice's earliest published
-         *     locale. Only APPROVED purpose versions are listed. The response also carries a signed,
+         * @description Returns the most recently published WEB notice of the application (not a legacy notice).
+         *     The language follows the M35 notice-locale contract (docs/ARCHITECTURE.md §5.13): `locale`
+         *     (the SDK's `data-locale`) if that language is published and usable by the workspace, else the
+         *     first matching `Accept-Language` entry, else the workspace's default locale. A language the
+         *     platform has not approved, or the workspace has not enabled, is never returned. Only APPROVED purpose versions are listed. The response also carries a signed,
          *     short-lived `sdk_token` (at most 15 minutes) bound to the application, tenant, origin and
          *     notice version. If `X-Subject-Ref` is sent, the token is bound to that subject too (only an
          *     HMAC of it is inside the token); POST /consent/withdraw needs a subject-bound token.
-         *     Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin`.
+         *     Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin, X-Site-Key, X-Subject-Ref, Accept-Language`.
          */
         get: operations["getSdkConfig"];
         put?: never;
@@ -2042,6 +2049,9 @@ export interface paths {
         /**
          * Public, tenant-branded privacy centre.
          * @description No session. Unknown and unpublished slugs return the same 404. Rate limited per IP hash and per slug.
+         *     Each notice is listed once, as its PUBLISHED version in the visitor's language (M35 contract):
+         *     `locale`, else `Accept-Language`, else the workspace default. A notice with no usable published
+         *     language is left out.
          */
         get: operations["getPublicPrivacyCentre"];
         put?: never;
@@ -9863,7 +9873,9 @@ export interface operations {
     };
     getPublicPrivacyCentre: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string;
+            };
             header?: never;
             path: {
                 slug: string;
