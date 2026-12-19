@@ -75,22 +75,22 @@ export const TEMPLATES = {
   grievance_due_7d: {
     title: 'A grievance is due in 7 days',
     body: 'A grievance assigned to you is due for a response within 7 days. Review it here:\n{link}\n',
-    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
+    path: '/privacy/grievances',
   },
   grievance_due_1d: {
     title: 'A grievance is due in 1 day',
     body: 'A grievance assigned to you is due for a response within 1 day. Review it here:\n{link}\n',
-    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
+    path: '/privacy/grievances',
   },
   grievance_overdue: {
     title: 'A grievance is overdue and was escalated',
     body: 'A grievance has passed its due date and was escalated. Review it here:\n{link}\n',
-    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/grievances when they exist
+    path: '/privacy/grievances',
   },
   request_overdue: {
     title: 'A rights request is overdue and was escalated',
     body: 'A rights request has passed its due date and was escalated. Review it here:\n{link}\n',
-    path: '/workspace', // ponytail: no /privacy/* screens in apps/web yet (D2 UI); switch to /privacy/requests when they exist
+    path: '/privacy/requests',
   },
   /**
    * To a Data Principal (no account): says only that an update exists. The link is the privacy centre
@@ -104,7 +104,7 @@ export const TEMPLATES = {
   webhook_endpoint_disabled: {
     title: 'A webhook endpoint was disabled',
     body: 'A webhook endpoint failed repeatedly and was disabled, so it no longer receives events. Check the receiver, then enable the endpoint again. Details:\n{link}\n',
-    path: '/workspace', // ponytail: no webhook settings screen in apps/web yet (API only); point it there when it exists
+    path: '/consent/webhooks',
   },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
