@@ -5,9 +5,10 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { governanceError, newIdempotencyKey } from '@/lib/governance-client';
-import { ASSET_TYPE_LABEL } from '@/lib/governance-labels';
+import { ASSET_TYPE_LABEL_KEY } from '@/lib/governance-labels';
 
 type Option = { id: string; label: string };
 
@@ -23,6 +24,7 @@ export function AssetForm({
   vendors: Option[];
   owners: Option[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,14 +59,14 @@ export function AssetForm({
       : await send('POST', '/api/v1/data-assets', body, { 'Idempotency-Key': newIdempotencyKey() });
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The asset was not saved.'));
+      setError(governanceError(t, result, t('governance.asset.notSaved')));
       return;
     }
     if (asset) {
-      setNotice('Saved.');
+      setNotice(t('governance.asset.saved'));
     } else {
       formElement.reset();
-      setNotice('Asset added.');
+      setNotice(t('governance.asset.added'));
     }
     router.refresh();
   }
@@ -79,26 +81,26 @@ export function AssetForm({
         </Alert>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id={id('name')} label="Name">
+        <Field id={id('name')} label={t('governance.asset.name')}>
           <Input id={id('name')} name="name" required maxLength={200} defaultValue={asset?.name} />
         </Field>
-        <Field id={id('type')} label="Type">
+        <Field id={id('type')} label={t('governance.asset.type')}>
           <Select
             id={id('type')}
             name="asset_type"
             defaultValue={asset?.asset_type ?? 'APPLICATION'}
           >
-            {Object.entries(ASSET_TYPE_LABEL).map(([value, label]) => (
+            {Object.entries(ASSET_TYPE_LABEL_KEY).map(([value, key]) => (
               <option key={value} value={value}>
-                {label}
+                {t(key)}
               </option>
             ))}
           </Select>
         </Field>
         <Field
           id={id('source')}
-          label="Where the data comes from"
-          hint="For example: website signup form."
+          label={t('governance.asset.source')}
+          hint={t('governance.asset.sourceHint')}
         >
           <Input
             id={id('source')}
@@ -107,7 +109,7 @@ export function AssetForm({
             defaultValue={asset?.source ?? ''}
           />
         </Field>
-        <Field id={id('location')} label="Storage location">
+        <Field id={id('location')} label={t('governance.asset.location')}>
           <Input
             id={id('location')}
             name="storage_location"
@@ -117,8 +119,8 @@ export function AssetForm({
         </Field>
         <Field
           id={id('country')}
-          label="Hosting country (2-letter code)"
-          hint="ISO 3166-1, for example IN."
+          label={t('governance.asset.country')}
+          hint={t('governance.asset.countryHint')}
         >
           <Input
             id={id('country')}
@@ -128,13 +130,13 @@ export function AssetForm({
             defaultValue={asset?.hosting_country_code ?? ''}
           />
         </Field>
-        <Field id={id('category')} label="Data category">
+        <Field id={id('category')} label={t('governance.asset.category')}>
           <Select
             id={id('category')}
             name="classification_id"
             defaultValue={asset?.classification_id ?? ''}
           >
-            <option value="">None</option>
+            <option value="">{t('governance.asset.none')}</option>
             {categories.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -142,13 +144,13 @@ export function AssetForm({
             ))}
           </Select>
         </Field>
-        <Field id={id('vendor')} label="Hosting vendor">
+        <Field id={id('vendor')} label={t('governance.asset.vendor')}>
           <Select
             id={id('vendor')}
             name="hosting_vendor_id"
             defaultValue={asset?.hosting_vendor_id ?? ''}
           >
-            <option value="">None</option>
+            <option value="">{t('governance.asset.none')}</option>
             {vendors.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -156,9 +158,9 @@ export function AssetForm({
             ))}
           </Select>
         </Field>
-        <Field id={id('owner')} label="Owner">
+        <Field id={id('owner')} label={t('governance.asset.owner')}>
           <Select id={id('owner')} name="owner_user_id" defaultValue={asset?.owner_user_id ?? ''}>
-            <option value="">No owner</option>
+            <option value="">{t('governance.asset.noOwner')}</option>
             {owners.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
@@ -167,15 +169,15 @@ export function AssetForm({
           </Select>
         </Field>
         {editing ? (
-          <Field id={id('status')} label="Status">
+          <Field id={id('status')} label={t('governance.asset.status')}>
             <Select id={id('status')} name="status" defaultValue={asset?.status}>
-              <option value="ACTIVE">Active</option>
-              <option value="RETIRED">Retired</option>
+              <option value="ACTIVE">{t('governance.asset.active')}</option>
+              <option value="RETIRED">{t('governance.asset.retired')}</option>
             </Select>
           </Field>
         ) : null}
       </div>
-      <Field id={id('description')} label="Description">
+      <Field id={id('description')} label={t('governance.asset.description')}>
         <Textarea
           id={id('description')}
           name="description"
@@ -185,8 +187,8 @@ export function AssetForm({
       </Field>
       <Field
         id={id('safeguards')}
-        label="Safeguards"
-        hint="Security measures that protect this system."
+        label={t('governance.asset.safeguards')}
+        hint={t('governance.asset.safeguardsHint')}
       >
         <Textarea
           id={id('safeguards')}
@@ -195,13 +197,14 @@ export function AssetForm({
           defaultValue={asset?.safeguards ?? ''}
         />
       </Field>
-      <p className="text-xs text-muted-foreground">
-        Describe systems, not people: do not enter personal data in any field. Departments and data
-        elements are not editable here yet; the CSV import can set both by name.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('governance.asset.note')}</p>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : editing ? 'Save changes' : 'Add asset'}
+          {busy
+            ? t('governance.asset.saving')
+            : editing
+              ? t('governance.asset.saveChanges')
+              : t('governance.asset.add')}
         </Button>
       </div>
     </form>

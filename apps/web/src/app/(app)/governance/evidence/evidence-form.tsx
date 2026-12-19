@@ -4,8 +4,10 @@ import { Alert, Button, Checkbox, Input, Label, Select, Textarea } from '@dpdp/u
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { dateToIso, governanceError, newIdempotencyKey, sha256Hex } from '@/lib/governance-client';
+import { EVIDENCE_TYPE_LABEL_KEY } from '@/lib/governance-labels';
 
 type Option = { id: string; label: string };
 type EvidenceKind = 'FILE' | 'URL' | 'ATTESTATION' | 'SYSTEM_RECORD';
@@ -21,6 +23,7 @@ interface Started {
  * only then attached. The server re-checks size, content type and hash before it accepts it.
  */
 export function EvidenceForm({ controls }: { controls: Option[] }) {
+  const t = useT();
   const router = useRouter();
   const [kind, setKind] = useState<EvidenceKind>('FILE');
   const [step, setStep] = useState<string | null>(null);
@@ -40,12 +43,12 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
     if (kind === 'FILE') {
       const file = form.get('file');
       if (!(file instanceof File) || file.size === 0) {
-        setError('Choose a file to upload.');
+        setError(t('governance.evidenceForm.chooseFile'));
         return;
       }
-      setStep('Preparing the file…');
+      setStep(t('governance.evidenceForm.preparing'));
       const sha256 = await sha256Hex(file);
-      setStep('Registering the upload…');
+      setStep(t('governance.evidenceForm.registering'));
       const started = await send<Started>('POST', '/api/v1/evidence/uploads', {
         file_name: file.name,
         size_bytes: file.size,
@@ -53,10 +56,10 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
       });
       if (!started.ok || !started.data) {
         setStep(null);
-        setError(governanceError(started, 'The upload could not be started.'));
+        setError(governanceError(t, started, t('governance.evidenceForm.startFailed')));
         return;
       }
-      setStep('Sending the file to storage…');
+      setStep(t('governance.evidenceForm.sending'));
       try {
         const put = await fetch(started.data.upload.url, {
           method: started.data.upload.method,
@@ -66,15 +69,13 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
         if (!put.ok) throw new Error(String(put.status));
       } catch {
         setStep(null);
-        setError(
-          'The file could not be sent to storage. Check your connection and try again. If this keeps happening, storage may not allow uploads from this site.',
-        );
+        setError(t('governance.evidenceForm.sendFailed'));
         return;
       }
       fileObjectId = started.data.file_object_id;
     }
 
-    setStep('Saving the evidence…');
+    setStep(t('governance.evidenceForm.saving'));
     const expires = text('expires_at');
     const result = await send(
       'POST',
@@ -95,14 +96,14 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
     );
     setStep(null);
     if (!result.ok) {
-      setError(governanceError(result, 'The evidence was not saved.'));
+      setError(governanceError(t, result, t('governance.evidenceForm.notSaved')));
       return;
     }
     formElement.reset();
     setNotice(
       kind === 'FILE'
-        ? 'Saved. The file is pending scan: it cannot be approved or downloaded until it has been scanned.'
-        : 'Saved. It now waits for review.',
+        ? t('governance.evidenceForm.savedFile')
+        : t('governance.evidenceForm.savedOther'),
     );
     router.refresh();
   }
@@ -117,58 +118,63 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
         </Alert>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="ev-title" label="Title">
+        <Field id="ev-title" label={t('governance.evidenceForm.title')}>
           <Input id="ev-title" name="title" required maxLength={200} />
         </Field>
-        <Field id="ev-kind" label="Kind of evidence">
+        <Field id="ev-kind" label={t('governance.evidenceForm.kind')}>
           <Select
             id="ev-kind"
             value={kind}
             onChange={(e) => setKind(e.target.value as EvidenceKind)}
           >
-            <option value="FILE">File upload</option>
-            <option value="URL">Link (URL)</option>
-            <option value="ATTESTATION">Attestation</option>
-            <option value="SYSTEM_RECORD">System record</option>
+            <option value="FILE">{t('governance.evidenceForm.kindFile')}</option>
+            <option value="URL">{t(EVIDENCE_TYPE_LABEL_KEY.URL)}</option>
+            <option value="ATTESTATION">{t(EVIDENCE_TYPE_LABEL_KEY.ATTESTATION)}</option>
+            <option value="SYSTEM_RECORD">{t(EVIDENCE_TYPE_LABEL_KEY.SYSTEM_RECORD)}</option>
           </Select>
         </Field>
         {kind === 'FILE' ? (
           <Field
             id="ev-file"
-            label="File"
-            hint="PDF, PNG, JPG, DOCX, XLSX, PPTX, CSV or TXT, up to 25 MB."
+            label={t('governance.evidenceForm.file')}
+            hint={t('governance.evidenceForm.fileHint')}
           >
             <Input id="ev-file" name="file" type="file" required />
           </Field>
         ) : null}
         {kind === 'URL' ? (
-          <Field id="ev-url" label="Address (http or https)">
+          <Field id="ev-url" label={t('governance.evidenceForm.address')}>
             <Input id="ev-url" name="url" type="url" required maxLength={2048} />
           </Field>
         ) : null}
-        <Field id="ev-source" label="Source" hint="Where it came from, e.g. manual upload.">
+        <Field
+          id="ev-source"
+          label={t('governance.inventory.colSource')}
+          hint={t('governance.evidenceForm.sourceHint')}
+        >
           <Input id="ev-source" name="source" required maxLength={200} />
         </Field>
-        <Field id="ev-collected" label="Date collected">
+        <Field id="ev-collected" label={t('governance.evidenceForm.collected')}>
           <Input id="ev-collected" name="collected_at" type="date" required />
         </Field>
-        <Field id="ev-expires" label="Expires (optional)">
+        <Field id="ev-expires" label={t('governance.evidenceForm.expires')}>
           <Input id="ev-expires" name="expires_at" type="date" />
         </Field>
       </div>
-      <Field id="ev-scope" label="Scope" hint="What this evidence covers.">
+      <Field
+        id="ev-scope"
+        label={t('governance.evidenceForm.scope')}
+        hint={t('governance.evidenceForm.scopeHint')}
+      >
         <Textarea id="ev-scope" name="scope" maxLength={1000} />
       </Field>
-      <Field id="ev-description" label="Description (optional)">
+      <Field id="ev-description" label={t('governance.evidenceForm.description')}>
         <Textarea id="ev-description" name="description" maxLength={2000} />
       </Field>
       <fieldset className="grid gap-2" data-testid="control-choices">
-        <legend className="text-sm font-medium">Controls this evidence supports</legend>
+        <legend className="text-sm font-medium">{t('governance.evidenceForm.controls')}</legend>
         {controls.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No controls to link: start an assessment under Compliance first, or your role cannot
-            read controls. You can link evidence later.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('governance.evidenceForm.noControls')}</p>
         ) : (
           controls.map((c) => (
             <div key={c.id} className="flex items-center gap-2 text-sm">
@@ -180,7 +186,7 @@ export function EvidenceForm({ controls }: { controls: Option[] }) {
       </fieldset>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Working…' : 'Add evidence'}
+          {busy ? t('governance.evidenceForm.working') : t('governance.evidenceForm.add')}
         </Button>
       </div>
     </form>

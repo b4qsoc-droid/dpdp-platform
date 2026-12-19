@@ -4,6 +4,7 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { dateToIso, governanceError } from '@/lib/governance-client';
 
@@ -21,6 +22,7 @@ export function ReviewForm({
   blockedReason: string | null;
   approvalBlockedReason: string | null;
 }) {
+  const t = useT();
   const router = useRouter();
   const [decision, setDecision] = useState<'APPROVED' | 'REJECTED'>(
     approvalBlockedReason ? 'REJECTED' : 'APPROVED',
@@ -43,7 +45,7 @@ export function ReviewForm({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The decision was not saved.'));
+      setError(governanceError(t, result, t('governance.review.notSaved')));
       router.refresh();
       return;
     }
@@ -51,7 +53,11 @@ export function ReviewForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-3 border-t pt-3" aria-label="Review decision">
+    <form
+      onSubmit={onSubmit}
+      className="grid gap-3 border-t pt-3"
+      aria-label={t('governance.review.formAria')}
+    >
       {blockedReason ? (
         <Alert variant="warning" data-testid="review-blocked">
           {blockedReason}
@@ -59,7 +65,7 @@ export function ReviewForm({
       ) : null}
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <div className="grid gap-3 sm:grid-cols-[12rem_1fr_12rem]">
-        <Field id={id('decision')} label="Decision">
+        <Field id={id('decision')} label={t('governance.review.decision')}>
           <Select
             id={id('decision')}
             value={decision}
@@ -67,12 +73,12 @@ export function ReviewForm({
             onChange={(e) => setDecision(e.target.value as typeof decision)}
           >
             <option value="APPROVED" disabled={approvalBlockedReason !== null}>
-              Approve
+              {t('governance.review.approve')}
             </option>
-            <option value="REJECTED">Reject</option>
+            <option value="REJECTED">{t('governance.review.reject')}</option>
           </Select>
         </Field>
-        <Field id={id('rationale')} label="Rationale (required)">
+        <Field id={id('rationale')} label={t('governance.review.rationale')}>
           <Textarea
             id={id('rationale')}
             name="rationale"
@@ -83,7 +89,7 @@ export function ReviewForm({
           />
         </Field>
         {decision === 'APPROVED' ? (
-          <Field id={id('valid')} label="Valid until (optional)">
+          <Field id={id('valid')} label={t('governance.review.validUntil')}>
             <Input id={id('valid')} name="valid_until" type="date" disabled={disabled} />
           </Field>
         ) : null}
@@ -95,7 +101,11 @@ export function ReviewForm({
       ) : null}
       <div>
         <Button type="submit" disabled={disabled}>
-          {busy ? 'Saving…' : decision === 'APPROVED' ? 'Approve' : 'Reject'}
+          {busy
+            ? t('governance.asset.saving')
+            : decision === 'APPROVED'
+              ? t('governance.review.approve')
+              : t('governance.review.reject')}
         </Button>
       </div>
     </form>

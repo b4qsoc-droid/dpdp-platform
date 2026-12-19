@@ -1,28 +1,35 @@
 /** Browser-side helpers shared by the governance forms. */
+import { SOURCE_LOCALE } from '@/i18n/config';
 import { describeError, type ClientResult } from './client-api';
 
+type Translate = Parameters<typeof describeError>[0];
+
 /**
- * One sentence for every refusal the API can give, from the error envelope's own message: 401 the
- * session ended, 403 not allowed (or separation of duties), 404 gone or not yours, 409 the state
- * changed, 422 the input was refused, 429 slow down.
+ * One sentence for every refusal the API can give: 401 the session ended, 403 not allowed (or
+ * separation of duties), 404 gone or not yours, 409 the state changed, 422 the input was refused,
+ * 429 slow down. The API's own English message is appended only while the UI is in English.
  */
-export function governanceError(result: ClientResult<unknown>, fallback: string): string {
-  const says = result.message ? ` ${result.message}` : '';
+export function governanceError(
+  t: Translate,
+  result: ClientResult<unknown>,
+  fallback: string,
+): string {
+  const says = result.message && t.locale === SOURCE_LOCALE ? ` ${result.message}` : '';
   switch (result.status) {
     case 401:
-      return 'Your session has ended. Sign in again to continue.';
+      return t('governance.errors.sessionEnded');
     case 403:
       return result.code === 'separation_of_duties' || result.code === 'tenant_suspended'
-        ? describeError(result, fallback)
-        : `You are not allowed to do this.${says}`;
+        ? describeError(t, result, fallback)
+        : t('governance.errors.notAllowed') + says;
     case 404:
-      return 'This item no longer exists, or it is not in your workspace.';
+      return t('governance.errors.gone');
     case 409:
-      return `The item changed or is not in a state that allows this.${says}`;
+      return t('governance.errors.conflict') + says;
     case 422:
-      return `The request was refused.${says}`;
+      return t('governance.errors.refused') + says;
     default:
-      return describeError(result, fallback);
+      return describeError(t, result, fallback);
   }
 }
 

@@ -4,20 +4,17 @@ import { Alert, Button, Checkbox, Input, Label, Select, Textarea } from '@dpdp/u
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { send } from '@/lib/client-api';
 import { dateToIso, governanceError, newIdempotencyKey } from '@/lib/governance-client';
-import { LAWFUL_GROUND_LABEL, clauseLabel } from '@/lib/governance-labels';
+import {
+  LAWFUL_GROUND_LABEL_KEY,
+  RECIPIENT_TYPE_LABEL_KEY,
+  clauseLetter,
+} from '@/lib/governance-labels';
 
 type Option = { id: string; label: string };
 const CLAUSES = ['S7_A', 'S7_B', 'S7_C', 'S7_D', 'S7_E', 'S7_F', 'S7_G', 'S7_H', 'S7_I'] as const;
-const RECIPIENT_TYPES = [
-  ['DATA_PROCESSOR', 'Data processor'],
-  ['DATA_FIDUCIARY', 'Data fiduciary'],
-  ['GOVERNMENT_AUTHORITY', 'Government authority'],
-  ['INTERNAL_TEAM', 'Internal team'],
-  ['OTHER', 'Other'],
-] as const;
-
 const list = (value: string) =>
   value
     .split(/[,;\n]/)
@@ -33,6 +30,7 @@ export function RopaBuilder({
   recipients: Option[];
   rules: Option[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [ground, setGround] = useState<'CONSENT' | 'LEGITIMATE_USE'>('CONSENT');
   const [crossBorder, setCrossBorder] = useState(false);
@@ -72,7 +70,7 @@ export function RopaBuilder({
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The record was not saved.'));
+      setError(governanceError(t, result, t('governance.builder.notSaved')));
       return;
     }
     router.push('/governance/ropa');
@@ -84,13 +82,13 @@ export function RopaBuilder({
       <form onSubmit={onSubmit} className="grid gap-5" data-testid="ropa-form">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="ropa-name" label="Name of the processing activity">
+          <Field id="ropa-name" label={t('governance.builder.name')}>
             <Input id="ropa-name" name="name" required maxLength={200} />
           </Field>
           <Field
             id="ropa-purpose"
-            label="Purpose (id)"
-            hint="The id of a purpose defined in the consent module. A list to pick from is not available here yet."
+            label={t('governance.builder.purpose')}
+            hint={t('governance.builder.purposeHint')}
           >
             <Input
               id="ropa-purpose"
@@ -100,15 +98,15 @@ export function RopaBuilder({
               autoComplete="off"
             />
           </Field>
-          <Field id="ropa-ground" label="Lawful ground">
+          <Field id="ropa-ground" label={t('governance.builder.ground')}>
             <Select
               id="ropa-ground"
               value={ground}
               onChange={(e) => setGround(e.target.value as typeof ground)}
             >
-              {Object.entries(LAWFUL_GROUND_LABEL).map(([value, label]) => (
+              {Object.entries(LAWFUL_GROUND_LABEL_KEY).map(([value, key]) => (
                 <option key={value} value={value}>
-                  {label}
+                  {t(key)}
                 </option>
               ))}
             </Select>
@@ -116,24 +114,24 @@ export function RopaBuilder({
           {ground === 'LEGITIMATE_USE' ? (
             <Field
               id="ropa-clause"
-              label="Section 7 clause"
-              hint="Which clause applies is confirmed by your legal owner; this only records it."
+              label={t('governance.builder.clause')}
+              hint={t('governance.builder.clauseHint')}
             >
               <Select id="ropa-clause" name="legitimate_use_clause" required defaultValue="">
                 <option value="" disabled>
-                  Choose a clause
+                  {t('governance.builder.chooseClause')}
                 </option>
                 {CLAUSES.map((c) => (
                   <option key={c} value={c}>
-                    {clauseLabel(c)}
+                    {t('governance.ropa.clause', { letter: clauseLetter(c) })}
                   </option>
                 ))}
               </Select>
             </Field>
           ) : null}
-          <Field id="ropa-retention" label="Retention rule">
+          <Field id="ropa-retention" label={t('governance.builder.retention')}>
             <Select id="ropa-retention" name="retention_rule_id" defaultValue="">
-              <option value="">None</option>
+              <option value="">{t('governance.asset.none')}</option>
               {rules.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
@@ -143,28 +141,26 @@ export function RopaBuilder({
           </Field>
           <Field
             id="ropa-categories"
-            label="Data principal categories"
-            hint="Separate with commas, e.g. customers, employees."
+            label={t('governance.builder.categories')}
+            hint={t('governance.builder.categoriesHint')}
           >
             <Input id="ropa-categories" name="categories" />
           </Field>
-          <Field id="ropa-review" label="Next review (optional)">
+          <Field id="ropa-review" label={t('governance.builder.review')}>
             <Input id="ropa-review" name="next_review_at" type="date" />
           </Field>
         </div>
-        <Field id="ropa-description" label="Description">
+        <Field id="ropa-description" label={t('governance.asset.description')}>
           <Textarea id="ropa-description" name="description" maxLength={2000} />
         </Field>
-        <Field id="ropa-rationale" label="Rationale for the ground (optional)">
+        <Field id="ropa-rationale" label={t('governance.builder.rationale')}>
           <Textarea id="ropa-rationale" name="ground_rationale" maxLength={2000} />
         </Field>
 
         <fieldset className="grid gap-2" data-testid="asset-choices">
-          <legend className="text-sm font-medium">
-            Systems that hold the data (choose at least one)
-          </legend>
+          <legend className="text-sm font-medium">{t('governance.builder.systems')}</legend>
           {assets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No active assets in the inventory.</p>
+            <p className="text-sm text-muted-foreground">{t('governance.builder.noAssets')}</p>
           ) : (
             assets.map((a) => (
               <div key={a.id} className="flex items-center gap-2 text-sm">
@@ -176,11 +172,9 @@ export function RopaBuilder({
         </fieldset>
 
         <fieldset className="grid gap-2" data-testid="recipient-choices">
-          <legend className="text-sm font-medium">Processors and other recipients</legend>
+          <legend className="text-sm font-medium">{t('governance.builder.recipients')}</legend>
           {recipients.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No recipients recorded yet. Add one below, then choose it here.
-            </p>
+            <p className="text-sm text-muted-foreground">{t('governance.builder.noRecipients')}</p>
           ) : (
             recipients.map((r) => (
               <div key={r.id} className="flex items-center gap-2 text-sm">
@@ -192,28 +186,28 @@ export function RopaBuilder({
         </fieldset>
 
         <fieldset className="grid gap-3">
-          <legend className="text-sm font-medium">Processing involving children</legend>
+          <legend className="text-sm font-medium">{t('governance.builder.childrenLegend')}</legend>
           <div className="flex items-center gap-2 text-sm">
             <Checkbox id="ropa-children" name="children" />
-            <Label htmlFor="ropa-children">This activity involves children&apos;s data</Label>
+            <Label htmlFor="ropa-children">{t('governance.builder.children')}</Label>
           </div>
         </fieldset>
 
         <fieldset className="grid gap-3">
-          <legend className="text-sm font-medium">Transfers</legend>
+          <legend className="text-sm font-medium">{t('governance.builder.transfers')}</legend>
           <div className="flex items-center gap-2 text-sm">
             <Checkbox
               id="ropa-cross"
               checked={crossBorder}
               onChange={(e) => setCrossBorder(e.target.checked)}
             />
-            <Label htmlFor="ropa-cross">Data is transferred outside India</Label>
+            <Label htmlFor="ropa-cross">{t('governance.builder.crossBorder')}</Label>
           </div>
           {crossBorder ? (
             <Field
               id="ropa-countries"
-              label="Destination countries (2-letter codes)"
-              hint="Separate with commas, e.g. US, SG."
+              label={t('governance.builder.countries')}
+              hint={t('governance.builder.countriesHint')}
             >
               <Input id="ropa-countries" name="countries" required />
             </Field>
@@ -222,7 +216,7 @@ export function RopaBuilder({
 
         <div>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save record'}
+            {busy ? t('governance.asset.saving') : t('governance.builder.save')}
           </Button>
         </div>
       </form>
@@ -234,6 +228,7 @@ export function RopaBuilder({
 
 /** Adds a processor or other recipient; the page reloads so it shows up in the list above. */
 function RecipientForm() {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -261,11 +256,11 @@ function RecipientForm() {
     );
     setBusy(false);
     if (!result.ok) {
-      setError(governanceError(result, 'The recipient was not added.'));
+      setError(governanceError(t, result, t('governance.builder.rcptFailed')));
       return;
     }
     formElement.reset();
-    setNotice('Recipient added. Choose it in the list above.');
+    setNotice(t('governance.builder.rcptAdded'));
     router.refresh();
   }
 
@@ -274,9 +269,9 @@ function RecipientForm() {
       onSubmit={onSubmit}
       className="grid gap-4 rounded-md border p-4 sm:grid-cols-[1fr_14rem_8rem_auto] sm:items-end"
       data-testid="recipient-form"
-      aria-label="Add a recipient"
+      aria-label={t('governance.builder.rcptAria')}
     >
-      <h2 className="text-sm font-medium sm:col-span-4">Add a processor or recipient</h2>
+      <h2 className="text-sm font-medium sm:col-span-4">{t('governance.builder.rcptTitle')}</h2>
       {error ? (
         <div className="sm:col-span-4">
           <Alert variant="destructive">{error}</Alert>
@@ -287,23 +282,23 @@ function RecipientForm() {
           <Alert variant="success">{notice}</Alert>
         </div>
       ) : null}
-      <Field id="rcpt-name" label="Name">
+      <Field id="rcpt-name" label={t('governance.asset.name')}>
         <Input id="rcpt-name" name="name" required maxLength={200} />
       </Field>
-      <Field id="rcpt-type" label="Type">
+      <Field id="rcpt-type" label={t('governance.asset.type')}>
         <Select id="rcpt-type" name="recipient_type" defaultValue="DATA_PROCESSOR">
-          {RECIPIENT_TYPES.map(([value, label]) => (
+          {Object.entries(RECIPIENT_TYPE_LABEL_KEY).map(([value, key]) => (
             <option key={value} value={value}>
-              {label}
+              {t(key)}
             </option>
           ))}
         </Select>
       </Field>
-      <Field id="rcpt-country" label="Country">
+      <Field id="rcpt-country" label={t('governance.builder.country')}>
         <Input id="rcpt-country" name="country_code" maxLength={2} pattern="[A-Za-z]{2}" />
       </Field>
       <Button type="submit" variant="outline" disabled={busy}>
-        {busy ? 'Adding…' : 'Add recipient'}
+        {busy ? t('governance.builder.adding') : t('governance.builder.rcptAdd')}
       </Button>
     </form>
   );
