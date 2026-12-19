@@ -28,6 +28,22 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
 
+  // ---- No raw HTML in the web app (notice content and Data Principal text are rendered as text) ----
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXAttribute[name.name='dangerouslySetInnerHTML'], Property[key.name='dangerouslySetInnerHTML'], MemberExpression[property.name='innerHTML']",
+          message:
+            'Raw HTML is not allowed. Render structured content as React elements (components/notice-body.tsx).',
+        },
+      ],
+    },
+  },
+
   // ---- Database access boundaries (CLAUDE.md rule 5) -------------------------------
   // App code reaches Postgres only through @dpdp/database helpers (withTenant & co).
   {

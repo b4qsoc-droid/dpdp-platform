@@ -9,6 +9,7 @@
     "build": "next build --webpack",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "e2e:prepare": "tsx e2e/prepare.ts",
     "e2e": "pnpm run e2e:prepare && playwright test --project=e2e",
     "e2e:screenshots": "pnpm run e2e:prepare && playwright test --project=screenshots"
@@ -39,6 +40,7 @@
     "ioredis": "6.2.0",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }
