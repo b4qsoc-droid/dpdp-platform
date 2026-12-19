@@ -20,6 +20,8 @@ export function roleMay(role: Membership['role'], action: Action, module: Module
 export function governanceReadable(role: Membership['role']): boolean {
   return (
     role !== 'DEPARTMENT_OWNER' &&
-    (roleMay(role, 'read', 'ropa') || roleMay(role, 'read', 'evidence'))
+    (roleMay(role, 'read', 'ropa') ||
+      roleMay(role, 'read', 'inventory') ||
+      roleMay(role, 'read', 'evidence'))
   );
 }

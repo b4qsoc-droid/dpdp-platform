@@ -68,7 +68,7 @@ function requestCtx(
     role,
     scopes: extra.scopes ?? [],
     tenantStatus: 'ACTIVE' as const,
-    billing: billingWith(['module.ropa']),
+    billing: billingWith(['module.inventory']),
     support: null,
     mfa: extra.mfa ?? true,
   };
@@ -121,7 +121,7 @@ describe('route table', () => {
     ]);
     for (const r of routes) {
       expect(r.auth).toBe('tenant');
-      expect('permission' in r && r.permission.module).toBe('ropa');
+      expect('permission' in r && r.permission.module).toBe('inventory');
       expect(r.path).not.toMatch(/tenant/i);
     }
   });
@@ -155,17 +155,19 @@ describe('route table', () => {
 
   it('an unentitled tenant, an MFA-less admin and a suspended tenant are denied', () => {
     const base = requestCtx(A, ctxA, 'CLIENT_ADMIN', randomUUID());
-    expect(can({ ...base, billing: billingWith([]) }, 'read', { module: 'ropa' })).toMatchObject({
+    expect(
+      can({ ...base, billing: billingWith([]) }, 'read', { module: 'inventory' }),
+    ).toMatchObject({
       allowed: false,
       reason: 'module_not_entitled',
     });
-    expect(can({ ...base, mfa: false }, 'read', { module: 'ropa' })).toMatchObject({
+    expect(can({ ...base, mfa: false }, 'read', { module: 'inventory' })).toMatchObject({
       allowed: false,
       reason: 'mfa_required',
     });
-    expect(can({ ...base, tenantStatus: 'SUSPENDED' }, 'create', { module: 'ropa' })).toMatchObject(
-      { allowed: false, reason: 'tenant_suspended' },
-    );
+    expect(
+      can({ ...base, tenantStatus: 'SUSPENDED' }, 'create', { module: 'inventory' }),
+    ).toMatchObject({ allowed: false, reason: 'tenant_suspended' });
   });
 });
 

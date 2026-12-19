@@ -23,7 +23,7 @@ import {
   updateRetentionRule,
 } from './service.js';
 
-const MODULE = 'ropa' as const;
+const MODULE = 'retention' as const;
 
 function boolQuery(query: URLSearchParams, name: string): boolean | undefined {
   const v = query.get(name);

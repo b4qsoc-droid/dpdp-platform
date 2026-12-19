@@ -46,6 +46,9 @@ holds that cover a scope. **M23 erasure must call it and refuse to delete while 
 
 ## Authorisation
 
+RBAC module key: `retention` for retention rules, legal holds and erasure (plan feature `module.retention`). A
+department owner holds no `retention` grant at all.
+
 Creating a rule or a hold declares the `update` action, not `create`: at module level a department
 owner only holds `create`, and rules and holds are legal-owner decisions. So department owners are
 refused on every route here, consultants can prepare but cannot approve or release, and auditors

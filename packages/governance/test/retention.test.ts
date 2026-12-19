@@ -505,17 +505,17 @@ describe('route permissions', () => {
       role,
       scopes: role === 'AUDITOR' ? [{ type: 'AUDIT' as const, value: randomUUID() }] : [],
       tenantStatus: 'ACTIVE' as const,
-      billing: billingWith(['module.ropa']),
+      billing: billingWith(['module.retention']),
       support: null,
       mfa: true,
     };
   }
 
-  it('declares tenant auth and the ropa module on all 10 routes', () => {
+  it('declares tenant auth and the retention module on all 10 routes', () => {
     expect(routes).toHaveLength(10);
     for (const r of routes) {
       expect(r.auth).toBe('tenant');
-      expect('permission' in r && r.permission.module).toBe('ropa');
+      expect('permission' in r && r.permission.module).toBe('retention');
     }
   });
 
@@ -537,7 +537,7 @@ describe('route permissions', () => {
     for (const r of routes) {
       if (!('permission' in r)) continue;
       expect(
-        can(ctxFor('AUDITOR'), r.permission.action, { module: 'ropa' }).allowed,
+        can(ctxFor('AUDITOR'), r.permission.action, { module: 'retention' }).allowed,
         `${r.method} ${r.path}`,
       ).toBe(r.permission.action === 'read');
     }

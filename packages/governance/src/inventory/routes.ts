@@ -27,7 +27,7 @@ import {
   updateDataAsset,
 } from './service.js';
 
-const MODULE = 'ropa' as const;
+const MODULE = 'inventory' as const;
 
 export function createInventoryRoutes(): RouteDefinition[] {
   const create = defineRoute({

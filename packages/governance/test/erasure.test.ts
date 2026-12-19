@@ -659,17 +659,17 @@ describe('route permissions', () => {
       role,
       scopes: role === 'AUDITOR' ? [{ type: 'AUDIT' as const, value: randomUUID() }] : [],
       tenantStatus: 'ACTIVE' as const,
-      billing: billingWith(['module.ropa']),
+      billing: billingWith(['module.retention']),
       support: null,
       mfa: true,
     };
   }
 
-  it('has 12 routes, all tenant-authenticated on the ropa module', () => {
+  it('has 12 routes, all tenant-authenticated on the retention module', () => {
     expect(routes).toHaveLength(12);
     for (const r of routes) {
       expect(r.auth).toBe('tenant');
-      expect('permission' in r && r.permission.module).toBe('ropa');
+      expect('permission' in r && r.permission.module).toBe('retention');
     }
   });
 

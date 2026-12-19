@@ -38,6 +38,7 @@ Columns: `name`, `asset_type` (required); `description`, `source`, `department`,
 
 ## Limitations
 
+- RBAC module key: `inventory` (the data-asset routes), plan feature `module.inventory`. Import and CSV rules are unchanged.
 - Served by `apps/web` (`createGovernanceRoutes`) and used by the inventory screens
   (`docs/D3-GOVERNANCE-SCREENS.md`). The OpenAPI operations stay `x-status: planned` until D1's
   contract test includes the governance routes.

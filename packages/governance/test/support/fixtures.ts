@@ -25,7 +25,7 @@ export async function createTestTenant(owner: OwnerClient): Promise<TestTenant> 
   const admin = await seedUser(owner);
   const tenant = await seedTenant(owner, admin.id);
   await seedMembership(owner, tenant.id, admin.id, 'CLIENT_ADMIN');
-  await seedSubscription(owner, tenant.id, ['module.ropa']);
+  await seedSubscription(owner, tenant.id, ['module.ropa', 'module.inventory', 'module.retention']);
   return { tenantId: tenant.id, adminUserId: admin.id, adminEmail: admin.email };
 }
 

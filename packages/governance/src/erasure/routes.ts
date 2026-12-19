@@ -32,7 +32,7 @@ import {
   startErasure,
 } from './service.js';
 
-const MODULE = 'ropa' as const;
+const MODULE = 'retention' as const;
 
 export function createErasureRoutes(): RouteDefinition[] {
   const create = defineRoute({

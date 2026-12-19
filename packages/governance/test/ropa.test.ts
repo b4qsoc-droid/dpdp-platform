@@ -493,7 +493,7 @@ describe('M20 RoPA CSV export', () => {
 describe('route permissions', () => {
   const routes = createGovernanceRoutes({ storage: createMemoryStorage() }).filter(
     (r) =>
-      !/^\/api\/v1\/(evidence|retention|legal-holds|vendors|risks|dpias|erasure|incidents|audits|findings|data-flows)/.test(
+      !/^\/api\/v1\/(evidence|retention|legal-holds|vendors|risks|dpias|erasure|incidents|audits|findings|data-flows|data-assets)/.test(
         r.path,
       ),
   );
@@ -529,7 +529,7 @@ describe('route permissions', () => {
   }
 
   it('every route is tenant-authenticated with a declared permission on the ropa module', () => {
-    expect(routes.length).toBe(5 + 4 + 8);
+    expect(routes.length).toBe(4 + 8); // data assets sit on the inventory module
     for (const r of routes) {
       expect(r.auth).toBe('tenant');
       expect('permission' in r && r.permission.module).toBe('ropa');
