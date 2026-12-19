@@ -9,6 +9,11 @@ const TABS = [
   { href: '/governance/ropa', label: 'RoPA' },
   { href: '/governance/evidence', label: 'Evidence' },
   { href: '/governance/evidence/review', label: 'Evidence review' },
+  { href: '/governance/breach', label: 'Breach' },
+  { href: '/governance/retention', label: 'Retention' },
+  { href: '/governance/erasure', label: 'Erasure' },
+  { href: '/governance/vendors', label: 'Vendors' },
+  { href: '/governance/audits', label: 'Audits' },
 ];
 
 export default async function GovernanceLayout({ children }: { children: ReactNode }) {
