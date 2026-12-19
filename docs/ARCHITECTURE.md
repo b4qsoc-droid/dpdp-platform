@@ -404,6 +404,13 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
   (events `assessment.started`, `control.status_changed`, `task.status_changed`, `readiness.snapshot_created`).
 - **Web.** `/compliance` (overview, questionnaire, controls + detail, tasks, readiness). With no approved catalogue and no
   assessment the module shows only "No approved catalogue loaded yet".
+- **Catalogue console (platform staff).** `/admin/catalogues` lists every version per framework (status, imported,
+  effective, approved at and by whom) and imports a `dpdp-catalogue/1` document by upload or paste: a refused document
+  shows each `invalid_catalogue` issue with its path, an accepted one opens its draft. `/admin/catalogues/[id]` shows the
+  version's counts and its full content (`GET /admin/catalogue/versions/{id}/content`: questions, requirements, controls,
+  applicability rules, exactly as imported). SUPER_ADMIN (`catalogue.manage`) publishes a draft only after ticking the GRC
+  approval (`confirm_grc_approval`), discards a draft, or retires an approved version after a confirmation; the page says
+  an approved version is immutable. Other staff (`catalogue.read`) see the same pages read-only; the API refuses them.
 
 ### 5.12 Policies and documents (M28, `packages/compliance/src/documents`)
 
