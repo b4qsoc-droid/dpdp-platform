@@ -70,10 +70,11 @@ export function OneTimeValues({
   values: { label: string; value: string }[];
   onDismiss: () => void;
 }) {
+  const t = useT();
   const [copied, setCopied] = useState<string | null>(null);
   return (
     <Alert variant="warning" data-testid="one-time-values" className="grid gap-3">
-      <p className="font-medium">Copy this now. It is shown only once and cannot be read again.</p>
+      <p className="font-medium">{t('consent.shared.copyThisNowItIs')}</p>
       {values.map((v) => (
         <div key={v.label} className="grid gap-1">
           <span className="text-xs font-medium">{v.label}</span>
@@ -90,16 +91,16 @@ export function OneTimeValues({
               onClick={() => {
                 void navigator.clipboard?.writeText(v.value).then(() => setCopied(v.label));
               }}
-              aria-label={`Copy ${v.label}`}
+              aria-label={t('consent.shared.copyValue', { label: v.label })}
             >
-              {copied === v.label ? 'Copied' : 'Copy'}
+              {copied === v.label ? t('consent.shared.copied') : t('consent.shared.copy')}
             </Button>
           </div>
         </div>
       ))}
       <div>
         <Button size="sm" variant="secondary" onClick={onDismiss}>
-          I have stored it
+          {t('consent.shared.iHaveStoredIt')}
         </Button>
       </div>
     </Alert>
@@ -159,12 +160,12 @@ export function ApiForm(props: ApiFormProps) {
     if (!result.ok) {
       setError(
         (result.code && props.errors?.[result.code]) ||
-          describeError(t, result, 'The change was not made.'),
+          describeError(t, result, t('consent.shared.theChangeWasNotMade')),
       );
       return;
     }
     if (!props.keepValues) formElement.reset();
-    setDone(props.success ?? 'Done.');
+    setDone(props.success ?? t('consent.shared.done'));
     if (props.reveal && result.data) {
       setSecrets(
         props.reveal.map((r) => ({ label: r.label, value: String(result.data?.[r.key] ?? '') })),
@@ -262,15 +263,15 @@ export function ApiForm(props: ApiFormProps) {
               {props.confirm}
             </span>
             <Button type="submit" variant="destructive" size="sm" disabled={busy}>
-              {busy ? 'Working…' : 'Yes, continue'}
+              {busy ? t('consent.shared.working') : t('consent.shared.yesContinue')}
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setAsking(false)}>
-              Cancel
+              {t('consent.shared.cancel')}
             </Button>
           </>
         ) : (
           <Button type="submit" variant={props.variant ?? 'default'} disabled={busy}>
-            {busy ? 'Working…' : props.submit}
+            {busy ? t('consent.shared.working') : props.submit}
           </Button>
         )}
       </div>

@@ -1088,5 +1088,25 @@
       "in": "{question} is one of: {values}",
       "includes": "{question} includes {value}"
     }
+  },
+  "consent": {
+    "shared": {
+      "unexpectedError": "unexpected error",
+      "showMore": "Show more",
+      "loading": "Loading…",
+      "thisScreenCouldNotBe": "This screen could not be shown. Nothing was changed.",
+      "tryAgain": "Try again",
+      "copyThisNowItIs": "Copy this now. It is shown only once and cannot be read again.",
+      "copied": "Copied",
+      "copy": "Copy",
+      "iHaveStoredIt": "I have stored it",
+      "theChangeWasNotMade": "The change was not made.",
+      "done": "Done.",
+      "working": "Working…",
+      "yesContinue": "Yes, continue",
+      "cancel": "Cancel",
+      "loadFailed": "{what} could not be loaded ({detail}). Reload the page; if it keeps failing, contact support.",
+      "copyValue": "Copy {label}"
+    }
   }
 }
