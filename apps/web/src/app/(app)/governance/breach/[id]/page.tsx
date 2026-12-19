@@ -21,9 +21,11 @@ import {
   INCIDENT_STATUS_LABEL_KEY,
   SEVERITY_LABEL_KEY,
   labelOf,
+  memberLabels,
 } from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { ActionsLog } from './actions-log';
 import { CertInForm } from './cert-in-form';
 import { DeadlineClock } from './clock';
 import { ExtensionForm } from './extension-form';
@@ -40,9 +42,11 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   const t = await getT();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const [incident, notices] = await Promise.all([
+  const [incident, notices, actions, names] = await Promise.all([
     api<Schemas['Incident']>('GET', `/api/v1/incidents/${id}`),
     api<Schemas['IncidentNotificationList']>('GET', `/api/v1/incidents/${id}/notifications`),
+    api<Schemas['IncidentActionList']>('GET', `/api/v1/incidents/${id}/actions`),
+    memberLabels(),
   ]);
   if (incident.status === 404) notFound();
   if (!incident.data) return <AccessDenied what={t('governance.breach.theIncident')} />;
@@ -201,6 +205,25 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
             />
           ) : (
             <Alert variant="info">{t('governance.breach.notices.cannotSee')}</Alert>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('governance.breach.log.title')}</CardTitle>
+          <CardDescription>{t('governance.breach.log.help')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {actions.data ? (
+            <ActionsLog
+              t={t}
+              actions={actions.data.data}
+              notices={notices.data?.data ?? []}
+              names={names}
+            />
+          ) : (
+            <Alert variant="info">{t('governance.breach.log.cannotSee')}</Alert>
           )}
         </CardContent>
       </Card>

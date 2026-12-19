@@ -1458,6 +1458,26 @@
         "reason": "Reason",
         "submit": "Record extension",
         "notSaved": "The extension was not saved."
+      },
+      "log": {
+        "title": "Actions log",
+        "help": "What was done on this incident, oldest first. Read-only: it is built from the recorded actions and from the notices that were approved or sent. A draft notice has no time of its own, so it appears once it is approved.",
+        "empty": "Nothing has been recorded yet.",
+        "cannotSee": "You cannot see the actions of this incident.",
+        "actor": "A team member",
+        "by": "By {name}",
+        "line": "{type}: {description}",
+        "noticeApproved": "{kind} to {audience} approved",
+        "noticeSent": "{kind} to {audience} sent",
+        "proof": "Delivery proof: {proof}",
+        "type": {
+          "CONTAINMENT": "Containment",
+          "INVESTIGATION": "Investigation",
+          "REMEDIATION": "Remediation",
+          "NOTE": "Note",
+          "DETERMINATION": "Determination",
+          "EXTENSION_GRANTED": "Board extension granted"
+        }
       }
     },
     "retention": {

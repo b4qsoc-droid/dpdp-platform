@@ -40,6 +40,7 @@ values).
   screen yet; the API has them. The clock is the server's deadline compared with the browser's time; the
   platform does not decide whether a report is legally required, and none of the wording restates a statute.
   Nothing is sent to the Board or anyone else: the platform records what you did and the proof you received.
+- **Breach actions log.** The incident page ends with a read-only timeline of the recorded actions and of notices once approved or sent (a draft has no time of its own). Recording a containment, investigation, remediation or note action has no screen yet (API only). The log orders by each entry's own time, so a notice whose sent time was recorded earlier appears before later actions.
 - **Retention.** Editing or deactivating a rule, and recording a periodic review, have no screen yet. A legal hold
   covers a system or a free-text scope; holds on a data principal (`subject_id`) or a RoPA record are not offered
   (D2's subject ids are not served yet).
