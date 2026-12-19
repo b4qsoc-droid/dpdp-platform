@@ -10,6 +10,7 @@
  * Contexts are minted only by @dpdp/auth (session, API key, site key) or by withTenantJob.
  */
 export { disconnectDatabase } from './clients.js';
+export { pingDatabase } from './health.js';
 export {
   TenantContextError,
   isUuid,

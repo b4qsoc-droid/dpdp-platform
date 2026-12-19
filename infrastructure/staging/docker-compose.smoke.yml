@@ -1,0 +1,12 @@
+# Overlay for the smoke test only (infrastructure/staging/smoke-test.sh, run by CI): the staging stack
+# without ClamAV, which needs ~3 GB of RAM and downloads its signature database on first start. The
+# worker still runs with FILE_SCANNER=clamav (it only connects to clamd when an upload needs a scan).
+# Never use this overlay for a real environment.
+services:
+  clamav:
+    profiles: ['not-in-smoke-test']
+  worker:
+    depends_on: !override
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore-init: { condition: service_completed_successfully }

@@ -49,6 +49,8 @@ export function createPrivacyTestServer(capture: CaptureMailer): AuthServer {
     env,
     routes,
     handle: (request) => router.handle(request),
+    // Readiness is not exercised by package tests.
+    ready: async () => ({ status: 'ok', checks: {} }) as never,
     async close() {
       await redis.quit();
       mailer.close();

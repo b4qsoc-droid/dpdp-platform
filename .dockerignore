@@ -1,0 +1,28 @@
+# Docker build context for apps/web, apps/worker and packages/database. Keep secrets, local state and
+# build output OUT of the context: nothing here may end up in an image layer.
+.git
+.github
+.env
+.env.*
+!.env.example
+!.env.staging.example
+*.pem
+*.key
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+packages/database/src/generated
+docs
+**/test
+**/*.test.ts
+infrastructure
+scripts
+*.md
+!README.md
+Dockerfile*
+**/Dockerfile*
+.dockerignore

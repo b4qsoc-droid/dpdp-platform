@@ -44,6 +44,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | `packages/auth`         | Better Auth, sessions, MFA, tenant resolution, RBAC, routes      | D1        |
 | `packages/storage`      | Object storage port (S3 + in-memory fake), signed URLs           | D1        |
 | `packages/crypto`       | Envelope encryption, lookup HMACs, API key format                | D1        |
+| `packages/logging`      | Structured JSON logs, `request_id`, redaction of secrets and PII | D1        |
 | `packages/shared-types` | Types generated from `docs/openapi.yaml`, events, pagination     | D1        |
 | `packages/ui`           | Design system (shadcn/ui based)                                  | D1        |
 | `packages/consent`      | Purposes, notices, consent ledger, processing validation         | D2        |
@@ -54,7 +55,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | `packages/compliance`   | Catalogue, assessments, controls, evidence, readiness, reports   | D1 / D3   |
 | `packages/integrations` | Connector framework (P2 connectors feature-flagged)              | D1        |
 | `templates/`            | GRC-approved template content                                    | GRC owner |
-| `infrastructure/`       | Docker, deployment, backup/restore runbooks                      | D1        |
+| `infrastructure/`       | Docker, staging compose, backup/restore scripts                  | D1        |
 | `docs/`                 | Specification, architecture, contracts, tasks                    | all       |
 
 ## Workflow per task
@@ -79,10 +80,20 @@ pnpm infra:up                # Postgres, Redis, object storage, Mailpit
 pnpm db:deploy               # apply migrations
 pnpm db:generate             # generate Prisma client
 pnpm db:verify-security      # RLS / ledger / privilege verification (must be 100% PASS)
+pnpm db:seed-reference -- --set staging   # upsert plans + agreement versions from templates/reference/<set> (production-safe)
 pnpm db:drift                # migrations vs prisma/schema: must print "No difference detected" (CI runs it)
 pnpm lint; pnpm typecheck; pnpm test
+pnpm release:check          # before cutting a staging build: all gates + dependency audit + builds the 3 images
+pnpm backup:restore-drill    # back up, restore into a scratch DB, run db:verify-security on the copy (docs/RUNBOOK.md)
 pnpm --filter @dpdp/shared-types generate   # after editing docs/openapi.yaml (CI checks it)
 ```
+
+## Logging and operations
+
+- Log with `@dpdp/logging` (`logger.info('event', { request_id, ... })`): one JSON line on stdout. Fields are redacted by
+  key name and value shape, and error messages are never logged (use `logger.failure`). Log ids, codes and counts only.
+- `GET /api/health` (liveness, no dependencies) and `GET /api/ready` (database, Redis, object store). Deploy, rollback,
+  secrets rotation, backup/restore and incident steps are in `docs/RUNBOOK.md`.
 
 ## API and session rules
 

@@ -68,6 +68,7 @@ export function startWorkers(
       log('warn', 'job_failed', {
         queue: w.name,
         jobId: job?.id,
+        request_id: (job?.data as { requestId?: string | null } | undefined)?.requestId ?? null,
         attempt: job?.attemptsMade,
         code: errorCode(err),
       }),

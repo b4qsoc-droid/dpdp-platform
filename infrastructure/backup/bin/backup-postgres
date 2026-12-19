@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Encrypted logical backup of one Postgres database.
+#   needs: PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD (the owner role, so every row is readable),
+#          BACKUP_AGE_RECIPIENT (an age PUBLIC key: this host can encrypt backups but never read them)
+#   optional: BACKUP_DIR (default /backups), BACKUP_KEEP (keep only the newest N postgres backups)
+# The plaintext dump is never written to disk: pg_dump streams straight into age.
+set -euo pipefail
+: "${BACKUP_AGE_RECIPIENT:?BACKUP_AGE_RECIPIENT (an age public key) is required: backups are never written unencrypted}"
+: "${PGDATABASE:?PGDATABASE is required}"
+dir="${BACKUP_DIR:-/backups}"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+out="$dir/postgres-${PGDATABASE}-${stamp}.dump.age"
+mkdir -p "$dir"
+umask 077
+trap 'rm -f "$out.partial"' EXIT
+
+# custom format: compressed, restorable selectively. --no-owner: objects belong to whoever restores.
+# ACLs (the GRANTs to dpdp_app, dpdp_auth, dpdp_platform) are kept: RLS plus grants are the isolation.
+pg_dump --format=custom --compress=6 --no-owner --no-password "$PGDATABASE" \
+  | age --recipient "$BACKUP_AGE_RECIPIENT" --output "$out.partial"
+mv "$out.partial" "$out"
+( cd "$dir" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" )
+trap - EXIT
+
+if [ -n "${BACKUP_KEEP:-}" ]; then
+  # shellcheck disable=SC2012
+  ls -1t "$dir"/postgres-"${PGDATABASE}"-*.dump.age 2>/dev/null | tail -n +"$((BACKUP_KEEP + 1))" | while read -r old; do
+    rm -f "$old" "$old.sha256"
+  done
+fi
+echo "backup written: $out ($(stat -c %s "$out") bytes, encrypted)"

@@ -8,12 +8,14 @@ import { createInterimScanRecorder } from './files/recorder.js';
 import { ClamAvScanner } from './files/clamav.js';
 import { createChromiumPdfRenderer } from './pdf.js';
 import { storageFromEnv } from './storage.js';
-import { disconnectDatabase } from '@dpdp/database';
+import { disconnectDatabase, pingDatabase } from '@dpdp/database';
 import { config } from 'dotenv';
+import { Redis } from 'ioredis';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redisConnection } from './connection.js';
 import { loadWorkerEnv } from './env.js';
+import { startHealthServer } from './health.js';
 import { log } from './log.js';
 import { createQueues } from './queues.js';
 import { scheduleCaseDeadlines } from './case-deadlines.js';
@@ -36,9 +38,11 @@ if (env.NODE_ENV === 'production' && env.FILE_SCANNER === 'off') {
   );
 }
 const collaborators: WorkerExtras = {};
+let pingObjectStore: (() => Promise<void>) | undefined;
 const pdf = createChromiumPdfRenderer({ executablePath: process.env.PDF_CHROMIUM_PATH });
 if (env.S3_ENDPOINT || env.S3_BUCKET_REPORTS) {
   const storage = storageFromEnv(env);
+  pingObjectStore = () => storage.ping();
   collaborators.reports = { storage, pdf };
   if (env.FILE_SCANNER === 'clamav') {
     collaborators.files = {
@@ -62,13 +66,34 @@ if (collaborators.files) await scheduleFileScanSweep(env, queues);
 await scheduleReminders(env, queues);
 await scheduleCaseDeadlines(env, queues);
 const relay = startRelay(env, bullPublisher(env, queues));
-log('info', 'worker_started', { queues: workers.map((w) => w.name).join(',') });
+// A separate small client for the readiness probe, so a probe never queues behind BullMQ's blocking commands.
+const probeRedis =
+  env.WORKER_HEALTH_PORT > 0
+    ? new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false })
+    : null;
+const health =
+  env.WORKER_HEALTH_PORT > 0
+    ? await startHealthServer({
+        port: env.WORKER_HEALTH_PORT,
+        probes: {
+          database: () => pingDatabase(),
+          redis: () => probeRedis!.ping(),
+          ...(pingObjectStore ? { object_store: pingObjectStore } : {}),
+        },
+      })
+    : null;
+log('info', 'worker_started', {
+  queues: workers.map((w) => w.name).join(','),
+  health_port: health?.port ?? 0,
+});
 
 let closing = false;
 async function shutdown(signal: string): Promise<void> {
   if (closing) return;
   closing = true;
   log('info', 'worker_stopping', { signal });
+  await health?.close();
+  probeRedis?.disconnect();
   await relay.stop();
   await Promise.all(workers.map((w) => w.close()));
   await queues.close();

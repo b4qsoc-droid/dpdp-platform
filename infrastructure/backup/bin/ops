@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Dispatcher for the operations image:  ops <command> [args]
+set -euo pipefail
+cmd="${1:-help}"
+shift || true
+case "$cmd" in
+  backup-postgres|backup-objectstore|restore-postgres|restore-objectstore|drop-database|restore-drill-inner)
+    exec "/ops/$cmd" "$@" ;;
+  help|--help|-h)
+    cat <<'HELP'
+ops commands
+  backup-postgres                      pg_dump of $PGDATABASE, encrypted to $BACKUP_AGE_RECIPIENT, into $BACKUP_DIR
+  backup-objectstore                   every bucket in $S3_BUCKETS, as one encrypted tar each, into $BACKUP_DIR
+  restore-postgres <file> <new-db>     decrypt (identity: $AGE_IDENTITY_FILE) and restore into a NEW database
+  restore-objectstore <file> [bucket]  decrypt and copy objects back (never deletes anything)
+  drop-database <db>                   drop a scratch database (refuses the live one)
+  restore-drill-inner                  backup + restore into a scratch database + row/migration checks (used by the drill)
+See docs/RUNBOOK.md.
+HELP
+    ;;
+  *) echo "unknown command: $cmd (try: help)" >&2; exit 2 ;;
+esac

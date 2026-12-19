@@ -70,6 +70,9 @@ const schema = z.object({
   /** Deliveries that end FAILED or DEAD_LETTERED in a row before the endpoint is disabled. */
   WEBHOOK_DISABLE_AFTER: z.coerce.number().int().min(1).default(50),
 
+  /** Port of the /health and /ready listener (0 turns it off). */
+  WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(8081),
+
   /** Daily reminder scan, UTC (default 06:00 UTC). */
   REMINDER_CRON: z.string().min(9).default('0 6 * * *'),
   /** Hourly scan of grievance and rights-request deadlines (reminders and escalation), UTC. */

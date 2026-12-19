@@ -16,6 +16,7 @@ packages/database/src/generated/
 # Environment and secrets (NEVER commit real values)
 .env
 .env.*
+!.env.staging.example
 !.env.example
 *.pem
 *.key

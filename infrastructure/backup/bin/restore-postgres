@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Restores an encrypted Postgres backup into a NEW database. It never overwrites an existing database.
+#   restore-postgres <backup-file> <new-database-name>
+#   needs: PGHOST PGPORT PGUSER PGPASSWORD (the owner role that will own the restored objects),
+#          ADMIN_PGUSER / ADMIN_PGPASSWORD (creates the empty database; a role with CREATEDB),
+#          AGE_IDENTITY_FILE (default /run/age-identity): the age PRIVATE key, mounted only for this command.
+set -euo pipefail
+file="${1:?usage: restore-postgres <backup-file> <new-database-name>}"
+target="${2:?usage: restore-postgres <backup-file> <new-database-name>}"
+identity="${AGE_IDENTITY_FILE:-/run/age-identity}"
+[ -r "$file" ] || { echo "cannot read $file" >&2; exit 1; }
+[ -r "$identity" ] || { echo "age identity not found at $identity (mount the private key for this command only)" >&2; exit 1; }
+[[ "$target" =~ ^[a-z][a-z0-9_]{0,62}$ ]] || { echo "invalid database name" >&2; exit 1; }
+if [ -f "$file.sha256" ]; then ( cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256" >/dev/null ) || { echo "checksum mismatch: the backup file is damaged" >&2; exit 1; }; fi
+
+exists="$(PGUSER="${ADMIN_PGUSER:-$PGUSER}" PGPASSWORD="${ADMIN_PGPASSWORD:-$PGPASSWORD}" \
+  psql -d postgres -Atq -v ON_ERROR_STOP=1 -c "SELECT 1 FROM pg_database WHERE datname = '$target'")"
+[ -z "$exists" ] || { echo "database $target already exists: refusing to overwrite it" >&2; exit 1; }
+PGUSER="${ADMIN_PGUSER:-$PGUSER}" PGPASSWORD="${ADMIN_PGPASSWORD:-$PGPASSWORD}" \
+  psql -d postgres -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$target\" OWNER \"$PGUSER\""
+
+age --decrypt --identity "$identity" "$file" \
+  | pg_restore --no-owner --exit-on-error --single-transaction --dbname "$target" --no-password
+echo "restored $file into database $target"

@@ -62,3 +62,11 @@ export { createDashboardRoute } from './dashboard-routes.js';
 export { createReportRoutes, allowedReportKinds, type ReportRouteDeps } from './report-routes.js';
 export { createRoutes, type RouteDeps } from './routes.js';
 export { createAuthServer, type AuthServer, type AuthServerOptions } from './server.js';
+export {
+  CONFIGURATION_FAILURE,
+  READINESS_CHECKS,
+  checkReadiness,
+  type ReadinessCheckName,
+  type ReadinessProbes,
+  type ReadinessReport,
+} from './health.js';
