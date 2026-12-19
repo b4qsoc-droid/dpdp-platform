@@ -1775,6 +1775,28 @@
         "description": "What was found",
         "plan": "Remediation plan (optional)",
         "submit": "Add finding"
+      },
+      "auditMove": {
+        "PLANNED": {
+          "FIELDWORK": "Start fieldwork"
+        },
+        "FIELDWORK": {
+          "REPORTING": "Move to reporting"
+        },
+        "REPORTING": {
+          "FIELDWORK": "Back to fieldwork",
+          "CLOSED": "Close the audit"
+        }
+      },
+      "closeConfirm": "Close this audit? A closed audit cannot be edited or reopened.",
+      "edit": {
+        "open": "Edit",
+        "label": "Edit finding",
+        "save": "Save changes",
+        "saved": "The finding was saved.",
+        "nothing": "Nothing was changed.",
+        "noOwner": "No owner",
+        "teamMember": "A team member"
       }
     }
   }

@@ -36,8 +36,7 @@ values).
 
 ## Limitations
 
-- **Breach.** Actions taken (containment, investigation notes) and the affected data elements are not on the
-  screen yet; the API has them. The clock is the server's deadline compared with the browser's time; the
+- **Breach.** The affected data elements are not on the screen yet; the API has them (the actions log below is read-only). The clock is the server's deadline compared with the browser's time; the
   platform does not decide whether a report is legally required, and none of the wording restates a statute.
   Nothing is sent to the Board or anyone else: the platform records what you did and the proof you received.
 - **Breach actions log.** The incident page ends with a read-only timeline of the recorded actions and of notices once approved or sent (a draft has no time of its own). Recording a containment, investigation, remediation or note action has no screen yet (API only). The log orders by each entry's own time, so a notice whose sent time was recorded earlier appears before later actions.
@@ -49,8 +48,10 @@ values).
   tied to a system from this form (no system picker), so the block is shown but only reproducible through the API.
 - **Vendors.** Contracts, due-diligence assessments, owners and processing countries are not on the screen (API
   only). The list shows the fields the API returns.
-- **Audits.** An audit cannot be moved through fieldwork and reporting or closed from the screen, a finding cannot
-  be edited after it is created, and accepting a finding's risk needs a remediation plan (the screen shows the
+- **Audits.** An audit moves PLANNED, FIELDWORK, REPORTING (and back to FIELDWORK) from the screen, and is closed
+  with a confirmation by a role that may approve; CLOSED is final. An open finding can be edited (only the changed
+  fields are sent); a closed or risk-accepted finding is final and offers no edit. An audit's own title, type, scope
+  and dates cannot be edited from the screen yet (API only). Accepting a finding's risk needs a remediation plan (the screen shows the
   refusal). Findings tied to an assessment or control, and linking evidence to a finding, are API only.
 - **Department owners** see no Governance screens (the router refuses their unfiltered list reads), so a
   remediation owner updates findings they own through the API or a future "my findings" screen.

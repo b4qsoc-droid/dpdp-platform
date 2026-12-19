@@ -20,7 +20,9 @@ import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import {
+  AUDIT_NEXT,
   AUDIT_STATUS_LABEL_KEY,
+  FINDING_EDITABLE,
   FINDING_NEXT,
   FINDING_STATUS_LABEL_KEY,
   SEVERITY_LABEL_KEY,
@@ -30,7 +32,9 @@ import {
 } from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { AuditActions } from './audit-actions';
 import { FindingActions } from './finding-actions';
+import { FindingEdit } from './finding-edit';
 import { AuditForm, FindingForm } from './forms';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -93,6 +97,7 @@ export default async function AuditsPage() {
                   <TableHead>{t('governance.audits.col.type')}</TableHead>
                   <TableHead>{t('governance.audits.col.status')}</TableHead>
                   <TableHead>{t('governance.audits.col.findings')}</TableHead>
+                  {mayUpdate ? <TableHead>{t('governance.audits.col.next')}</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -115,6 +120,16 @@ export default async function AuditsPage() {
                         )
                         .join(', ') || t('governance.audits.none')}
                     </TableCell>
+                    {mayUpdate ? (
+                      <TableCell>
+                        <AuditActions
+                          id={a.id}
+                          moves={(AUDIT_NEXT[a.status] ?? []).filter(
+                            (m) => m.to !== 'CLOSED' || mayApprove,
+                          )}
+                        />
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -185,6 +200,12 @@ export default async function AuditsPage() {
                             (m) => m.to !== 'RISK_ACCEPTED' || mayApprove,
                           )}
                         />
+                        {FINDING_EDITABLE(f.status) ? (
+                          <FindingEdit
+                            finding={f}
+                            owners={[...names].map(([id, label]) => ({ id, label }))}
+                          />
+                        ) : null}
                       </TableCell>
                     ) : null}
                   </TableRow>

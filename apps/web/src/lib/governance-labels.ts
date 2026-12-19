@@ -258,3 +258,18 @@ export const FINDING_NEXT: Record<
   CLOSED: [],
   RISK_ACCEPTED: [],
 };
+
+/** The moves the audit state machine allows (the API checks them again). Closing needs the approve permission. */
+export const AUDIT_NEXT: Record<string, { to: string; labelKey: string }[]> = {
+  PLANNED: [{ to: 'FIELDWORK', labelKey: 'governance.audits.auditMove.PLANNED.FIELDWORK' }],
+  FIELDWORK: [{ to: 'REPORTING', labelKey: 'governance.audits.auditMove.FIELDWORK.REPORTING' }],
+  REPORTING: [
+    { to: 'FIELDWORK', labelKey: 'governance.audits.auditMove.REPORTING.FIELDWORK' },
+    { to: 'CLOSED', labelKey: 'governance.audits.auditMove.REPORTING.CLOSED' },
+  ],
+  CLOSED: [],
+};
+
+/** A finding can be edited until it is closed or its risk is accepted. */
+export const FINDING_EDITABLE = (status: string) =>
+  status !== 'CLOSED' && status !== 'RISK_ACCEPTED';
