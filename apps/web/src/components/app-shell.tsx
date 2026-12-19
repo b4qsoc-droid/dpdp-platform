@@ -4,11 +4,24 @@ import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { ROLE_LABELS } from '@/lib/format';
+import { roleMay } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
-const NAV = [
+/** `module`: shown only to roles the API grants it to (cosmetic: every page still asks the API). */
+const NAV: {
+  href: string;
+  label: string;
+  module?: [Parameters<typeof roleMay>[1], Parameters<typeof roleMay>[2]];
+}[] = [
   { href: '/workspace', label: 'Home' },
   { href: '/compliance', label: 'Compliance' },
+  { href: '/consent/applications', label: 'Applications', module: ['manage', 'tenant_admin'] },
+  { href: '/consent/purposes', label: 'Purposes', module: ['read', 'consent'] },
+  { href: '/consent/notices', label: 'Notices', module: ['read', 'notices'] },
+  { href: '/privacy/centre', label: 'Privacy centre', module: ['manage', 'tenant_admin'] },
+  { href: '/privacy/requests', label: 'Requests', module: ['read', 'privacy_requests'] },
+  { href: '/privacy/grievances', label: 'Grievances', module: ['read', 'grievances'] },
+  { href: '/consent/webhooks', label: 'Webhooks', module: ['manage', 'tenant_admin'] },
   { href: '/reports', label: 'Reports' },
   { href: '/settings/team', label: 'Team' },
   { href: '/settings/subscription', label: 'Plan' },
@@ -38,16 +51,21 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
             <SignOutButton />
           </div>
         </div>
-        <nav aria-label="Workspace" className="mx-auto flex max-w-5xl gap-1 px-4 pb-1 text-sm">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              {item.label}
-            </Link>
-          ))}
+        <nav
+          aria-label="Workspace"
+          className="mx-auto flex max-w-5xl flex-wrap gap-1 px-4 pb-1 text-sm"
+        >
+          {NAV.filter((item) => !item.module || roleMay(membership.role, ...item.module)).map(
+            (item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                {item.label}
+              </Link>
+            ),
+          )}
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
