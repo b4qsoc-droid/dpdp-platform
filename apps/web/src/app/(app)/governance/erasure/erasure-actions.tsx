@@ -25,6 +25,7 @@ export function ErasureActions({
   mayWrite,
   mayApprove,
   evidence,
+  openProcessorTasks = 0,
 }: {
   id: string;
   status: string;
@@ -33,6 +34,8 @@ export function ErasureActions({
   mayWrite: boolean;
   mayApprove: boolean;
   evidence: EvidenceOption[];
+  /** Processor tasks of this task that are not completed yet; the parent cannot complete before them. */
+  openProcessorTasks?: number;
 }) {
   const t = useT();
   const router = useRouter();
@@ -93,7 +96,13 @@ export function ErasureActions({
         ) : null}
       </div>
 
-      {status === 'IN_PROGRESS' ? (
+      {status === 'IN_PROGRESS' && openProcessorTasks > 0 ? (
+        <Alert variant="warning" data-testid="processor-tasks-open">
+          {t('governance.erasure.processors.open', { count: String(openProcessorTasks) })}
+        </Alert>
+      ) : null}
+
+      {status === 'IN_PROGRESS' && openProcessorTasks === 0 ? (
         <form
           className="grid gap-3 sm:grid-cols-3"
           aria-label={t('governance.erasure.actions.completeLabel')}

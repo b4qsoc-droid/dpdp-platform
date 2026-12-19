@@ -1588,6 +1588,21 @@
         "fail": "Mark failed",
         "reopen": "Reopen",
         "cancel": "Cancel task"
+      },
+      "processors": {
+        "title": "Processor tasks",
+        "help": "One task for each processor that holds a copy of this data. Each is closed with its own confirmation evidence, and the erasure cannot be completed until every one is closed.",
+        "none": "No processor tasks yet.",
+        "aProcessor": "A processor",
+        "evidence": "Closure evidence: {title}",
+        "evidenceRecorded": "recorded",
+        "noEvidence": "No closure evidence yet.",
+        "open": "Processor tasks still open: {count}. Close each one with its own confirmation evidence before this erasure can be completed.",
+        "addLabel": "Add processor tasks",
+        "addHelp": "Choose the processors to create a task for.",
+        "noneAvailable": "Every processor on your vendor list already has a task, or none is registered as a processor.",
+        "submit": "Add processor tasks",
+        "notSaved": "The processor tasks were not saved."
       }
     },
     "vendors": {

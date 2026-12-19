@@ -44,7 +44,7 @@ values).
   covers a system or a free-text scope; holds on a data principal (`subject_id`) or a RoPA record are not offered
   (D2's subject ids are not served yet).
 - **Erasure.** Tasks can be created as manual or from a retention rule, not from a privacy request (that is D2's
-  screen). Processor sub-tasks (`/erasure/{id}/processor-tasks`) have no screen. A hold-blocked task cannot be
+  screen). Processor sub-tasks are shown inside their parent: each has its own status, steps and closure evidence, processors are added from the vendor list (`DATA_PROCESSOR` vendors only), and the parent offers no completion while one is open (the API refuses it too). A processor task is listed from the parent's sub-task ids; there is no separate screen for one. A hold-blocked task cannot be
   tied to a system from this form (no system picker), so the block is shown but only reproducible through the API.
 - **Vendors.** Contracts, due-diligence assessments, owners and processing countries are not on the screen (API
   only). The list shows the fields the API returns.
