@@ -5,6 +5,7 @@ import { Alert, Button, Input, Select } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 /** A date picked in the form becomes the end of that day, UTC. */
@@ -19,6 +20,7 @@ export function SubscriptionForm({
   isTrial: boolean;
   plans: Schemas['PlatformPlan'][];
 }) {
+  const t = useT();
   const router = useRouter();
   const [mode, setMode] = useState<'extend_trial' | 'activate'>(
     isTrial ? 'extend_trial' : 'activate',
@@ -46,30 +48,30 @@ export function SubscriptionForm({
     const result = await send('PUT', `/api/v1/admin/tenants/${tenantId}/subscription`, body);
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not change the subscription.'));
+      setError(describeError(t, result, t('admin.sub.failed')));
       return;
     }
-    setDone(mode === 'extend_trial' ? 'The trial was extended.' : 'The plan was activated.');
+    setDone(mode === 'extend_trial' ? t('admin.sub.extended') : t('admin.sub.activated'));
     router.refresh();
   }
 
   return (
     <form onSubmit={onSubmit} className="grid gap-3 border-t pt-3" data-testid="subscription-form">
-      <p className="text-sm font-medium">Change plan or trial</p>
+      <p className="text-sm font-medium">{t('admin.sub.title')}</p>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {done ? <Alert variant="success">{done}</Alert> : null}
-      <Field id="sub-mode" label="Action">
+      <Field id="sub-mode" label={t('admin.sub.action')}>
         <Select id="sub-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-          <option value="extend_trial">Extend the trial</option>
-          <option value="activate">Activate a plan</option>
+          <option value="extend_trial">{t('admin.sub.extendOption')}</option>
+          <option value="activate">{t('admin.sub.activateOption')}</option>
         </Select>
       </Field>
       {mode === 'activate' ? (
-        <Field id="sub-plan" label="Plan">
+        <Field id="sub-plan" label={t('dashboard.plan')}>
           <Select id="sub-plan" name="plan_code" required>
             {plans.map((p) => (
               <option key={p.code} value={p.code}>
-                {p.name} ({p.code})
+                {t('admin.sub.planOption', { name: p.name, code: p.code })}
               </option>
             ))}
           </Select>
@@ -77,23 +79,19 @@ export function SubscriptionForm({
       ) : null}
       <Field
         id="sub-date"
-        label={mode === 'extend_trial' ? 'New trial end date (UTC)' : 'Paid until (UTC)'}
-        hint={
-          mode === 'extend_trial'
-            ? 'Later than the current end, at most 90 days from today.'
-            : 'In the future, at most 5 years ahead.'
-        }
+        label={mode === 'extend_trial' ? t('admin.sub.trialEnd') : t('admin.sub.paidUntil')}
+        hint={mode === 'extend_trial' ? t('admin.sub.trialEndHint') : t('admin.sub.paidUntilHint')}
       >
         <Input id="sub-date" name="date" type="date" required aria-describedby="sub-date-hint" />
       </Field>
-      <Field id="sub-note" label="Note (optional, staff only)">
+      <Field id="sub-note" label={t('admin.sub.note')}>
         <Input id="sub-note" name="note" maxLength={500} />
       </Field>
       <Button type="submit" disabled={busy || (mode === 'activate' && plans.length === 0)}>
-        {mode === 'extend_trial' ? 'Extend trial' : 'Activate plan'}
+        {mode === 'extend_trial' ? t('admin.sub.extend') : t('admin.sub.activate')}
       </Button>
       {mode === 'activate' && plans.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No paid plan is available to activate.</p>
+        <p className="text-xs text-muted-foreground">{t('admin.sub.noPlans')}</p>
       ) : null}
     </form>
   );

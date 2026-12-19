@@ -94,9 +94,9 @@ export async function processReportJob(
 
     const content = begin.built.content;
     const bytes: Uint8Array =
-      content.kind === 'csv'
-        ? Buffer.from(content.text, 'utf8')
-        : await deps.pdf.render(content.html);
+      content.kind === 'html'
+        ? await deps.pdf.render(content.html)
+        : Buffer.from(content.text, 'utf8');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const bucket = deps.storage.buckets.reports;
     const objectKey = reportObjectKey(payload.tenantId, reportId, begin.kind);

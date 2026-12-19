@@ -4,6 +4,7 @@ import { Alert, Button, Select } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function StartAssessmentForm({
@@ -11,6 +12,7 @@ export function StartAssessmentForm({
 }: {
   catalogues: Array<{ id: string; label: string }>;
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +27,7 @@ export function StartAssessmentForm({
     });
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'We could not start the assessment.'));
+      setError(describeError(t, result, t('compliance.startFailed')));
       return;
     }
     router.push('/compliance/assessment');
@@ -35,7 +37,7 @@ export function StartAssessmentForm({
   return (
     <form onSubmit={onSubmit} className="grid max-w-md gap-4" data-testid="start-assessment-form">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      <Field id="catalogue" label="Catalogue version">
+      <Field id="catalogue" label={t('compliance.catalogueVersion')}>
         <Select id="catalogue" name="catalogue" defaultValue={catalogues[0]?.id}>
           {catalogues.map((c) => (
             <option key={c.id} value={c.id}>
@@ -46,7 +48,7 @@ export function StartAssessmentForm({
       </Field>
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Starting…' : 'Start assessment'}
+          {busy ? t('compliance.starting') : t('compliance.start')}
         </Button>
       </div>
     </form>
@@ -54,6 +56,7 @@ export function StartAssessmentForm({
 }
 
 export function ArchiveButton({ assessmentId }: { assessmentId: string }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,21 +69,16 @@ export function ArchiveButton({ assessmentId }: { assessmentId: string }) {
           variant="outline"
           disabled={busy}
           onClick={async () => {
-            if (
-              !window.confirm(
-                'Archive this assessment? It becomes read-only and a new version can be started.',
-              )
-            )
-              return;
+            if (!window.confirm(t('compliance.archiveConfirm'))) return;
             setBusy(true);
             setError(null);
             const result = await send('POST', `/api/v1/assessments/${assessmentId}/archive`);
             setBusy(false);
-            if (!result.ok) setError(describeError(result, 'We could not archive it.'));
+            if (!result.ok) setError(describeError(t, result, t('compliance.archiveFailed')));
             else router.refresh();
           }}
         >
-          Archive assessment
+          {t('compliance.archive')}
         </Button>
       </div>
     </div>

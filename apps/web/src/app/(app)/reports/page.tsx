@@ -7,23 +7,29 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ReportHistory } from './report-history';
 import { RequestReportForm } from './request-report';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Reports' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.reports') };
+}
 
 export default async function ReportsPage() {
   const { membership } = await requireWorkspace();
   const result = await api<Schemas['ReportPage']>('GET', '/api/v1/reports?limit=50');
+  const t = await getT();
 
   if (!result.data) {
     if (result.error?.code === 'entitlement_required') {
       return (
         <Alert variant="warning" data-testid="module-not-in-plan">
-          The reports module is not part of this workspace&apos;s plan.
+          {t('reports.notInPlan')}
         </Alert>
       );
     }
-    if (result.status === 403 || result.status === 404) return <AccessDenied what="reports" />;
-    return <Alert variant="warning">The reports could not be loaded. Try again shortly.</Alert>;
+    if (result.status === 403 || result.status === 404)
+      return <AccessDenied what={t('reports.theReports')} />;
+    return <Alert variant="warning">{t('reports.loadFailed')}</Alert>;
   }
 
   const mayRequest = roleMay(membership.role, 'export', 'reports');
@@ -32,22 +38,15 @@ export default async function ReportsPage() {
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Reports</h1>
-        <p className="text-sm text-muted-foreground">
-          Snapshots of your workspace as CSV or PDF. Each file is kept with its checksum, so you can
-          show later exactly what was exported and when. Readiness figures are a readiness score,
-          not a legal opinion.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('nav.reports')}</h1>
+        <p className="text-sm text-muted-foreground">{t('reports.intro')}</p>
       </div>
 
       {mayRequest ? (
         <Card>
           <CardHeader>
-            <CardTitle>Request a report</CardTitle>
-            <CardDescription>
-              Reports are generated in the background. They contain only what your role can already
-              see in the workspace.
-            </CardDescription>
+            <CardTitle>{t('reports.requestTitle')}</CardTitle>
+            <CardDescription>{t('reports.requestHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             <RequestReportForm mayAuditTrail={mayAuditTrail} />
@@ -55,17 +54,14 @@ export default async function ReportsPage() {
         </Card>
       ) : (
         <p className="text-sm text-muted-foreground" data-testid="no-request-note">
-          Your role can read generated reports but not request new ones.
+          {t('reports.readOnly')}
         </p>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>History</CardTitle>
-          <CardDescription>
-            Newest first. Download links are valid for a few minutes; use Download again for a new
-            one.
-          </CardDescription>
+          <CardTitle>{t('reports.history')}</CardTitle>
+          <CardDescription>{t('reports.historyHint')}</CardDescription>
         </CardHeader>
         <CardContent>
           <ReportHistory initial={result.data.data} />

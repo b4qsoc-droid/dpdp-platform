@@ -3,20 +3,30 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
-import { ROLE_LABELS } from '@/lib/format';
+import { getT } from '@/i18n/server';
+import { roleLabel } from '@/lib/format';
 import type { Workspace } from '@/lib/session';
 
 const NAV = [
-  { href: '/workspace', label: 'Home' },
-  { href: '/compliance', label: 'Compliance' },
-  { href: '/reports', label: 'Reports' },
-  { href: '/settings/team', label: 'Team' },
-  { href: '/settings/subscription', label: 'Plan' },
-  { href: '/settings/support-access', label: 'Support access' },
+  { href: '/workspace', key: 'nav.home' },
+  { href: '/compliance', key: 'nav.compliance' },
+  { href: '/documents', key: 'nav.documents' },
+  { href: '/reports', key: 'nav.reports' },
+  { href: '/settings/team', key: 'nav.team' },
+  { href: '/settings/languages', key: 'nav.languages' },
+  { href: '/settings/subscription', key: 'nav.plan' },
+  { href: '/settings/support-access', key: 'nav.supportAccess' },
 ];
 
-export function AppShell({ workspace, children }: { workspace: Workspace; children: ReactNode }) {
+export async function AppShell({
+  workspace,
+  children,
+}: {
+  workspace: Workspace;
+  children: ReactNode;
+}) {
   const { me, membership } = workspace;
+  const t = await getT();
   return (
     <div className="min-h-screen">
       <header className="border-b bg-card">
@@ -27,25 +37,28 @@ export function AppShell({ workspace, children }: { workspace: Workspace; childr
               {membership.tenant_name}
             </span>
             {membership.tenant_status === 'SUSPENDED' ? (
-              <Badge variant="destructive">Suspended</Badge>
+              <Badge variant="destructive">{t('shell.suspended')}</Badge>
             ) : null}
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant="secondary">{ROLE_LABELS[membership.role] ?? membership.role}</Badge>
+            <Badge variant="secondary">{roleLabel(t, membership.role)}</Badge>
             <span className="hidden sm:inline" data-testid="signed-in-as">
               {me.user.email}
             </span>
             <SignOutButton />
           </div>
         </div>
-        <nav aria-label="Workspace" className="mx-auto flex max-w-5xl gap-1 px-4 pb-1 text-sm">
+        <nav
+          aria-label={t('shell.navLabel')}
+          className="mx-auto flex max-w-5xl gap-1 px-4 pb-1 text-sm"
+        >
           {NAV.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
-              {item.label}
+              {t(item.key)}
             </Link>
           ))}
         </nav>

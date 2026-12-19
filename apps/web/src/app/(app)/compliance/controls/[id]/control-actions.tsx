@@ -5,6 +5,7 @@ import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 interface Option {
@@ -29,6 +30,7 @@ export function ControlActions(props: {
   mayApprove: boolean;
   mayAssign: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function ControlActions(props: {
     const result = await send(method, path, body);
     setBusy(false);
     if (!result.ok) {
-      setError(describeError(result, 'The change was not made.'));
+      setError(describeError(t, result, t('controlActions.failed')));
       return;
     }
     setNotice(done);
@@ -64,7 +66,7 @@ export function ControlActions(props: {
       'PATCH',
       url,
       { status: String(form.get('status')), reason: String(form.get('reason')).trim() },
-      'Status updated.',
+      t('controlActions.statusUpdated'),
       () => formElement.reset(),
     );
   }
@@ -81,7 +83,7 @@ export function ControlActions(props: {
         due_at: fromInput(String(form.get('due') ?? '')),
         gap_description: String(form.get('gap') ?? '').trim() || null,
       },
-      'Details saved.',
+      t('controlActions.detailsSaved'),
     );
   }
 
@@ -92,7 +94,7 @@ export function ControlActions(props: {
       'PUT',
       `${url}/not-applicable`,
       { rationale: String(form.get('rationale')).trim() },
-      'Marked not applicable.',
+      t('controlActions.markedNa'),
     );
   }
 
@@ -112,8 +114,8 @@ export function ControlActions(props: {
 
       {canChangeStatus ? (
         <form onSubmit={onStatus} className="grid gap-3 sm:max-w-lg" data-testid="status-form">
-          <h3 className="font-medium">Change status</h3>
-          <Field id="new-status" label="New status">
+          <h3 className="font-medium">{t('controlActions.changeStatus')}</h3>
+          <Field id="new-status" label={t('controlActions.newStatus')}>
             <Select id="new-status" name="status">
               {props.allowed.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -124,31 +126,28 @@ export function ControlActions(props: {
           </Field>
           <Field
             id="status-reason"
-            label="Reason"
-            hint="Kept in the history. Verified, Failed and Expired need a privacy officer or client admin; Verified also needs accepted evidence."
+            label={t('controlActions.reason')}
+            hint={t('controlActions.reasonHint')}
           >
             <Textarea id="status-reason" name="reason" required maxLength={1000} />
           </Field>
           <div>
             <Button type="submit" disabled={busy}>
-              Update status
+              {t('controlActions.updateStatus')}
             </Button>
           </div>
         </form>
       ) : props.applicability === 'NOT_APPLICABLE_APPROVED' ? (
-        <p className="text-sm text-muted-foreground">
-          Approved as not applicable, so its status is not tracked. Withdraw the approval to track
-          it.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('controlActions.naNotTracked')}</p>
       ) : null}
 
       {props.mayUpdate ? (
         <form onSubmit={onDetails} className="grid gap-3 sm:max-w-lg" data-testid="details-form">
-          <h3 className="font-medium">Owner, due date and gap</h3>
+          <h3 className="font-medium">{t('controlActions.detailsTitle')}</h3>
           {props.mayAssign ? (
-            <Field id="owner" label="Owner">
+            <Field id="owner" label={t('controls.col.owner')}>
               <Select id="owner" name="owner" defaultValue={props.ownerUserId ?? ''}>
-                <option value="">Unassigned</option>
+                <option value="">{t('common.unassigned')}</option>
                 {props.members.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.label}
@@ -157,10 +156,10 @@ export function ControlActions(props: {
               </Select>
             </Field>
           ) : null}
-          <Field id="due" label="Due (UTC)">
+          <Field id="due" label={t('controlActions.dueUtc')}>
             <Input id="due" name="due" type="datetime-local" defaultValue={toInput(props.dueAt)} />
           </Field>
-          <Field id="gap" label="Gap description">
+          <Field id="gap" label={t('controlActions.gapDescription')}>
             <Textarea
               id="gap"
               name="gap"
@@ -170,7 +169,7 @@ export function ControlActions(props: {
           </Field>
           <div>
             <Button type="submit" variant="outline" disabled={busy}>
-              Save details
+              {t('controlActions.saveDetails')}
             </Button>
           </div>
         </form>
@@ -178,17 +177,14 @@ export function ControlActions(props: {
 
       {props.mayApprove && props.applicability === 'NOT_APPLICABLE_PROPOSED' ? (
         <form onSubmit={onApproveNa} className="grid gap-3 sm:max-w-lg" data-testid="na-form">
-          <h3 className="font-medium">Approve as not applicable</h3>
-          <p className="text-sm text-muted-foreground">
-            Your answers suggest this control does not apply. Approving removes it from the score,
-            so write down why.
-          </p>
-          <Field id="rationale" label="Rationale">
+          <h3 className="font-medium">{t('controlActions.approveNaTitle')}</h3>
+          <p className="text-sm text-muted-foreground">{t('controlActions.approveNaHint')}</p>
+          <Field id="rationale" label={t('controlActions.rationale')}>
             <Textarea id="rationale" name="rationale" required maxLength={2000} />
           </Field>
           <div>
             <Button type="submit" variant="outline" disabled={busy}>
-              Approve not applicable
+              {t('controlActions.approveNa')}
             </Button>
           </div>
         </form>
@@ -201,10 +197,15 @@ export function ControlActions(props: {
             variant="outline"
             disabled={busy}
             onClick={() =>
-              void run('DELETE', `${url}/not-applicable`, undefined, 'Approval withdrawn.')
+              void run(
+                'DELETE',
+                `${url}/not-applicable`,
+                undefined,
+                t('controlActions.approvalWithdrawn'),
+              )
             }
           >
-            Withdraw not-applicable approval
+            {t('controlActions.withdrawNa')}
           </Button>
         </div>
       ) : null}

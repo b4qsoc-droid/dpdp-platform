@@ -2,9 +2,11 @@
 
 import { Alert, Button } from '@dpdp/ui';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function ResendVerification({ email }: { email: string }) {
+  const t = useT();
   const [state, setState] = useState<{ kind: 'idle' | 'sent' | 'error'; text?: string }>({
     kind: 'idle',
   });
@@ -19,11 +21,8 @@ export function ResendVerification({ email }: { email: string }) {
     setBusy(false);
     setState(
       result.ok
-        ? {
-            kind: 'sent',
-            text: 'If that address has an unconfirmed account, a new link is on its way.',
-          }
-        : { kind: 'error', text: describeError(result, 'We could not send another link.') },
+        ? { kind: 'sent', text: t('verifyEmail.resent') }
+        : { kind: 'error', text: describeError(t, result, t('verifyEmail.resendFailed')) },
     );
   }
 
@@ -33,7 +32,7 @@ export function ResendVerification({ email }: { email: string }) {
         <Alert variant={state.kind === 'sent' ? 'success' : 'destructive'}>{state.text}</Alert>
       ) : null}
       <Button variant="outline" onClick={resend} disabled={busy}>
-        {busy ? 'Sending…' : 'Send the link again'}
+        {busy ? t('verifyEmail.sending') : t('verifyEmail.resend')}
       </Button>
     </div>
   );

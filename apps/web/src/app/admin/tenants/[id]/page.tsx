@@ -24,8 +24,12 @@ import { requireStaff } from '@/lib/session';
 import { TenantStatusBadge } from '../../status-badge';
 import { LifecycleActions } from './lifecycle-actions';
 import { SubscriptionForm } from './subscription-form';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Tenant' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.tenant') };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,87 +42,102 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
     api<Schemas['PlatformPlanList']>('GET', '/api/v1/admin/plans'),
   ]);
   if (detail.status === 404) notFound();
+  const t = await getT();
   if (!detail.data) {
     return (
-      <Alert variant="destructive">
-        {detail.error?.message ?? 'The tenant could not be loaded.'}
-      </Alert>
+      <Alert variant="destructive">{detail.error?.message ?? t('admin.tenant.loadFailed')}</Alert>
     );
   }
-  const t = detail.data;
+  const tenant = detail.data;
   return (
     <div className="grid gap-6">
       <div>
         <Link className="text-sm text-primary underline" href="/admin">
-          All tenants
+          {t('admin.tenant.all')}
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold" data-testid="tenant-name">
-            {t.name}
+            {tenant.name}
           </h1>
           <span data-testid="tenant-status">
-            <TenantStatusBadge status={t.status} />
+            <TenantStatusBadge status={tenant.status} />
           </span>
         </div>
-        <p className="font-mono text-xs text-muted-foreground">{t.slug}</p>
+        <p className="font-mono text-xs text-muted-foreground">{tenant.slug}</p>
       </div>
 
-      <Alert variant="info">
-        This page shows lifecycle and subscription metadata only. A workspace&apos;s content is
-        never shown to operators; entering a workspace needs a support grant its client admin
-        approves.
-      </Alert>
+      <Alert variant="info">{t('admin.tenant.metadataOnly')}</Alert>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Lifecycle</CardTitle>
+            <CardTitle>{t('admin.tenant.lifecycle')}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-1 text-sm">
-            <p>Created: {formatDateTime(t.created_at)}</p>
-            {t.suspended_at ? <p>Suspended: {formatDateTime(t.suspended_at)}</p> : null}
-            {t.suspended_reason ? (
+            <p>{t('admin.tenant.created', { date: formatDateTime(tenant.created_at) })}</p>
+            {tenant.suspended_at ? (
+              <p>{t('admin.tenant.suspended', { date: formatDateTime(tenant.suspended_at) })}</p>
+            ) : null}
+            {tenant.suspended_reason ? (
               <p>
-                Suspension reason (staff only):{' '}
-                <span data-testid="suspended-reason">{t.suspended_reason}</span>
+                {t('admin.tenant.suspensionReason')}{' '}
+                <span data-testid="suspended-reason">{tenant.suspended_reason}</span>
               </p>
             ) : null}
-            {t.offboarding_at ? <p>Offboarding since: {formatDateTime(t.offboarding_at)}</p> : null}
-            {t.closed_at ? <p>Closed: {formatDateTime(t.closed_at)}</p> : null}
+            {tenant.offboarding_at ? (
+              <p>
+                {t('admin.tenant.offboarding', { date: formatDateTime(tenant.offboarding_at) })}
+              </p>
+            ) : null}
+            {tenant.closed_at ? (
+              <p>{t('admin.tenant.closed', { date: formatDateTime(tenant.closed_at) })}</p>
+            ) : null}
             <div className="mt-3">
-              <LifecycleActions tenantId={t.id} status={t.status} />
+              <LifecycleActions tenantId={tenant.id} status={tenant.status} />
             </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Subscription</CardTitle>
-            <CardDescription>Manual activation: online payment is not built yet.</CardDescription>
+            <CardTitle>{t('admin.tenant.subscription')}</CardTitle>
+            <CardDescription>{t('admin.tenant.manualActivation')}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
-            {t.subscription ? (
+            {tenant.subscription ? (
               <div className="grid gap-1" data-testid="subscription">
                 <p>
-                  Plan: <strong>{t.subscription.plan_name}</strong> ({t.subscription.plan_code})
+                  {t.rich(
+                    'admin.tenant.planLine',
+                    { b: (chunks) => <strong>{chunks}</strong> },
+                    { name: tenant.subscription.plan_name, code: tenant.subscription.plan_code },
+                  )}
                 </p>
                 <p>
-                  Status: <Badge variant="secondary">{t.subscription.status}</Badge>
+                  {t('plan.status')} <Badge variant="secondary">{tenant.subscription.status}</Badge>
                 </p>
-                <p>Started: {formatDateTime(t.subscription.starts_at)}</p>
-                {t.subscription.trial_ends_at ? (
-                  <p>Trial ends: {formatDateTime(t.subscription.trial_ends_at)}</p>
+                <p>{t('plan.started', { date: formatDateTime(tenant.subscription.starts_at) })}</p>
+                {tenant.subscription.trial_ends_at ? (
+                  <p>
+                    {t('plan.trialEnds', {
+                      date: formatDateTime(tenant.subscription.trial_ends_at),
+                    })}
+                  </p>
                 ) : null}
-                {t.subscription.current_period_end ? (
-                  <p>Paid until: {formatDateTime(t.subscription.current_period_end)}</p>
+                {tenant.subscription.current_period_end ? (
+                  <p>
+                    {t('plan.paidUntil', {
+                      date: formatDateTime(tenant.subscription.current_period_end),
+                    })}
+                  </p>
                 ) : null}
               </div>
             ) : (
-              <p className="text-muted-foreground">This tenant has no subscription.</p>
+              <p className="text-muted-foreground">{t('admin.tenant.noSubscription')}</p>
             )}
             <SubscriptionForm
-              tenantId={t.id}
-              isTrial={t.subscription?.status === 'TRIALING'}
+              tenantId={tenant.id}
+              isTrial={tenant.subscription?.status === 'TRIALING'}
               plans={(plans.data?.data ?? []).filter((p) => p.is_active && !p.is_trial)}
             />
           </CardContent>
@@ -127,28 +146,28 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
 
       <Card>
         <CardHeader>
-          <CardTitle>Entitlement overrides</CardTitle>
+          <CardTitle>{t('admin.tenant.overrides')}</CardTitle>
         </CardHeader>
         <CardContent>
-          {t.entitlement_overrides.length === 0 ? (
-            <EmptyState title="No overrides">
-              The plan alone decides what this tenant may use.
+          {tenant.entitlement_overrides.length === 0 ? (
+            <EmptyState title={t('admin.tenant.noOverrides')}>
+              {t('admin.tenant.noOverridesHint')}
             </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Feature</TableHead>
-                  <TableHead>Enabled</TableHead>
-                  <TableHead>Limit</TableHead>
-                  <TableHead>Expires</TableHead>
+                  <TableHead>{t('plan.col.feature')}</TableHead>
+                  <TableHead>{t('admin.tenant.col.enabled')}</TableHead>
+                  <TableHead>{t('plan.col.limit')}</TableHead>
+                  <TableHead>{t('team.col.expires')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {t.entitlement_overrides.map((o) => (
+                {tenant.entitlement_overrides.map((o) => (
                   <TableRow key={o.id}>
                     <TableCell>{o.feature_key}</TableCell>
-                    <TableCell>{o.enabled ? 'Yes' : 'No'}</TableCell>
+                    <TableCell>{o.enabled ? t('common.yes') : t('common.no')}</TableCell>
                     <TableCell>{o.limit_value ?? '–'}</TableCell>
                     <TableCell>{formatDateTime(o.expires_at)}</TableCell>
                   </TableRow>
@@ -156,37 +175,35 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
               </TableBody>
             </Table>
           )}
-          <p className="mt-2 text-xs text-muted-foreground">
-            Setting overrides and requesting support access have API routes but no screen yet.
-          </p>
+          <p className="mt-2 text-xs text-muted-foreground">{t('admin.tenant.noScreenYet')}</p>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Support access grants</CardTitle>
+          <CardTitle>{t('admin.tenant.grants')}</CardTitle>
         </CardHeader>
         <CardContent>
-          {t.support_access.length === 0 ? (
-            <EmptyState title="No support access requested" />
+          {tenant.support_access.length === 0 ? (
+            <EmptyState title={t('admin.tenant.noGrants')} />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Requested</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Minutes</TableHead>
-                  <TableHead>Write</TableHead>
-                  <TableHead>Expires</TableHead>
+                  <TableHead>{t('reports.col.requested')}</TableHead>
+                  <TableHead>{t('controls.col.status')}</TableHead>
+                  <TableHead>{t('admin.tenant.col.minutes')}</TableHead>
+                  <TableHead>{t('admin.tenant.col.write')}</TableHead>
+                  <TableHead>{t('team.col.expires')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {t.support_access.map((g) => (
+                {tenant.support_access.map((g) => (
                   <TableRow key={g.id}>
                     <TableCell>{formatDateTime(g.requested_at)}</TableCell>
                     <TableCell>{g.status}</TableCell>
                     <TableCell>{g.requested_duration_minutes}</TableCell>
-                    <TableCell>{g.allow_write ? 'Yes' : 'No'}</TableCell>
+                    <TableCell>{g.allow_write ? t('common.yes') : t('common.no')}</TableCell>
                     <TableCell>{formatDateTime(g.expires_at)}</TableCell>
                   </TableRow>
                 ))}

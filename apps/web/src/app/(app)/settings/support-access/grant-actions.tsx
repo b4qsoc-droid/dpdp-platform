@@ -3,9 +3,11 @@
 import { Alert, Button, Checkbox, Label } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useT } from '@/i18n/client';
 import { describeError, send } from '@/lib/client-api';
 
 export function GrantActions({ id, status }: { id: string; status: string }) {
+  const t = useT();
   const router = useRouter();
   const [allowWrite, setAllowWrite] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,8 +25,8 @@ export function GrantActions({ id, status }: { id: string; status: string }) {
     if (!result.ok) {
       setError(
         result.code === 'request_lapsed'
-          ? 'This request was not decided within 24 hours and has lapsed. Ask support to request again.'
-          : describeError(result, 'We could not record the decision.'),
+          ? t('support.lapsed')
+          : describeError(t, result, t('support.decisionFailed')),
       );
       return;
     }
@@ -44,19 +46,19 @@ export function GrantActions({ id, status }: { id: string; status: string }) {
               onChange={(e) => setAllowWrite(e.target.checked)}
             />
             <Label htmlFor={`write-${id}`} className="font-normal">
-              Also allow create and update (default: read-only)
+              {t('support.allowWrite')}
             </Label>
           </div>
           <Button size="sm" onClick={() => act('approve')} disabled={busy}>
-            Approve
+            {t('support.approve')}
           </Button>
           <Button size="sm" variant="outline" onClick={() => act('deny')} disabled={busy}>
-            Deny
+            {t('support.deny')}
           </Button>
         </div>
       ) : (
         <Button size="sm" variant="destructive" onClick={() => act('revoke')} disabled={busy}>
-          Revoke access now
+          {t('support.revokeNow')}
         </Button>
       )}
     </div>

@@ -2,6 +2,11 @@
  * Due-date reminders: a repeatable BullMQ job (daily) finds trials ending within 3 days and support
  * requests about to lapse, and creates one notification per recipient per item per UTC day. The dedupe
  * key contains the day, so running the scan twice in a day (retry, restart, manual run) adds nothing.
+ *
+ * Documents (M28) whose review date is within 14 days (or passed in the last 30) are reminded once per
+ * review date: the dedupe key carries the review date, not the day, so a document is not re-announced
+ * every morning; moving the review date arms a new reminder. The recipient is the document's owner while
+ * they are an active member, otherwise the workspace's client admins.
  */
 import {
   listReminderCandidates,
@@ -9,6 +14,8 @@ import {
   withTenantJob,
   TenantJobError,
   type ReminderCandidate,
+  type TenantContext,
+  type TenantDb,
 } from '@dpdp/database';
 import type { WorkerEnv } from './env.js';
 import { log } from './log.js';
@@ -21,12 +28,42 @@ export const REMINDER_WINDOWS = {
   trialWindowHours: 72,
   requestTtlHours: 24,
   requestWindowHours: 6,
+  documentWindowDays: 14,
 } as const;
 
 const TEMPLATE_BY_KIND: Record<ReminderCandidate['kind'], TemplateKey> = {
   trial_ending: 'trial_ending',
   support_request_lapsing: 'support_request_lapsing',
+  document_review_due: 'document_review_due',
 };
+
+const RELATED_TYPE: Record<ReminderCandidate['kind'], string> = {
+  trial_ending: 'subscription',
+  support_request_lapsing: 'support_access_grant',
+  document_review_due: 'document',
+};
+
+/** The document owner while an active member; otherwise the client admins. */
+async function recipientsFor(
+  db: TenantDb,
+  ctx: TenantContext,
+  c: ReminderCandidate,
+): Promise<string[]> {
+  if (c.kind === 'document_review_due') {
+    const doc = await db.document.findFirst({
+      where: { tenantId: ctx.tenantId, id: c.itemId },
+      select: { owner: { select: { userId: true, status: true } } },
+    });
+    if (doc?.owner?.status === 'ACTIVE') return [doc.owner.userId];
+  }
+  return clientAdminIds(db, ctx);
+}
+
+function dedupeKey(c: ReminderCandidate, day: string): string {
+  return c.kind === 'document_review_due'
+    ? `rem:${c.kind}:${c.itemId}:${c.dueAt.toISOString().slice(0, 10)}`
+    : `rem:${c.kind}:${c.itemId}:${day}`;
+}
 
 export interface ReminderOutcome {
   candidates: number;
@@ -51,16 +88,16 @@ export async function runReminderScan(
     const template = TEMPLATE_BY_KIND[c.kind];
     try {
       const result = await withTenantJob(payload, async (db, ctx) => {
-        const admins = await clientAdminIds(db, ctx);
+        const recipients = await recipientsFor(db, ctx, c);
         return createNotifications(
           db,
           ctx,
-          admins.map((userId) => ({
+          recipients.map((userId) => ({
             userId,
             template,
             channels: ['IN_APP', 'EMAIL'] as const,
-            dedupe: `rem:${c.kind}:${c.itemId}:${day}`,
-            relatedType: c.kind === 'trial_ending' ? 'subscription' : 'support_access_grant',
+            dedupe: dedupeKey(c, day),
+            relatedType: RELATED_TYPE[c.kind],
             relatedId: c.itemId,
           })),
           now,
