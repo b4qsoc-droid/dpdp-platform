@@ -2,8 +2,11 @@ export * from './applicability.js';
 export * from './assessments.js';
 export {
   deleteDraftCatalogue,
+  getAdminCatalogueVersion,
+  getCatalogueContent,
   getCatalogueVersion,
   importCatalogue,
+  listAdminCatalogueVersions,
   listCatalogueVersions,
   publishCatalogue,
   retireCatalogue,

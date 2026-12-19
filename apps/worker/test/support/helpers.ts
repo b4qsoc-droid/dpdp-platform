@@ -175,6 +175,25 @@ export async function waitFor<T>(
   }
 }
 
+/**
+ * Waits until the job is in the failed set, then reads it. Read in this order on purpose: `getJob`
+ * returns a snapshot of the job hash, while `isFailed()` asks Redis for the current state. Checking
+ * `isFailed()` on a job fetched while it was still waiting or active can answer true for a snapshot
+ * taken before the failure, whose `failedReason` and `attemptsMade` are still empty. BullMQ moves a job
+ * to the failed set and writes its reason in one Lua script (moveToFinished), so a read made after
+ * the failed state is seen always has them.
+ */
+export async function failedJob(queue: Queue, jobId: string, timeoutMs?: number) {
+  await waitFor(
+    async () => (await queue.getJobState(jobId)) === 'failed',
+    `job ${jobId} to fail`,
+    timeoutMs,
+  );
+  const job = await queue.getJob(jobId);
+  if (!job) throw new Error(`job ${jobId} disappeared after failing`);
+  return job;
+}
+
 /** Everything the queues hold, as JSON, for "no address anywhere" checks. */
 export async function dumpQueues(queues: Queues): Promise<string> {
   const parts: string[] = [];

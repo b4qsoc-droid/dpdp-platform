@@ -20,15 +20,16 @@ import {
   deleteDraftCatalogue,
   deleteTask,
   generateTasks,
+  getAdminCatalogueVersion,
   getAssessmentDetail,
-  getCatalogueVersion,
+  getCatalogueContent,
   getControlDetail,
   getReadiness,
   getTask,
   importCatalogue,
   listApprovedCatalogues,
+  listAdminCatalogueVersions,
   listAssessments,
-  listCatalogueVersions,
   listControls,
   listSnapshots,
   listTasks,
@@ -234,7 +235,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
     platformPermission: 'catalogue.read',
     handler: async ({ ctx }) =>
       withPlatform(ctx.platform, async (db) => {
-        const body = await listCatalogueVersions(db);
+        const body = await listAdminCatalogueVersions(db);
         await writePlatformAuditEvent(db, ctx.platform, {
           action: 'catalogue.list_viewed',
           metadata: { count: body.data.length },
@@ -293,11 +294,40 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
       const id = idParam(params.id);
       try {
         return await withPlatform(ctx.platform, async (db) => {
-          const body = await getCatalogueVersion(db, id);
+          const body = await getAdminCatalogueVersion(db, id);
           await writePlatformAuditEvent(db, ctx.platform, {
             action: 'catalogue.viewed',
             targetType: 'catalogue_version',
             targetId: id,
+          });
+          return { body };
+        });
+      } catch (error) {
+        return toHttp(error);
+      }
+    },
+  });
+
+  const catalogueContent = defineRoute({
+    method: 'GET',
+    path: '/api/v1/admin/catalogue/versions/:id/content',
+    auth: 'platform',
+    platformPermission: 'catalogue.read',
+    handler: async ({ ctx, params }) => {
+      const id = idParam(params.id);
+      try {
+        return await withPlatform(ctx.platform, async (db) => {
+          const body = await getCatalogueContent(db, id);
+          await writePlatformAuditEvent(db, ctx.platform, {
+            action: 'catalogue.content_viewed',
+            targetType: 'catalogue_version',
+            targetId: id,
+            metadata: {
+              status: body.version.status,
+              questionCount: body.questions.length,
+              requirementCount: body.requirements.length,
+              controlCount: body.controls.length,
+            },
           });
           return { body };
         });
@@ -725,6 +755,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
     catalogueList,
     catalogueImport,
     catalogueGet,
+    catalogueContent,
     catalogueDelete,
     cataloguePublish,
     catalogueRetire,

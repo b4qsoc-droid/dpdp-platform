@@ -1007,7 +1007,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Catalogue versions (all statuses). Metadata and counts only. */
+        /** Catalogue versions (all statuses). Metadata, counts and who published each. */
         get: operations["listCatalogueVersions"];
         put?: never;
         /**
@@ -1028,12 +1028,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One catalogue version (metadata and counts). */
+        /** One catalogue version (metadata, counts and who published it). */
         get: operations["getCatalogueVersion"];
         put?: never;
         post?: never;
         /** Delete a DRAFT catalogue version. */
         delete: operations["deleteCatalogueVersion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything one catalogue version holds (questions, requirements, controls, applicability rules), for review.
+         * @description Read-only, any status. Shows the content exactly as the GRC owner supplied it; the platform does not reword it. Platform staff only: workspaces see a version's controls through their assessment.
+         */
+        get: operations["getCatalogueVersionContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5241,6 +5261,75 @@ export interface components {
              */
             confirm_grc_approval: true;
         };
+        /** @description The platform staff member who published the version (staff views only). */
+        CatalogueApprover: {
+            /** Format: uuid */
+            id: string;
+            /** @description Null when the account no longer exists. */
+            email: string | null;
+        };
+        /** @description A catalogue version as platform staff see it, with who published it. */
+        AdminCatalogueVersion: components["schemas"]["CatalogueVersionSummary"] & {
+            approved_by: components["schemas"]["CatalogueApprover"] | null;
+        };
+        AdminCatalogueVersionList: {
+            data: components["schemas"]["AdminCatalogueVersion"][];
+        };
+        /** @description One condition of an applicability rule, exactly as imported. Exactly one of equals, in, includes is present. */
+        CatalogueCondition: {
+            question: string;
+            /** @description boolean, string or number */
+            equals?: unknown;
+            in?: unknown[];
+            /** @description A value a MULTI_CHOICE answer must contain */
+            includes?: unknown;
+        };
+        /** @description When the control applies (docs/CATALOGUE_FORMAT.md). all_of and any_of both hold when both are given. */
+        CatalogueApplicabilityRule: {
+            all_of?: components["schemas"]["CatalogueCondition"][];
+            any_of?: components["schemas"]["CatalogueCondition"][];
+        };
+        /** @description Everything a catalogue version holds, in import order, with the document's own keys. Bounded by the import limits (200 questions, 2,000 requirements, 2,000 controls), so it is not paginated. */
+        CatalogueVersionContent: {
+            version: components["schemas"]["AdminCatalogueVersion"];
+            questions: {
+                key: string;
+                text: string;
+                help_text: string | null;
+                answer_type: components["schemas"]["AnswerType"];
+                options: {
+                    value: string;
+                    label: string;
+                }[] | null;
+            }[];
+            requirements: {
+                reference: string;
+                title: string;
+                summary: string;
+                source_citation: string;
+                /** Format: date-time */
+                effective_at: string | null;
+                is_mandatory: boolean;
+            }[];
+            controls: {
+                code: string;
+                title: string;
+                description: string;
+                category: string;
+                is_mandatory: boolean;
+                /** @description References of the requirements this control satisfies. */
+                requirements: string[];
+                evidence_criteria: {
+                    criterion: string;
+                    /** @enum {string} */
+                    evidence_type: "FILE" | "URL" | "SYSTEM_RECORD" | "ATTESTATION" | "SCREENSHOT";
+                }[];
+                rule6_clause: components["schemas"]["Rule6Clause"] | null;
+                review_interval_days: number | null;
+                /** @description Null when the control always applies. */
+                applies_when: components["schemas"]["CatalogueApplicabilityRule"] | null;
+            }[];
+        };
         AssessmentCatalogueRef: {
             /** Format: uuid */
             id: string;
@@ -7892,7 +7981,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogueVersionList"];
+                    "application/json": components["schemas"]["AdminCatalogueVersionList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7953,7 +8042,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                    "application/json": components["schemas"]["AdminCatalogueVersion"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7983,6 +8072,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getCatalogueVersionContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionContent"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     publishCatalogueVersion: {
