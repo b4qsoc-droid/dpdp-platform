@@ -24,19 +24,32 @@ import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { getServer } from '@/lib/server';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Applications' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.applications.applications') };
+}
 
 const SCOPES: Schemas['ApiKeyScope'][] = ['consent:read', 'consent:write', 'notices:read'];
+
+/** The install snippet is code, not UI text. */
+const snippet = (siteKey: string, apiBase: string) => `<script
+  src="https://<sdk-host>/dpdp/v1/sdk.js"
+  data-site-key="${siteKey}"
+  data-api-base="${apiBase}"
+  defer
+></script>`;
 
 export default async function ApplicationsPage({
   searchParams,
 }: {
   searchParams: Promise<{ cursor?: string }>;
 }) {
+  const t = await getT();
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
-  const title = <PageHeader title="Applications" />;
+  const title = <PageHeader title={t('consent.applications.applications')} />;
   // Cosmetic gate: reading is allowed for more roles than managing, and API keys are for admins only.
   if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
     return (
@@ -63,12 +76,12 @@ export default async function ApplicationsPage({
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Applications"
+        title={t('consent.applications.applications')}
         intro="A website or app that shows your consent notice. Each has a public site key, verified domains and server API keys."
       />
       <Card>
         <CardHeader>
-          <CardTitle>Add an application</CardTitle>
+          <CardTitle>{t('consent.applications.addAnApplication')}</CardTitle>
         </CardHeader>
         <CardContent>
           <ApiForm
@@ -76,10 +89,16 @@ export default async function ApplicationsPage({
             submit="Create application"
             success="Application created."
             fields={[
-              { name: 'name', label: 'Name', required: true, minLength: 2, maxLength: 120 },
+              {
+                name: 'name',
+                label: t('consent.applications.name'),
+                required: true,
+                minLength: 2,
+                maxLength: 120,
+              },
               {
                 name: 'environment',
-                label: 'Environment',
+                label: t('consent.applications.environment'),
                 type: 'select',
                 defaultValue: 'PRODUCTION',
                 options: ['DEVELOPMENT', 'STAGING', 'PRODUCTION'].map((v) => ({
@@ -93,8 +112,8 @@ export default async function ApplicationsPage({
       </Card>
 
       {list.data.data.length === 0 ? (
-        <EmptyState title="No applications yet">
-          {'Create one above, then verify its domain and add the install snippet to your site.'}
+        <EmptyState title={t('consent.applications.noApplicationsYet')}>
+          {t('consent.applications.createOneAboveThenVerify')}
         </EmptyState>
       ) : null}
 
@@ -106,41 +125,44 @@ export default async function ApplicationsPage({
               <Badge variant="outline">{humanize(app.environment)}</Badge>
               <Badge variant={statusVariant(app.status)}>{humanize(app.status)}</Badge>
             </CardTitle>
-            <CardDescription>Created {formatDate(app.created_at)}</CardDescription>
+            <CardDescription>
+              {t('consent.applications.created', {
+                created_at: formatDate(app.created_at),
+              })}
+            </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6">
-            <section aria-label="Install snippet" className="grid gap-2">
-              <h3 className="font-medium">Install snippet</h3>
+            <section aria-label={t('consent.applications.installSnippet')} className="grid gap-2">
+              <h3 className="font-medium">{t('consent.applications.installSnippet')}</h3>
               <p className="text-sm text-muted-foreground">
-                The site key is public. Replace <code>&lt;sdk-host&gt;</code> with the address where
-                you host the SDK file; the page must be on a verified domain below. The SDK is not
-                hosted by this platform in Phase 1.
+                {t.rich(
+                  'consent.applications.installNote',
+                  { code: (c) => <code>{c}</code> },
+                  { host: '<sdk-host>' },
+                )}
               </p>
               <pre
                 className="overflow-x-auto rounded-md border bg-muted p-3 text-xs"
                 data-testid="install-snippet"
-              >{`<script
-  src="https://<sdk-host>/dpdp/v1/sdk.js"
-  data-site-key="${app.site_key}"
-  data-api-base="${apiBase}"
-  defer
-></script>`}</pre>
+              >
+                {snippet(app.site_key, apiBase)}
+              </pre>
             </section>
 
-            <section aria-label="Domains" className="grid gap-3">
-              <h3 className="font-medium">Domains</h3>
+            <section aria-label={t('consent.applications.domains')} className="grid gap-3">
+              <h3 className="font-medium">{t('consent.applications.domains')}</h3>
               {app.domains.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No domains. The SDK works only on a verified domain.
+                  {t('consent.applications.noDomainsTheSdkWorks')}
                 </p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Host</TableHead>
-                      <TableHead>Method</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Last checked</TableHead>
+                      <TableHead>{t('consent.applications.host')}</TableHead>
+                      <TableHead>{t('consent.applications.method')}</TableHead>
+                      <TableHead>{t('consent.applications.status')}</TableHead>
+                      <TableHead>{t('consent.applications.lastChecked')}</TableHead>
                       <TableHead />
                     </TableRow>
                   </TableHeader>
@@ -149,7 +171,9 @@ export default async function ApplicationsPage({
                       <TableRow key={d.id}>
                         <TableCell>{d.hostname}</TableCell>
                         <TableCell>
-                          {d.method === 'DNS_TXT' ? 'DNS TXT record' : humanize(d.method)}
+                          {d.method === 'DNS_TXT'
+                            ? t('consent.applications.dnsTxtRecord')
+                            : humanize(d.method)}
                         </TableCell>
                         <TableCell>
                           <Badge variant={statusVariant(d.status)}>{humanize(d.status)}</Badge>
@@ -172,9 +196,10 @@ export default async function ApplicationsPage({
                 </Table>
               )}
               <p className="text-sm text-muted-foreground">
-                Verification is by a DNS TXT record: <code>_dpdp-verify.&lt;host&gt;</code> with the
-                value <code>dpdp-verify=&lt;token&gt;</code>. The token is shown once when you add
-                the host. Verification by a file on your site (HTTP file) is not available yet.
+                {t.rich('consent.applications.verificationIsByADns', {
+                  code: (c) => <code>{c}</code>,
+                  code2: (c) => <code>{c}</code>,
+                })}
               </p>
               <ApiForm
                 path={`/api/v1/applications/${app.id}/domains`}
@@ -183,37 +208,42 @@ export default async function ApplicationsPage({
                 testId={`add-domain-${app.name}`}
                 fixed={{ method: 'DNS_TXT' }}
                 reveal={[
-                  { key: 'verification_token', label: 'Verification token' },
-                  { key: 'dns_txt_record_name', label: 'DNS TXT record name' },
-                  { key: 'dns_txt_record_value', label: 'DNS TXT record value' },
+                  { key: 'verification_token', label: t('consent.applications.verificationToken') },
+                  { key: 'dns_txt_record_name', label: t('consent.applications.dnsTxtRecordName') },
+                  {
+                    key: 'dns_txt_record_value',
+                    label: t('consent.applications.dnsTxtRecordValue'),
+                  },
                 ]}
                 fields={[
                   {
                     name: 'hostname',
-                    label: 'Host name',
+                    label: t('consent.applications.hostName'),
                     required: true,
-                    hint: 'Host only, for example www.example.test. No https:// or path.',
+                    hint: t('consent.applications.hostOnlyForExampleWww'),
                   },
                 ]}
               />
             </section>
 
-            <section aria-label="API keys" className="grid gap-3">
-              <h3 className="font-medium">API keys</h3>
+            <section aria-label={t('consent.applications.apiKeys')} className="grid gap-3">
+              <h3 className="font-medium">{t('consent.applications.apiKeys')}</h3>
               <p className="text-sm text-muted-foreground">
-                For your servers only. A key is shown once when created or rotated.
+                {t('consent.applications.forYourServersOnlyA')}
               </p>
               {app.api_keys.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No API keys.</p>
+                <p className="text-sm text-muted-foreground">
+                  {t('consent.applications.noApiKeys')}
+                </p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Prefix</TableHead>
-                      <TableHead>Scopes</TableHead>
-                      <TableHead>Expires</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead>{t('consent.applications.name')}</TableHead>
+                      <TableHead>{t('consent.applications.prefix')}</TableHead>
+                      <TableHead>{t('consent.applications.scopes')}</TableHead>
+                      <TableHead>{t('consent.applications.expires')}</TableHead>
+                      <TableHead>{t('consent.applications.status')}</TableHead>
                       <TableHead />
                     </TableRow>
                   </TableHeader>
@@ -228,7 +258,9 @@ export default async function ApplicationsPage({
                         <TableCell>{formatDate(k.expires_at)}</TableCell>
                         <TableCell>
                           <Badge variant={k.revoked_at ? 'destructive' : 'success'}>
-                            {k.revoked_at ? 'Revoked' : 'Active'}
+                            {k.revoked_at
+                              ? t('consent.applications.revoked')
+                              : t('consent.applications.active')}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -240,7 +272,9 @@ export default async function ApplicationsPage({
                                 variant="outline"
                                 confirm="Rotating creates a new key. The old key keeps working until you revoke it."
                                 success="New key created."
-                                reveal={[{ key: 'secret', label: 'API key' }]}
+                                reveal={[
+                                  { key: 'secret', label: t('consent.applications.apiKey') },
+                                ]}
                                 testId={`rotate-${k.name}`}
                               />
                               <ActionButton
@@ -264,19 +298,25 @@ export default async function ApplicationsPage({
                 submit="Create API key"
                 success="API key created."
                 testId={`create-key-${app.name}`}
-                reveal={[{ key: 'secret', label: 'API key' }]}
+                reveal={[{ key: 'secret', label: t('consent.applications.apiKey') }]}
                 fields={[
-                  { name: 'name', label: 'Key name', required: true, minLength: 2, maxLength: 120 },
+                  {
+                    name: 'name',
+                    label: t('consent.applications.keyName'),
+                    required: true,
+                    minLength: 2,
+                    maxLength: 120,
+                  },
                   {
                     name: 'scopes',
-                    label: 'Scopes',
+                    label: t('consent.applications.scopes'),
                     type: 'checkboxes',
                     options: SCOPES.map((s) => ({ value: s, label: s })),
-                    hint: 'Choose at least one. Give a key only what the server needs.',
+                    hint: t('consent.applications.chooseAtLeastOneGive'),
                   },
                   {
                     name: 'expires_at',
-                    label: 'Expires (UTC, optional)',
+                    label: t('consent.applications.expiresUtcOptional'),
                     type: 'datetime',
                     nullable: true,
                   },
