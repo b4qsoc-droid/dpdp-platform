@@ -53,8 +53,15 @@ for a restore. The web and worker never receive the migrator's password.
 2. Build the images: `pnpm release:images` (or the three `docker build` commands in `scripts/release-check.mjs`).
    Use an exact tag or digest in `WEB_IMAGE`, `WORKER_IMAGE`, `MIGRATE_IMAGE`, never `latest` (**TBD: hosting**: registry).
 3. Start: `STG up -d`. Order is enforced: datastores healthy, then `migrate` runs and must exit 0, then `web` and `worker`.
-4. Verify (section 3).
-5. Reference data is loaded by `migrate` (step 3) from `templates/reference/$REFERENCE_DATA_SET` (`staging`): the plans
+4. **Set CORS on the quarantine bucket.** Document uploads are PUT by the browser, from the app's origin, straight to a
+   signed URL in `S3_BUCKET_QUARANTINE`; without a CORS rule every upload fails. With the RustFS in this compose file,
+   `objectstore-init` (started by step 3) sets it from `APP_BASE_URL` and fails if it cannot; re-apply it after
+   changing `APP_BASE_URL` with `STG up objectstore-init`. With a managed S3 service (**TBD: hosting**), set the same rule
+   on its quarantine bucket: allowed origin = the `APP_BASE_URL` origin (scheme, host, port; no path), method `PUT`,
+   headers `*`, max age 600 s. Check: `aws --endpoint-url "$S3_ENDPOINT" s3api get-bucket-cors --bucket dpdp-quarantine`
+   shows exactly that origin and method.
+5. Verify (section 3).
+6. Reference data is loaded by `migrate` (step 3) from `templates/reference/$REFERENCE_DATA_SET` (`staging`): the plans
    with their entitlements, and agreement versions whose text is "STAGING ONLY – NOT LEGAL TEXT". It creates no users,
    tenants or demo data. `STG logs migrate` ends with a line `reference set staging: plans ... created ...`.
    (`pnpm db:seed` is different: it writes built-in placeholders for local development and refuses production.)
@@ -65,8 +72,10 @@ for a restore. The web and worker never receive the migrator's password.
 2. Build and tag the images (`pnpm release:check` must be green first: lint, types, format, tests, drift, security checks, audit, image builds;
    then `bash infrastructure/staging/smoke-test.sh` starts them and checks `/ready`, which CI also runs).
 3. Set the new tags in `.env.staging`, then migrate: `STG run --rm migrate` (see section 4).
-4. Roll the app: `STG up -d web worker`. Compose recreates only what changed.
-5. Verify:
+4. Set CORS on the quarantine bucket (section 2, step 4): `STG up objectstore-init` must exit 0 and log
+   `CORS on <bucket>: PUT from <APP_BASE_URL origin>`; with a managed S3 service, confirm the rule is still in place.
+5. Roll the app: `STG up -d web worker`. Compose recreates only what changed.
+6. Verify:
    - `curl -fsS http://<host>:<port>/api/health` returns `{"status":"ok"}` (the process is alive).
    - `curl -fsS http://<host>:<port>/api/ready` returns `status: ready` with `database`, `redis`, `object_store` all `ok`.
      A `503` names the failed dependency (`failed`) and nothing else.
