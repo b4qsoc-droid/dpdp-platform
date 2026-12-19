@@ -79,32 +79,32 @@ export const TEMPLATES = {
   breach_initial_notice: {
     title: 'A breach notice task is still open',
     body: 'An incident in your workspace has an immediate notice task that is still open. Review it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/breach',
   },
   breach_report_due_24h: {
     title: 'A breach report task is due within a day',
     body: 'A detailed breach report task in your workspace is due within about 24 hours. Review it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/breach',
   },
   breach_report_due_6h: {
     title: 'A breach report task is due within hours',
     body: 'A detailed breach report task in your workspace is due within about 6 hours. Review it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/breach',
   },
   retention_review_due: {
     title: 'A retention review is due',
     body: 'A retention rule in your workspace is due for review. Open it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/retention',
   },
   vendor_review_due: {
     title: 'A vendor review is due',
     body: 'A vendor in your workspace is due for review. Open it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/vendors',
   },
   finding_remediation_overdue: {
     title: 'A finding remediation is overdue',
     body: 'An audit finding in your workspace is past its remediation due date. Review it here:\n{link}\n',
-    path: '/workspace', // TODO: repoint to the register when its screen exists
+    path: '/governance/audits',
   },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
