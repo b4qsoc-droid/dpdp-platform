@@ -5,8 +5,12 @@ import { Alert } from '@dpdp/ui';
 import { api } from '@/lib/api';
 import { homePath, requireMe } from '@/lib/session';
 import { CreateWorkspaceForm } from './create-workspace-form';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Create your workspace' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.createYourWorkspace') };
+}
 
 export default async function NewWorkspacePage() {
   const me = await requireMe();
@@ -14,18 +18,16 @@ export default async function NewWorkspacePage() {
   const path = await homePath(me);
   if (path !== '/workspace/new') redirect(path);
   const current = await api<Schemas['CurrentTermsResponse']>('GET', '/api/v1/terms/current');
-  const dpa = (current.data?.data ?? []).find((t) => t.acceptance_scope === 'WORKSPACE');
+  const dpa = (current.data?.data ?? []).find((v) => v.acceptance_scope === 'WORKSPACE');
   const document = dpa
     ? await api<Schemas['AgreementDocument']>('GET', `/api/v1/terms/${dpa.agreement_document_id}`)
     : null;
+  const t = await getT();
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-xl font-semibold">Create your workspace</h1>
-        <p className="text-sm text-muted-foreground">
-          A workspace is your organisation&apos;s private space. You become its client admin and
-          start on a trial plan.
-        </p>
+        <h1 className="text-xl font-semibold">{t('workspaceNew.title')}</h1>
+        <p className="text-sm text-muted-foreground">{t('workspaceNew.intro')}</p>
       </div>
       {dpa && document?.data ? (
         <CreateWorkspaceForm
@@ -37,10 +39,7 @@ export default async function NewWorkspacePage() {
           }}
         />
       ) : (
-        <Alert variant="warning">
-          No data processing agreement is published yet, so a workspace cannot be created. An
-          administrator must publish one first.
-        </Alert>
+        <Alert variant="warning">{t('workspaceNew.noDpa')}</Alert>
       )}
     </div>
   );

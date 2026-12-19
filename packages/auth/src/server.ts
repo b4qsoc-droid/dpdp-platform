@@ -11,6 +11,8 @@ import { createComplianceRoutes } from './compliance-routes.js';
 import { createDashboardRoute } from './dashboard-routes.js';
 import { checkReadiness, type ReadinessReport } from './health.js';
 import { createReportRoutes } from './report-routes.js';
+import { createDocumentRoutes } from './document-routes.js';
+import { createLanguageRoutes } from './language-routes.js';
 import { createEvidenceLinksPort } from '@dpdp/compliance';
 import { createS3Storage, loadStorageConfig, type ObjectStorage } from '@dpdp/storage';
 import { createRoutes } from './routes.js';
@@ -74,6 +76,12 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
       storage: () => (storage ??= createS3Storage(loadStorageConfig())),
     }),
     ...createDashboardRoute({ evidence, now }),
+    ...createDocumentRoutes({
+      evidence,
+      now,
+      storage: () => (storage ??= createS3Storage(loadStorageConfig())),
+    }),
+    ...createLanguageRoutes({ now }),
   ];
   const router = createRouter({ auth, env, hasher }, allRoutes);
   return {

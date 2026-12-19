@@ -297,12 +297,15 @@ enum ReportType {
   CONTROL_MATRIX
   AUDIT_LOG
   TASK_REGISTER
+  /// A tenant document version exported as PDF or Markdown (M28). parameters: document_id, version.
+  DOCUMENT
 }
 
 enum ReportFormat {
   CSV
   PDF
   JSON
+  MARKDOWN
 }
 
 /// Generated report snapshot (M34). Records the source versions and limitations it reflects.

@@ -6,8 +6,12 @@ import { formatDate } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ArchiveButton, StartAssessmentForm } from './start-assessment';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Compliance' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.compliance') };
+}
 
 export default async function ComplianceOverview() {
   const { membership } = await requireWorkspace();
@@ -18,56 +22,63 @@ export default async function ComplianceOverview() {
   const mayStart = roleMay(membership.role, 'create', 'compliance');
   const mayArchive = roleMay(membership.role, 'approve', 'compliance');
   const open = current && current.status !== 'ARCHIVED';
+  const t = await getT();
 
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Compliance</h1>
-        <p className="text-sm text-muted-foreground">
-          Answer the questionnaire, work through the controls it produces and track readiness. The
-          score is a readiness score, not a legal opinion.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('nav.compliance')}</h1>
+        <p className="text-sm text-muted-foreground">{t('compliance.intro')}</p>
       </div>
 
       {current ? (
         <Card>
           <CardHeader>
             <CardDescription>
-              {open ? 'Current assessment' : 'Latest assessment (archived)'}
+              {open ? t('compliance.currentAssessment') : t('compliance.latestArchived')}
             </CardDescription>
             <CardTitle data-testid="assessment-title">
-              {current.title} · version {current.version}
+              {t('compliance.assessmentTitle', { title: current.title, version: current.version })}
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm">
             <p className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary" data-testid="assessment-status">
-                {current.status.replace('_', ' ').toLowerCase()}
+                {t(`labels.assessmentStatus.${current.status}`)}
               </Badge>
               <span>
-                Catalogue {current.catalogue.framework_code} version {current.catalogue.version}
                 {current.catalogue.effective_at
-                  ? `, effective ${formatDate(current.catalogue.effective_at)}`
-                  : ''}
+                  ? t('compliance.catalogueEffective', {
+                      framework: current.catalogue.framework_code,
+                      version: current.catalogue.version,
+                      date: formatDate(current.catalogue.effective_at),
+                    })
+                  : t('compliance.catalogue', {
+                      framework: current.catalogue.framework_code,
+                      version: current.catalogue.version,
+                    })}
               </span>
             </p>
             <p data-testid="assessment-counts">
-              {current.counts.answered} of {current.counts.questions} questions answered ·{' '}
-              {current.counts.controls} controls · {current.counts.undetermined_controls} not yet
-              determined
+              {t('compliance.counts', {
+                answered: current.counts.answered,
+                questions: current.counts.questions,
+                controls: current.counts.controls,
+                undetermined: current.counts.undetermined_controls,
+              })}
             </p>
             <p className="text-muted-foreground">
-              Source note: {current.catalogue.legal_source_note}
+              {t('compliance.sourceNote', { note: current.catalogue.legal_source_note })}
             </p>
             <div className="flex flex-wrap gap-3">
               <Link className="text-primary underline" href="/compliance/assessment">
-                Questionnaire
+                {t('compliance.questionnaire')}
               </Link>
               <Link className="text-primary underline" href="/compliance/controls">
-                Controls
+                {t('compliance.tabs.controls')}
               </Link>
               <Link className="text-primary underline" href="/compliance/readiness">
-                Readiness
+                {t('compliance.tabs.readiness')}
               </Link>
             </div>
             {open && mayArchive ? <ArchiveButton assessmentId={current.id} /> : null}
@@ -78,28 +89,25 @@ export default async function ComplianceOverview() {
       {!open ? (
         <Card>
           <CardHeader>
-            <CardTitle>Start an assessment</CardTitle>
-            <CardDescription>
-              The assessment is pinned to the catalogue version you choose, so its controls and its
-              readiness figures never change under you.
-            </CardDescription>
+            <CardTitle>{t('compliance.startTitle')}</CardTitle>
+            <CardDescription>{t('compliance.startHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             {catalogues.length === 0 ? (
-              <Alert variant="warning">
-                No approved catalogue is available to start a new assessment. Existing assessments
-                stay readable.
-              </Alert>
+              <Alert variant="warning">{t('compliance.noCatalogueToStart')}</Alert>
             ) : mayStart ? (
               <StartAssessmentForm
                 catalogues={catalogues.map((c) => ({
                   id: c.id,
-                  label: `${c.framework_code} version ${c.version}`,
+                  label: t('compliance.catalogueOption', {
+                    framework: c.framework_code,
+                    version: c.version,
+                  }),
                 }))}
               />
             ) : (
               <p className="text-sm text-muted-foreground" data-testid="no-start-note">
-                Only a privacy officer or client admin can start an assessment.
+                {t('compliance.onlyApproversStart')}
               </p>
             )}
           </CardContent>

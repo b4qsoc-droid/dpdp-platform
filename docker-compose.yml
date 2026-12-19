@@ -84,6 +84,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env}
       AWS_DEFAULT_REGION: ${S3_REGION:-ap-south-1}
       BUCKETS: ${S3_BUCKET_EVIDENCE} ${S3_BUCKET_QUARANTINE} ${S3_BUCKET_REPORTS}
+      QUARANTINE: ${S3_BUCKET_QUARANTINE}
+      APP_ORIGIN: ${APP_BASE_URL:-http://localhost:3000}
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
@@ -96,6 +98,13 @@ services:
             echo "bucket $$b created"
           fi
         done
+        # Browser uploads (M28 documents) PUT to signed URLs in the quarantine bucket from the app's origin.
+        printf '{"CORSRules":[{"AllowedOrigins":["%s"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}' "$$APP_ORIGIN" > /tmp/cors.json
+        if aws --endpoint-url http://objectstore:9000 s3api put-bucket-cors --bucket "$$QUARANTINE" --cors-configuration file:///tmp/cors.json; then
+          echo "CORS set on $$QUARANTINE"
+        else
+          echo "WARNING: could not set CORS on $$QUARANTINE; browser uploads will fail"
+        fi
     restart: 'no'
 
   mailpit:

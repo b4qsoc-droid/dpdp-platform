@@ -18,11 +18,16 @@ import {
   type BuiltReport,
   type ReportRequestParams,
 } from './build.js';
+import { buildDocumentExport } from '../documents/export.js';
 import {
   AUDIT_EXPORT_MAX_DAYS,
+  JOB_KIND_INFO,
   REPORT_KIND_INFO,
   REPORT_KINDS,
+  isDocumentExportKind,
+  jobKindOf,
   kindOfDbType,
+  type JobKind,
   type ReportKind,
 } from './types.js';
 
@@ -226,14 +231,14 @@ export async function getReport(
 
 // ---- Worker side -----------------------------------------------------------------------------
 
-export const reportObjectKey = (tenantId: string, reportId: string, kind: ReportKind): string =>
-  `t/${tenantId}/reports/${reportId}.${REPORT_KIND_INFO[kind].extension}`;
+export const reportObjectKey = (tenantId: string, reportId: string, kind: JobKind): string =>
+  `t/${tenantId}/reports/${reportId}.${JOB_KIND_INFO[kind].extension}`;
 
 export type BeginResult =
   | { run: false; reason: 'not_found' | 'already_done' }
   | {
       run: true;
-      kind: ReportKind;
+      kind: JobKind;
       built: BuiltReport;
       fileName: string;
       contentType: string;
@@ -248,17 +253,34 @@ export async function beginReport(
   await lockKey(db, `report:${reportId}`);
   const row = await db.reportSnapshot.findFirst({
     where: { id: reportId, tenantId: scope.tenantId },
-    select: { id: true, reportType: true, status: true, parameters: true, assessmentId: true },
+    select: {
+      id: true,
+      reportType: true,
+      format: true,
+      status: true,
+      parameters: true,
+      assessmentId: true,
+    },
   });
   if (!row) return { run: false, reason: 'not_found' };
   if (row.status !== 'QUEUED' && row.status !== 'RUNNING')
     return { run: false, reason: 'already_done' };
-  const kind = kindOfDbType(row.reportType);
+  const kind = jobKindOf(row.reportType, row.format);
   if (!kind) return { run: false, reason: 'not_found' };
   await db.reportSnapshot.update({
     where: { tenantId_id: { tenantId: scope.tenantId, id: row.id } },
     data: { status: 'RUNNING' },
   });
+  if (isDocumentExportKind(kind)) {
+    const built = await buildDocumentExport(db, scope, row.parameters, kind, workspaceName);
+    return {
+      run: true,
+      kind,
+      built,
+      fileName: built.fileName,
+      contentType: JOB_KIND_INFO[kind].contentType,
+    };
+  }
   const p = row.parameters as { from?: string | null; to?: string | null };
   const params: ReportRequestParams = {
     from: p.from ?? null,
@@ -276,7 +298,7 @@ export async function beginReport(
 }
 
 export interface CompleteInput {
-  kind: ReportKind;
+  kind: JobKind;
   bucket: string;
   objectKey: string;
   sha256: string;
@@ -293,7 +315,7 @@ export async function completeReport(
   reportId: string,
   input: CompleteInput,
 ): Promise<void> {
-  const info = REPORT_KIND_INFO[input.kind];
+  const info = JOB_KIND_INFO[input.kind];
   const file = await db.fileObject.create({
     data: {
       tenantId: scope.tenantId,

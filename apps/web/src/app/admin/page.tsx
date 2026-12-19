@@ -20,8 +20,12 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 import { TenantStatusBadge } from './status-badge';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Tenants' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.tenants') };
+}
 
 const STATUSES: Schemas['TenantStatus'][] = [
   'PENDING_VERIFICATION',
@@ -49,6 +53,7 @@ export default async function AdminTenantsPage({
     `/api/v1/admin/tenants?${query.toString()}`,
   );
   const page = result.data;
+  const t = await getT();
   const nextQuery = new URLSearchParams();
   if (filter) nextQuery.set('status', filter);
   if (page?.next_cursor) nextQuery.set('cursor', page.next_cursor);
@@ -56,17 +61,14 @@ export default async function AdminTenantsPage({
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Tenants</h1>
-        <p className="text-sm text-muted-foreground">
-          Lifecycle data and counts only. Operators never see a workspace&apos;s content. Opening a
-          workspace needs a support grant approved by its client admin.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('admin.tenants.title')}</h1>
+        <p className="text-sm text-muted-foreground">{t('admin.tenants.intro')}</p>
       </div>
 
       <form method="get" className="flex flex-wrap items-end gap-3">
-        <Field id="status" label="Status">
+        <Field id="status" label={t('controls.col.status')}>
           <Select id="status" name="status" defaultValue={filter ?? ''} className="w-56">
-            <option value="">All statuses</option>
+            <option value="">{t('admin.tenants.allStatuses')}</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -75,17 +77,21 @@ export default async function AdminTenantsPage({
           </Select>
         </Field>
         <Button type="submit" variant="outline">
-          Filter
+          {t('admin.tenants.filter')}
         </Button>
       </form>
 
       {!page ? (
-        <EmptyState title="The tenant list could not be loaded">
-          {result.error?.message ?? 'Try again.'}
+        <EmptyState title={t('admin.tenants.loadFailed')}>
+          {result.error?.message ?? t('admin.tenants.tryAgain')}
         </EmptyState>
       ) : page.data.length === 0 ? (
-        <EmptyState title={filter ? `No ${filter} tenants` : 'No tenants yet'}>
-          Workspaces appear here when a customer creates one.
+        <EmptyState
+          title={
+            filter ? t('admin.tenants.noneWithStatus', { status: filter }) : t('admin.tenants.none')
+          }
+        >
+          {t('admin.tenants.noneHint')}
         </EmptyState>
       ) : (
         <Card>
@@ -93,32 +99,32 @@ export default async function AdminTenantsPage({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Address</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Members</TableHead>
-                  <TableHead>Applications</TableHead>
-                  <TableHead>Created</TableHead>
+                  <TableHead>{t('team.col.name')}</TableHead>
+                  <TableHead>{t('admin.tenants.col.address')}</TableHead>
+                  <TableHead>{t('controls.col.status')}</TableHead>
+                  <TableHead>{t('dashboard.members')}</TableHead>
+                  <TableHead>{t('plan.metricApplications')}</TableHead>
+                  <TableHead>{t('admin.tenants.col.created')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-testid="tenant-rows">
-                {page.data.map((t) => (
-                  <TableRow key={t.id}>
+                {page.data.map((tenant) => (
+                  <TableRow key={tenant.id}>
                     <TableCell>
                       <Link
                         className="font-medium text-primary underline-offset-2 hover:underline"
-                        href={`/admin/tenants/${t.id}`}
+                        href={`/admin/tenants/${tenant.id}`}
                       >
-                        {t.name}
+                        {tenant.name}
                       </Link>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{t.slug}</TableCell>
+                    <TableCell className="font-mono text-xs">{tenant.slug}</TableCell>
                     <TableCell>
-                      <TenantStatusBadge status={t.status} />
+                      <TenantStatusBadge status={tenant.status} />
                     </TableCell>
-                    <TableCell>{t.active_members}</TableCell>
-                    <TableCell>{t.applications}</TableCell>
-                    <TableCell>{formatDate(t.created_at)}</TableCell>
+                    <TableCell>{tenant.active_members}</TableCell>
+                    <TableCell>{tenant.applications}</TableCell>
+                    <TableCell>{formatDate(tenant.created_at)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -131,7 +137,7 @@ export default async function AdminTenantsPage({
           className={buttonVariants({ variant: 'outline' })}
           href={`/admin?${nextQuery.toString()}`}
         >
-          Next page
+          {t('admin.tenants.nextPage')}
         </Link>
       ) : null}
     </div>

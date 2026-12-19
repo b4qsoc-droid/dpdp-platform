@@ -17,22 +17,27 @@ import {
 import type { Metadata } from 'next';
 import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
-import { formatDate, ROLE_LABELS } from '@/lib/format';
+import { formatDate, roleLabel } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { InviteForm } from './invite-form';
 import { RevokeInvitationButton } from './revoke-invitation-button';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Team' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.team') };
+}
 
 export default async function TeamPage() {
   const { membership } = await requireWorkspace();
   const members = await api<Schemas['MemberPage']>('GET', '/api/v1/tenant/members?limit=100');
+  const t = await getT();
   if (!members.data) {
     return (
       <div className="grid gap-4">
-        <h1 className="text-2xl font-semibold">Team</h1>
-        <AccessDenied what="the team list" />
+        <h1 className="text-2xl font-semibold">{t('nav.team')}</h1>
+        <AccessDenied what={t('team.theList')} />
       </div>
     );
   }
@@ -48,18 +53,15 @@ export default async function TeamPage() {
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Team</h1>
-        <p className="text-sm text-muted-foreground">People who can sign in to this workspace.</p>
+        <h1 className="text-2xl font-semibold">{t('nav.team')}</h1>
+        <p className="text-sm text-muted-foreground">{t('team.intro')}</p>
       </div>
 
       {mayManage ? (
         <Card>
           <CardHeader>
-            <CardTitle>Invite someone</CardTitle>
-            <CardDescription>
-              They receive a single-use link by email, valid for 7 days. Scoped access (for example
-              limiting a department owner to one department) is not available yet.
-            </CardDescription>
+            <CardTitle>{t('team.inviteTitle')}</CardTitle>
+            <CardDescription>{t('team.inviteHint')}</CardDescription>
           </CardHeader>
           <CardContent>
             <InviteForm />
@@ -67,22 +69,22 @@ export default async function TeamPage() {
         </Card>
       ) : (
         <p className="text-sm text-muted-foreground" data-testid="no-invite-note">
-          Only a client admin can invite people or revoke invitations.
+          {t('team.onlyAdmin')}
         </p>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Members ({active.length})</CardTitle>
+          <CardTitle>{t('team.members', { count: active.length })}</CardTitle>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Since</TableHead>
+                <TableHead>{t('team.col.name')}</TableHead>
+                <TableHead>{t('team.col.email')}</TableHead>
+                <TableHead>{t('team.col.role')}</TableHead>
+                <TableHead>{t('team.col.since')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody data-testid="member-rows">
@@ -91,7 +93,7 @@ export default async function TeamPage() {
                   <TableCell>{m.user.name}</TableCell>
                   <TableCell>{m.user.email}</TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{ROLE_LABELS[m.role] ?? m.role}</Badge>
+                    <Badge variant="secondary">{roleLabel(t, m.role)}</Badge>
                   </TableCell>
                   <TableCell>{formatDate(m.created_at)}</TableCell>
                 </TableRow>
@@ -103,20 +105,20 @@ export default async function TeamPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Pending invitations ({pending.length})</CardTitle>
+          <CardTitle>{t('team.pending', { count: pending.length })}</CardTitle>
         </CardHeader>
         <CardContent>
           {invitations.data === null ? (
-            <AccessDenied what="the invitation list" />
+            <AccessDenied what={t('team.theInvitations')} />
           ) : pending.length === 0 ? (
-            <EmptyState title="No pending invitations" />
+            <EmptyState title={t('team.noPending')} />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Expires</TableHead>
+                  <TableHead>{t('team.col.email')}</TableHead>
+                  <TableHead>{t('team.col.role')}</TableHead>
+                  <TableHead>{t('team.col.expires')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -124,7 +126,7 @@ export default async function TeamPage() {
                 {pending.map((i) => (
                   <TableRow key={i.id}>
                     <TableCell>{i.email}</TableCell>
-                    <TableCell>{ROLE_LABELS[i.role] ?? i.role}</TableCell>
+                    <TableCell>{roleLabel(t, i.role)}</TableCell>
                     <TableCell>{formatDate(i.expires_at)}</TableCell>
                     <TableCell className="text-right">
                       {mayManage ? <RevokeInvitationButton id={i.id} email={i.email} /> : null}

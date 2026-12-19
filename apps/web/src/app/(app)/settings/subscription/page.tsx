@@ -18,57 +18,59 @@ import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Plan' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('meta.plan') };
+}
 
 export default async function SubscriptionPage() {
   await requireWorkspace();
   const result = await api<Schemas['TenantSubscription']>('GET', '/api/v1/tenant/subscription');
   const sub = result.data;
+  const t = await getT();
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Plan</h1>
-        <p className="text-sm text-muted-foreground">
-          Plans are activated by platform operations. Online payment is not built yet.
-        </p>
+        <h1 className="text-2xl font-semibold">{t('nav.plan')}</h1>
+        <p className="text-sm text-muted-foreground">{t('plan.intro')}</p>
       </div>
       {!sub ? (
-        <AccessDenied what="the plan details" />
+        <AccessDenied what={t('plan.theDetails')} />
       ) : (
         <>
           <Card>
             <CardHeader>
-              <CardDescription>Current plan</CardDescription>
-              <CardTitle>{sub.plan?.name ?? 'No plan'}</CardTitle>
+              <CardDescription>{t('plan.current')}</CardDescription>
+              <CardTitle>{sub.plan?.name ?? t('dashboard.noPlan')}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-1 text-sm">
               <p>
-                Status: <Badge variant={sub.writable ? 'success' : 'warning'}>{sub.status}</Badge>
+                {t('plan.status')}{' '}
+                <Badge variant={sub.writable ? 'success' : 'warning'}>{sub.status}</Badge>
               </p>
-              <p>Started: {formatDate(sub.starts_at)}</p>
-              {sub.trial_ends_at ? <p>Trial ends: {formatDate(sub.trial_ends_at)}</p> : null}
+              <p>{t('plan.started', { date: formatDate(sub.starts_at) })}</p>
+              {sub.trial_ends_at ? (
+                <p>{t('plan.trialEnds', { date: formatDate(sub.trial_ends_at) })}</p>
+              ) : null}
               {sub.current_period_end ? (
-                <p>Paid until: {formatDate(sub.current_period_end)}</p>
+                <p>{t('plan.paidUntil', { date: formatDate(sub.current_period_end) })}</p>
               ) : null}
-              {!sub.writable ? (
-                <p className="text-muted-foreground">
-                  Existing data stays readable; changes are paused until the plan is renewed.
-                </p>
-              ) : null}
+              {!sub.writable ? <p className="text-muted-foreground">{t('plan.paused')}</p> : null}
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Usage</CardTitle>
+              <CardTitle>{t('plan.usage')}</CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Metric</TableHead>
-                    <TableHead>Used</TableHead>
-                    <TableHead>Limit</TableHead>
+                    <TableHead>{t('plan.col.metric')}</TableHead>
+                    <TableHead>{t('plan.col.used')}</TableHead>
+                    <TableHead>{t('plan.col.limit')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -76,8 +78,8 @@ export default async function SubscriptionPage() {
                     <TableRow key={u.metric}>
                       <TableCell>
                         {u.metric === 'users'
-                          ? 'Users (members + pending invitations)'
-                          : 'Applications'}
+                          ? t('plan.metricUsers')
+                          : t('plan.metricApplications')}
                       </TableCell>
                       <TableCell>{u.used}</TableCell>
                       <TableCell>{u.limit}</TableCell>
@@ -89,18 +91,16 @@ export default async function SubscriptionPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Included modules</CardTitle>
-              <CardDescription>
-                What the plan allows. The screens for these modules are not built yet.
-              </CardDescription>
+              <CardTitle>{t('plan.modules')}</CardTitle>
+              <CardDescription>{t('plan.modulesHint')}</CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Feature</TableHead>
-                    <TableHead>Included</TableHead>
-                    <TableHead>Source</TableHead>
+                    <TableHead>{t('plan.col.feature')}</TableHead>
+                    <TableHead>{t('plan.col.included')}</TableHead>
+                    <TableHead>{t('plan.col.source')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -109,7 +109,7 @@ export default async function SubscriptionPage() {
                     .map((e) => (
                       <TableRow key={e.feature_key}>
                         <TableCell>{e.feature_key.replace('module.', '')}</TableCell>
-                        <TableCell>{e.enabled ? 'Yes' : 'No'}</TableCell>
+                        <TableCell>{e.enabled ? t('common.yes') : t('common.no')}</TableCell>
                         <TableCell>{e.source}</TableCell>
                       </TableRow>
                     ))}

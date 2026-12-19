@@ -72,6 +72,11 @@ export const TEMPLATES = {
     body: 'A support access request has not been decided and will lapse within hours. Review it here:\n{link}\n',
     path: '/settings/support-access',
   },
+  document_review_due: {
+    title: 'A document is due for review',
+    body: 'A document you are responsible for in your workspace has reached, or will soon reach, its review date. Open your documents here:\n{link}\n',
+    path: '/documents',
+  },
   workspace_reactivated: {
     title: 'Your workspace was reactivated',
     body: 'Platform operations reactivated your workspace. Changes are possible again. Open it here:\n{link}\n',
