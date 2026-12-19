@@ -5,6 +5,7 @@ import {
   CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -115,6 +116,12 @@ export function createS3Storage(config: StorageConfig): ObjectStorage {
         }),
         { expiresIn: config.signedUrlTtlSeconds },
       );
+    },
+
+    async ping() {
+      for (const Bucket of new Set(Object.values(config.buckets))) {
+        await client.send(new HeadBucketCommand({ Bucket }));
+      }
     },
 
     async head(ref) {

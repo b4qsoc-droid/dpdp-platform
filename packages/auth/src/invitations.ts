@@ -19,6 +19,7 @@ import { z } from 'zod';
 import type { AuthEnv } from './env.js';
 import { HttpError, forbidden, notFound } from './errors.js';
 import { toPage, type PageRequest } from './http.js';
+import { logger } from './log.js';
 import type { Mailer } from './mailer.js';
 import { writeOutboxEvent } from './outbox.js';
 import { MODULES } from './rbac.js';
@@ -237,7 +238,7 @@ export async function inviteUser(
     });
   } catch {
     // Log the request id only: the error text may contain the address.
-    console.error(`[${requestId}] invitation_email_failed`);
+    logger.error('invitation_email_failed', { request_id: requestId });
     throw new HttpError(
       503,
       'email_delivery_failed',

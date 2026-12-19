@@ -1,0 +1,26 @@
+{
+  "_comment": "STAGING reference set. The agreement texts are synthetic markers, NOT legal text. Real text comes from the legal owner as a new set (or new versions); agreement versions are immutable once loaded.",
+  "agreements": [
+    {
+      "type": "TERMS_OF_SERVICE",
+      "version": "staging-1",
+      "title": "Terms of Service (STAGING ONLY - NOT LEGAL TEXT)",
+      "effective_at": "2026-12-18T00:00:00.000Z",
+      "file": "agreements/terms-of-service.txt"
+    },
+    {
+      "type": "PLATFORM_PRIVACY_NOTICE",
+      "version": "staging-1",
+      "title": "Platform Privacy Notice (STAGING ONLY - NOT LEGAL TEXT)",
+      "effective_at": "2026-12-18T00:00:00.000Z",
+      "file": "agreements/platform-privacy-notice.txt"
+    },
+    {
+      "type": "DATA_PROCESSING_AGREEMENT",
+      "version": "staging-1",
+      "title": "Data Processing Agreement (STAGING ONLY - NOT LEGAL TEXT)",
+      "effective_at": "2026-12-18T00:00:00.000Z",
+      "file": "agreements/data-processing-agreement.txt"
+    }
+  ]
+}

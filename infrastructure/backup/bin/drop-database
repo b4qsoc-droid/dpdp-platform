@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Drops a scratch database (a restore drill's). Refuses the live database and anything not named like a scratch copy.
+set -euo pipefail
+target="${1:?usage: drop-database <scratch-database>}"
+[[ "$target" =~ ^[a-z][a-z0-9_]*_restore_[a-z0-9]+$ ]] || { echo "refusing: $target is not a scratch restore database name" >&2; exit 1; }
+[ "$target" != "${PGDATABASE:-}" ] || { echo "refusing to drop the live database" >&2; exit 1; }
+PGUSER="${ADMIN_PGUSER:-$PGUSER}" PGPASSWORD="${ADMIN_PGPASSWORD:-$PGPASSWORD}" \
+  psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$target\" WITH (FORCE)"
+echo "dropped $target"

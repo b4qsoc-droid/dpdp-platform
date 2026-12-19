@@ -1,0 +1,20 @@
+{
+  "name": "@dpdp/logging",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Structured JSON logging with request_id and redaction of personal data, tokens, cookies, keys and S3 credentials. Owner: Developer 1.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

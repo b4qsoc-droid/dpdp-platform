@@ -34,6 +34,7 @@ export function createMemoryStorage(
       [...objects.keys()]
         .filter((k) => k.startsWith(`${bucket}\u0000`))
         .map((k) => k.split('\u0000')[1]!),
+    ping: () => Promise.resolve(),
     put(ref, body) {
       objects.set(id(ref), Uint8Array.from(body));
       return Promise.resolve();
