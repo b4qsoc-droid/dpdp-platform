@@ -11,12 +11,16 @@ import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Grievance' };
-
-const NOT_SHOWN = 'Not recorded, or not shown to your role.';
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('privacy.grievances.grievance') };
+}
 
 export default async function GrievancePage({ params }: { params: Promise<{ id: string }> }) {
+  const t = await getT();
+  const NOT_SHOWN = t('privacy.grievances.notRecordedOrNotShown');
   const { id } = await params;
   const { membership } = await requireWorkspace();
   const res = await api<Schemas['GrievanceDetail']>(
@@ -27,7 +31,7 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
   if (!res.data) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Grievance" />
+        <PageHeader title={t('privacy.grievances.grievance')} />
         <LoadError result={res} what="This grievance" />
       </div>
     );
@@ -41,7 +45,7 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
     <div className="grid gap-6">
       <PageHeader title={g.reference}>
         <Link href="/privacy/grievances" className="text-sm text-primary underline">
-          Back to grievances
+          {t('privacy.grievances.backToGrievances')}
         </Link>
       </PageHeader>
       <Card>
@@ -51,17 +55,30 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
             <Badge variant={statusVariant(g.status)} data-testid="grievance-status">
               {humanize(g.status)}
             </Badge>
-            {g.is_escalated ? <Badge variant="warning">Escalated</Badge> : null}
-            {g.is_overdue ? <Badge variant="destructive">Overdue</Badge> : null}
+            {g.is_escalated ? (
+              <Badge variant="warning">{t('privacy.grievances.escalated')}</Badge>
+            ) : null}
+            {g.is_overdue ? (
+              <Badge variant="destructive">{t('privacy.grievances.overdue')}</Badge>
+            ) : null}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-          <p>Received: {formatDateTime(g.received_at)}</p>
-          <p>Due: {formatDateTime(g.due_at)}</p>
-          <p>Assigned to: {assignee ?? (g.assignee_user_id ? 'A member' : 'Unassigned')}</p>
-          <p>Complainant: {g.complainant_email ?? NOT_SHOWN}</p>
+          <p>
+            {t('privacy.grievances.receivedReceivedAt', {
+              received_at: formatDateTime(g.received_at),
+            })}
+          </p>
+          <p>{t('privacy.grievances.dueDueAt', { due_at: formatDateTime(g.due_at) })}</p>
+          <p>
+            {t('privacy.grievances.assignedToV', {
+              v:
+                assignee ?? (g.assignee_user_id ? t('common.aTeamMember') : t('common.unassigned')),
+            })}
+          </p>
+          <p>{t('privacy.grievances.complainantV', { v: g.complainant_email ?? NOT_SHOWN })}</p>
           <div className="sm:col-span-2">
-            <p className="font-medium">Description</p>
+            <p className="font-medium">{t('privacy.grievances.description')}</p>
             <p className="whitespace-pre-line" data-testid="grievance-description">
               {g.description ?? NOT_SHOWN}
             </p>
@@ -70,7 +87,7 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Actions</CardTitle>
+          <CardTitle>{t('privacy.grievances.actions')}</CardTitle>
         </CardHeader>
         <CardContent>
           {mayUpdate ? (
@@ -84,7 +101,7 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
             />
           ) : (
             <p className="text-sm text-muted-foreground">
-              Your role can read this grievance but not act on it.
+              {t('privacy.grievances.yourRoleCanReadThis')}
             </p>
           )}
         </CardContent>

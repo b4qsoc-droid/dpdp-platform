@@ -22,8 +22,12 @@ import { formatDate } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Rights requests' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('privacy.requests.rightsRequests') };
+}
 
 const STATUSES: Schemas['PrivacyRequestStatus'][] = [
   'RECEIVED',
@@ -50,6 +54,7 @@ export default async function RequestsPage({
 }: {
   searchParams: Promise<{ status?: string; type?: string; overdue?: string; cursor?: string }>;
 }) {
+  const t = await getT();
   const q = await searchParams;
   const { membership } = await requireWorkspace();
   const qs = new URLSearchParams({ limit: '25' });
@@ -68,17 +73,21 @@ export default async function RequestsPage({
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Rights requests"
+        title={t('privacy.requests.rightsRequests')}
         intro={
           membership.role === 'DEPARTMENT_OWNER'
-            ? 'You see only requests assigned to you.'
-            : 'Requests from Data Principals: access, correction, completion, updating, erasure and nomination.'
+            ? t('privacy.requests.youSeeOnlyRequestsAssigned')
+            : t('privacy.requests.requestsFromDataPrincipalsAccess')
         }
       />
-      <form method="get" className="flex flex-wrap items-end gap-3" aria-label="Filter requests">
-        <Field id="f-status" label="Status">
+      <form
+        method="get"
+        className="flex flex-wrap items-end gap-3"
+        aria-label={t('privacy.requests.filterRequests')}
+      >
+        <Field id="f-status" label={t('privacy.requests.status')}>
           <Select id="f-status" name="status" defaultValue={q.status ?? ''}>
-            <option value="">Any</option>
+            <option value="">{t('privacy.requests.any')}</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
                 {humanize(s)}
@@ -86,9 +95,9 @@ export default async function RequestsPage({
             ))}
           </Select>
         </Field>
-        <Field id="f-type" label="Type">
+        <Field id="f-type" label={t('privacy.requests.type')}>
           <Select id="f-type" name="type" defaultValue={q.type ?? ''}>
-            <option value="">Any</option>
+            <option value="">{t('privacy.requests.any')}</option>
             {TYPES.map((s) => (
               <option key={s} value={s}>
                 {humanize(s)}
@@ -96,22 +105,22 @@ export default async function RequestsPage({
             ))}
           </Select>
         </Field>
-        <Field id="f-overdue" label="Deadline">
+        <Field id="f-overdue" label={t('privacy.requests.deadline')}>
           <Select id="f-overdue" name="overdue" defaultValue={q.overdue ?? ''}>
-            <option value="">Any</option>
-            <option value="true">Overdue only</option>
+            <option value="">{t('privacy.requests.any')}</option>
+            <option value="true">{t('privacy.requests.overdueOnly')}</option>
           </Select>
         </Field>
         <Button type="submit" variant="outline">
-          Apply filters
+          {t('privacy.requests.applyFilters')}
         </Button>
       </form>
 
       {!list.data ? (
         <LoadError result={list} what="Rights requests" />
       ) : list.data.data.length === 0 ? (
-        <EmptyState title="No requests match">
-          {'Requests appear here when a Data Principal submits one in the privacy centre.'}
+        <EmptyState title={t('privacy.requests.noRequestsMatch')}>
+          {t('privacy.requests.requestsAppearHereWhenA')}
         </EmptyState>
       ) : (
         <Card>
@@ -119,12 +128,12 @@ export default async function RequestsPage({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Received</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead>Assigned to</TableHead>
+                  <TableHead>{t('privacy.requests.reference')}</TableHead>
+                  <TableHead>{t('privacy.requests.type')}</TableHead>
+                  <TableHead>{t('privacy.requests.status')}</TableHead>
+                  <TableHead>{t('privacy.requests.received')}</TableHead>
+                  <TableHead>{t('privacy.requests.due')}</TableHead>
+                  <TableHead>{t('privacy.requests.assignedTo')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-testid="request-rows">
@@ -138,17 +147,23 @@ export default async function RequestsPage({
                     <TableCell>{humanize(r.type)}</TableCell>
                     <TableCell>
                       <Badge variant={statusVariant(r.status)}>{humanize(r.status)}</Badge>{' '}
-                      {r.is_escalated ? <Badge variant="warning">Escalated</Badge> : null}
+                      {r.is_escalated ? (
+                        <Badge variant="warning">{t('privacy.requests.escalated')}</Badge>
+                      ) : null}
                     </TableCell>
                     <TableCell>{formatDate(r.received_at)}</TableCell>
                     <TableCell>
-                      {r.sla_configured ? formatDate(r.due_at) : 'No deadline set'}{' '}
-                      {r.is_overdue ? <Badge variant="destructive">Overdue</Badge> : null}
+                      {r.sla_configured
+                        ? formatDate(r.due_at)
+                        : t('privacy.requests.noDeadlineSet')}{' '}
+                      {r.is_overdue ? (
+                        <Badge variant="destructive">{t('privacy.requests.overdue')}</Badge>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       {r.assignee_user_id
-                        ? (who.get(r.assignee_user_id) ?? 'A member')
-                        : 'Unassigned'}
+                        ? (who.get(r.assignee_user_id) ?? t('privacy.requests.aMember'))
+                        : t('privacy.requests.unassigned')}
                     </TableCell>
                   </TableRow>
                 ))}

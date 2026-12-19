@@ -1,32 +1,23 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { flattenMessages } from '@dpdp/i18n';
 import { describe, expect, it } from 'vitest';
-import { S } from '../src/lib/portal-strings';
+import en from '../messages/en.json';
 
-function leaves(value: unknown, trail: string, out: [string, unknown][]) {
-  if (typeof value === 'object' && value !== null) {
-    for (const [k, v] of Object.entries(value)) leaves(v, `${trail}.${k}`, out);
-  } else out.push([trail, value]);
-}
+/** The public privacy centre's text lives in the catalogue under `portal.*` (M35). */
+const portal = Object.fromEntries(
+  Object.entries(flattenMessages(en)).filter(([key]) => key.startsWith('portal.')),
+);
 
 describe('portal strings', () => {
-  const all: [string, unknown][] = [];
-  leaves(S, 'S', all);
-
-  it('has only non-empty strings and functions that return non-empty strings', () => {
-    expect(all.length).toBeGreaterThan(80);
-    for (const [name, value] of all) {
-      const text =
-        typeof value === 'function' ? (value as (...a: unknown[]) => unknown)('x', 1, 'y') : value;
-      expect(typeof text, name).toBe('string');
-      expect((text as string).trim().length, name).toBeGreaterThan(0);
-    }
+  it('has only non-empty messages', () => {
+    expect(Object.keys(portal).length).toBeGreaterThan(80);
+    for (const [name, text] of Object.entries(portal))
+      expect(text.trim().length, name).toBeGreaterThan(0);
   });
 
-  it('holds no markup (the pages render strings as text)', () => {
-    for (const [name, value] of all) {
-      if (typeof value === 'string') expect(value, name).not.toMatch(/[<>]/);
-    }
+  it('holds no markup (the pages render these as text)', () => {
+    for (const [name, text] of Object.entries(portal)) expect(text, name).not.toMatch(/[<>]/);
   });
 
   it('names every request and grievance status and type the API can return', () => {
@@ -42,15 +33,14 @@ describe('portal strings', () => {
       'CLOSED',
       'RESOLVED',
       'ESCALATED',
-    ]) {
-      expect(S.me.statuses[s], s).toBeTruthy();
-    }
-    for (const t of ['ACCESS', 'CORRECTION', 'COMPLETION', 'UPDATING', 'ERASURE', 'NOMINATION']) {
-      expect(S.me.requestTypes[t], t).toBeTruthy();
-    }
-    for (const c of ['NOTICE', 'CONSENT', 'RIGHTS_REQUEST', 'DATA_ACCURACY', 'SECURITY', 'OTHER']) {
-      expect(S.me.grievanceCategories[c], c).toBeTruthy();
-    }
+    ])
+      expect(portal[`portal.me.statuses.${s}`], s).toBeTruthy();
+    for (const t of ['ACCESS', 'CORRECTION', 'COMPLETION', 'UPDATING', 'ERASURE', 'NOMINATION'])
+      expect(portal[`portal.me.requestTypes.${t}`], t).toBeTruthy();
+    for (const c of ['NOTICE', 'CONSENT', 'RIGHTS_REQUEST', 'DATA_ACCURACY', 'SECURITY', 'OTHER'])
+      expect(portal[`portal.me.grievanceCategories.${c}`], c).toBeTruthy();
+    for (const d of ['GRANTED', 'DECLINED', 'WITHDRAWN'])
+      expect(portal[`portal.me.consentDecision.${d}`], d).toBeTruthy();
   });
 });
 

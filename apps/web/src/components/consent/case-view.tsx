@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@dpdp/ui';
 import { ApiForm, type FieldDef } from '@/components/consent/api-controls';
 import { formatDateTime } from '@/lib/format';
 import { humanize } from '@/lib/labels';
+import { getT } from '@/i18n/server';
 
 export type CaseKind = 'privacy-requests' | 'grievances';
 
@@ -45,39 +46,45 @@ const OFFER: Record<CaseKind, Record<string, readonly string[]>> = {
 /** A department owner may only start, approve and escalate requests assigned to them. */
 const DEPARTMENT_OWNER_ACTIONS = new Set(['start', 'approve_action', 'escalate']);
 
-const LABEL: Record<string, string> = {
-  verify_identity: 'Verify identity',
-  assign: 'Assign',
-  start: 'Start work',
-  approve_action: 'Approve action',
-  refuse: 'Refuse',
-  respond: 'Send response',
-  resolve: 'Resolve',
-  close: 'Close',
-  reopen: 'Reopen',
-  escalate: 'Escalate',
-};
+type Translate = Awaited<ReturnType<typeof getT>>;
 
-function fieldsFor(action: string, members: { value: string; label: string }[]): FieldDef[] {
+const labels = (t: Translate): Record<string, string> => ({
+  verify_identity: t('privacy.shared.verifyIdentity'),
+  assign: t('privacy.shared.assignAction'),
+  start: t('privacy.shared.startWork'),
+  approve_action: t('privacy.shared.approveAction'),
+  refuse: t('privacy.shared.refuseAction'),
+  respond: t('privacy.shared.sendResponse'),
+  resolve: t('privacy.shared.resolveAction'),
+  close: t('privacy.shared.closeAction'),
+  reopen: t('privacy.shared.reopenAction'),
+  escalate: t('privacy.shared.escalateAction'),
+});
+
+function fieldsFor(
+  t: Translate,
+  action: string,
+  members: { value: string; label: string }[],
+): FieldDef[] {
   switch (action) {
     case 'verify_identity':
       return [
         {
           name: 'method',
-          label: 'How was identity checked?',
+          label: t('privacy.shared.howWasIdentityChecked'),
           type: 'select',
           options: [
-            { value: 'DOCUMENT_REVIEW', label: 'Document review' },
-            { value: 'MANUAL_OTHER', label: 'Other manual check' },
+            { value: 'DOCUMENT_REVIEW', label: t('privacy.shared.documentReview') },
+            { value: 'MANUAL_OTHER', label: t('privacy.shared.otherManualCheck') },
           ],
         },
         {
           name: 'note',
-          label: 'What was reviewed',
+          label: t('privacy.shared.whatWasReviewed'),
           type: 'textarea',
           required: true,
           maxLength: 2000,
-          hint: 'Documents are not uploaded in Phase 1. Describe what you checked, without copying ID numbers.',
+          hint: t('privacy.shared.documentsAreNotUploadedIn'),
         },
       ];
     case 'assign':
@@ -85,16 +92,16 @@ function fieldsFor(action: string, members: { value: string; label: string }[]):
         members.length > 0
           ? {
               name: 'assignee_user_id',
-              label: 'Assign to',
+              label: t('privacy.shared.assignTo'),
               type: 'select',
               required: true,
               options: members,
             }
           : {
               name: 'assignee_user_id',
-              label: 'Assignee user id',
+              label: t('privacy.shared.assigneeUserId'),
               required: true,
-              hint: 'The member list is not available to your role, so enter the user id.',
+              hint: t('privacy.shared.theMemberListIsNot'),
             },
       ];
     case 'approve_action':
@@ -102,7 +109,10 @@ function fieldsFor(action: string, members: { value: string; label: string }[]):
       return [
         {
           name: 'summary',
-          label: action === 'resolve' ? 'Resolution summary' : 'What will be done',
+          label:
+            action === 'resolve'
+              ? t('privacy.shared.resolutionSummary')
+              : t('privacy.shared.whatWillBeDone'),
           type: 'textarea',
           required: true,
           maxLength: action === 'resolve' ? 5000 : 2000,
@@ -112,50 +122,57 @@ function fieldsFor(action: string, members: { value: string; label: string }[]):
       return [
         {
           name: 'reason',
-          label: 'Reason for refusing',
+          label: t('privacy.shared.reasonForRefusing'),
           type: 'textarea',
           required: true,
           minLength: 20,
           maxLength: 2000,
-          hint: 'At least 20 characters. It is recorded in the history.',
+          hint: t('privacy.shared.atLeast20CharactersIt'),
         },
       ];
     case 'respond':
       return [
         {
           name: 'message',
-          label: 'Response to the Data Principal',
+          label: t('privacy.shared.responseToTheDataPrincipal'),
           type: 'textarea',
           required: true,
           maxLength: 5000,
-          hint: 'Shown only in the privacy centre after they verify. The email says only that an update exists.',
+          hint: t('privacy.shared.shownOnlyInThePrivacy'),
         },
       ];
     case 'reopen':
       return [
         {
           name: 'reason',
-          label: 'Reason for reopening',
+          label: t('privacy.shared.reasonForReopening'),
           type: 'textarea',
           required: true,
           maxLength: 2000,
         },
       ];
     case 'escalate':
-      return [{ name: 'reason', label: 'Reason (optional)', type: 'textarea', maxLength: 2000 }];
+      return [
+        {
+          name: 'reason',
+          label: t('privacy.shared.reasonOptional'),
+          type: 'textarea',
+          maxLength: 2000,
+        },
+      ];
     default:
       return [];
   }
 }
 
-const CONFIRM: Record<string, string> = {
-  refuse: 'Refuse this request? The refusal and reason are recorded.',
-  close: 'Close it? Only reopening (with a reason) can undo this.',
-  escalate: 'Escalate? This flags it as escalated and cannot be undone.',
-  approve_action: 'Approve the action? For an erasure request this authorises erasure.',
-};
+const confirms = (t: Translate): Record<string, string> => ({
+  refuse: t('privacy.shared.refuseThisRequestTheRefusal'),
+  close: t('privacy.shared.closeItOnlyReopeningWith'),
+  escalate: t('privacy.shared.escalateConfirm'),
+  approve_action: t('privacy.shared.approveTheActionForAn'),
+});
 
-export function CaseActions({
+export async function CaseActions({
   kind,
   id,
   status,
@@ -170,6 +187,9 @@ export function CaseActions({
   role: string;
   members: { value: string; label: string }[];
 }) {
+  const t = await getT();
+  const LABEL = labels(t);
+  const CONFIRM = confirms(t);
   const allowed = Object.entries(OFFER[kind])
     .filter(([, from]) => from.includes(status))
     .map(([action]) => action)
@@ -178,7 +198,7 @@ export function CaseActions({
   if (allowed.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="no-actions">
-        No action is available to you in this status.
+        {t('privacy.shared.noActionIsAvailableTo')}
       </p>
     );
   }
@@ -191,7 +211,7 @@ export function CaseActions({
             method="PATCH"
             path={`/api/v1/${kind}/${id}`}
             fixed={{ action }}
-            fields={fieldsFor(action, members)}
+            fields={fieldsFor(t, action, members)}
             submit={LABEL[action]!}
             variant={
               action === 'refuse' || action === 'close' || action === 'escalate'
@@ -199,7 +219,7 @@ export function CaseActions({
                 : 'default'
             }
             confirm={CONFIRM[action]}
-            success="Done."
+            success={t('privacy.shared.done')}
             testId={`action-${action}`}
             className="grid gap-3"
           />
@@ -209,15 +229,16 @@ export function CaseActions({
   );
 }
 
-export function CaseTimeline({ events }: { events: Schemas['CaseEvent'][] }) {
+export async function CaseTimeline({ events }: { events: Schemas['CaseEvent'][] }) {
+  const t = await getT();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>History</CardTitle>
+        <CardTitle>{t('privacy.shared.history')}</CardTitle>
       </CardHeader>
       <CardContent>
         {events.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No events yet.</p>
+          <p className="text-sm text-muted-foreground">{t('privacy.shared.noEventsYet')}</p>
         ) : (
           <ol className="grid gap-3" data-testid="timeline">
             {events.map((e) => (
@@ -241,12 +262,13 @@ export function CaseTimeline({ events }: { events: Schemas['CaseEvent'][] }) {
   );
 }
 
-export function CaseCommunications({ items }: { items: Schemas['CaseCommunication'][] }) {
+export async function CaseCommunications({ items }: { items: Schemas['CaseCommunication'][] }) {
+  const t = await getT();
   if (items.length === 0) return null;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Messages</CardTitle>
+        <CardTitle>{t('privacy.shared.messages')}</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">
         {items.map((c) => (
@@ -255,7 +277,7 @@ export function CaseCommunications({ items }: { items: Schemas['CaseCommunicatio
               {humanize(c.direction)} · {formatDateTime(c.occurred_at)} · {c.subject_line}
             </div>
             <p className="mt-1 whitespace-pre-line">
-              {c.body ?? 'The text is not shown to your role.'}
+              {c.body ?? t('privacy.shared.theTextIsNotShown')}
             </p>
           </div>
         ))}

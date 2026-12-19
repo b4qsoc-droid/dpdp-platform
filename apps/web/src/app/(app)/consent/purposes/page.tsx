@@ -259,7 +259,7 @@ export default async function PurposesPage({
                       <TableCell>{humanize(v.lawful_ground)}</TableCell>
                       <TableCell className="text-xs">
                         {v.data_element_ids
-                          .map((id) => elementName.get(id) ?? 'Unknown')
+                          .map((id) => elementName.get(id) ?? t('consent.purposes.unknown'))
                           .join(', ') || '–'}
                       </TableCell>
                       <TableCell>

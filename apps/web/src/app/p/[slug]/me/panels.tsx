@@ -18,7 +18,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { clearSession, portal } from '@/lib/portal-client';
-import { S } from '@/lib/portal-strings';
+import { portalLabel } from '@/lib/portal-label';
+import { useT } from '@/i18n/client';
 
 /** Loads a list; a 401/403 means the session ended or was for another purpose. */
 function useList<T>(slug: string, path: string) {
@@ -43,18 +44,19 @@ function useList<T>(slug: string, path: string) {
 }
 
 function Gate({ state, slug, purpose }: { state: string; slug: string; purpose: string }) {
-  if (state === 'loading') return <p role="status">{S.me.loading}</p>;
+  const t = useT();
+  if (state === 'loading') return <p role="status">{t('portal.me.loading')}</p>;
   if (state === 'ended') {
     return (
       <p data-testid="session-ended">
-        {S.me.sessionEnded}{' '}
+        {t('portal.me.sessionEnded')}{' '}
         <Link className="text-primary underline" href={`/p/${slug}/verify?purpose=${purpose}`}>
-          {S.me.verifyLink}
+          {t('portal.me.verifyLink')}
         </Link>
       </p>
     );
   }
-  if (state === 'failed') return <Alert variant="destructive">{S.me.failed}</Alert>;
+  if (state === 'failed') return <Alert variant="destructive">{t('portal.me.failed')}</Alert>;
   return null;
 }
 
@@ -72,6 +74,7 @@ function Confirm({
   onConfirm: () => void;
   busy: boolean;
 }) {
+  const t = useT();
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
@@ -98,18 +101,27 @@ function Confirm({
           {yes}
         </Button>
         <Button variant="outline" size="sm" onClick={() => setAsking(false)}>
-          {S.me.cancel}
+          {t('portal.me.cancel')}
         </Button>
       </div>
     </div>
   );
 }
 
-const statusLabel = (s: string) => S.me.statuses[s] ?? s;
+const REQUEST_TYPES = ['ACCESS', 'CORRECTION', 'COMPLETION', 'UPDATING', 'ERASURE', 'NOMINATION'];
+const GRIEVANCE_CATEGORIES = [
+  'NOTICE',
+  'CONSENT',
+  'RIGHTS_REQUEST',
+  'DATA_ACCURACY',
+  'SECURITY',
+  'OTHER',
+];
 
 // ---- Consents -----------------------------------------------------------------------------------
 
 export function ConsentsPanel({ slug }: { slug: string }) {
+  const t = useT();
   const { data, state, reload } = useList<Schemas['PortalConsentList']>(slug, 'me/consents');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,10 +138,10 @@ export function ConsentsPanel({ slug }: { slug: string }) {
     );
     setBusy(false);
     if (!res.ok || !res.data) {
-      setError(S.me.errorGeneric);
+      setError(t('portal.me.errorGeneric'));
       return;
     }
-    setMessage(S.me.withdrawn(name, res.data.receipt_id));
+    setMessage(t('portal.me.withdrawn', { name, receipt: res.data.receipt_id }));
     await reload();
   }
 
@@ -142,7 +154,7 @@ export function ConsentsPanel({ slug }: { slug: string }) {
         </Alert>
       ) : null}
       {error ? <Alert variant="destructive">{error}</Alert> : null}
-      {data.data.length === 0 ? <p>{S.me.consentsEmpty}</p> : null}
+      {data.data.length === 0 ? <p>{t('portal.me.consentsEmpty')}</p> : null}
       <ul className="grid gap-3" data-testid="consent-list">
         {data.data.map((c) => (
           <li key={c.purpose_id}>
@@ -151,18 +163,18 @@ export function ConsentsPanel({ slug }: { slug: string }) {
                 <div>
                   <p className="font-medium">{c.purpose_name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {S.me.consentWhen(formatDate(c.decided_at))}
+                    {t('portal.me.consentWhen', { date: formatDate(c.decided_at) })}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <Badge variant={c.decision === 'GRANTED' ? 'success' : 'secondary'}>
-                    {S.me.consentDecision[c.decision] ?? c.decision}
+                    {portalLabel(t, 'portal.me.consentDecision', c.decision)}
                   </Badge>
                   {c.decision === 'GRANTED' ? (
                     <Confirm
-                      label={`${S.me.withdraw}: ${c.purpose_name}`}
-                      question={S.me.withdrawConfirm(c.purpose_name)}
-                      yes={S.me.withdrawYes}
+                      label={`${t('portal.me.withdraw')}: ${c.purpose_name}`}
+                      question={t('portal.me.withdrawConfirm', { name: c.purpose_name })}
+                      yes={t('portal.me.withdrawYes')}
                       busy={busy}
                       onConfirm={() => void withdraw(c.purpose_id, c.purpose_name)}
                     />
@@ -180,6 +192,7 @@ export function ConsentsPanel({ slug }: { slug: string }) {
 // ---- Requests and nominations ---------------------------------------------------------------------
 
 export function RequestsPanel({ slug }: { slug: string }) {
+  const t = useT();
   const list = useList<Schemas['PortalPrivacyRequestList']>(slug, 'me/requests');
   const nominations = useList<Schemas['PortalNominationList']>(slug, 'me/nominations');
   const [type, setType] = useState('ACCESS');
@@ -210,13 +223,13 @@ export function RequestsPanel({ slug }: { slug: string }) {
     if (!res.ok || !res.data) {
       setError(
         res.code === 'active_nomination_exists'
-          ? (res.message ?? S.me.errorGeneric)
-          : S.me.errorGeneric,
+          ? (res.message ?? t('portal.me.errorGeneric'))
+          : t('portal.me.errorGeneric'),
       );
       return;
     }
     formElement.reset();
-    setMessage(S.me.requestSent(res.data.reference));
+    setMessage(t('portal.me.requestSent', { reference: res.data.reference }));
     await Promise.all([list.reload(), nominations.reload()]);
   }
 
@@ -238,9 +251,9 @@ export function RequestsPanel({ slug }: { slug: string }) {
     const res = await portal('POST', slug, `me/nominations/${id}/revoke`);
     setBusy(false);
     if (res.ok) {
-      setMessage(S.me.revoked);
+      setMessage(t('portal.me.revoked'));
       await nominations.reload();
-    } else setError(S.me.errorGeneric);
+    } else setError(t('portal.me.errorGeneric'));
   }
 
   if (!list.data) return <Gate state={list.state} slug={slug} purpose="privacy_request" />;
@@ -248,7 +261,7 @@ export function RequestsPanel({ slug }: { slug: string }) {
     <div className="grid gap-6">
       <Card>
         <CardHeader>
-          <CardTitle>{S.me.requestsTitle}</CardTitle>
+          <CardTitle>{t('portal.me.requestsTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={create} className="grid gap-3 sm:max-w-lg" data-testid="request-form">
@@ -258,16 +271,20 @@ export function RequestsPanel({ slug }: { slug: string }) {
               </Alert>
             ) : null}
             {error ? <Alert variant="destructive">{error}</Alert> : null}
-            <Field id="rtype" label={S.me.requestType}>
+            <Field id="rtype" label={t('portal.me.requestType')}>
               <Select id="rtype" value={type} onChange={(e) => setType(e.target.value)}>
-                {Object.entries(S.me.requestTypes).map(([v, label]) => (
+                {REQUEST_TYPES.map((v) => (
                   <option key={v} value={v}>
-                    {label}
+                    {portalLabel(t, 'portal.me.requestTypes', v)}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field id="rdetails" label={S.me.requestDetails} hint={S.me.requestDetailsHint}>
+            <Field
+              id="rdetails"
+              label={t('portal.me.requestDetails')}
+              hint={t('portal.me.requestDetailsHint')}
+            >
               <Textarea
                 id="rdetails"
                 name="details"
@@ -277,20 +294,20 @@ export function RequestsPanel({ slug }: { slug: string }) {
             </Field>
             {type === 'NOMINATION' ? (
               <>
-                <Field id="nname" label={S.me.nomineeName}>
+                <Field id="nname" label={t('portal.me.nomineeName')}>
                   <Input id="nname" name="nominee_name" required maxLength={200} />
                 </Field>
-                <Field id="ncontact" label={S.me.nomineeContact}>
+                <Field id="ncontact" label={t('portal.me.nomineeContact')}>
                   <Input id="ncontact" name="nominee_contact" required maxLength={254} />
                 </Field>
-                <Field id="nrel" label={S.me.nomineeRelationship}>
+                <Field id="nrel" label={t('portal.me.nomineeRelationship')}>
                   <Input id="nrel" name="nominee_relationship" maxLength={100} />
                 </Field>
               </>
             ) : null}
             <div>
               <Button type="submit" disabled={busy}>
-                {busy ? S.me.sending : S.me.submitRequest}
+                {busy ? t('portal.me.sending') : t('portal.me.submitRequest')}
               </Button>
             </div>
           </form>
@@ -299,9 +316,9 @@ export function RequestsPanel({ slug }: { slug: string }) {
 
       <section aria-labelledby="my-requests" className="grid gap-3">
         <h2 id="my-requests" className="text-lg font-semibold">
-          {S.me.requestsList}
+          {t('portal.me.requestsList')}
         </h2>
-        {list.data.data.length === 0 ? <p>{S.me.requestsEmpty}</p> : null}
+        {list.data.data.length === 0 ? <p>{t('portal.me.requestsEmpty')}</p> : null}
         <ul className="grid gap-3" data-testid="request-list">
           {list.data.data.map((r) => (
             <li key={r.id}>
@@ -310,18 +327,18 @@ export function RequestsPanel({ slug }: { slug: string }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-medium">
-                        {r.reference} · {S.me.requestTypes[r.type] ?? r.type}
+                        {r.reference} · {portalLabel(t, 'portal.me.requestTypes', r.type)}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {S.me.received(formatDate(r.received_at))} ·{' '}
+                        {t('portal.me.received', { date: formatDate(r.received_at) })} ·{' '}
                         {r.sla_configured && r.due_at
-                          ? S.me.due(formatDate(r.due_at))
-                          : S.me.noDeadline}
+                          ? t('portal.me.due', { date: formatDate(r.due_at) })
+                          : t('portal.me.noDeadline')}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant="secondary" data-testid={`status-${r.reference}`}>
-                        {statusLabel(r.status)}
+                        {portalLabel(t, 'portal.me.statuses', r.status)}
                       </Badge>
                       <Button
                         size="sm"
@@ -329,15 +346,16 @@ export function RequestsPanel({ slug }: { slug: string }) {
                         aria-expanded={open?.id === r.id}
                         onClick={() => void view(r.id)}
                       >
-                        {open?.id === r.id ? S.me.hide : S.me.view} {r.reference}
+                        {open?.id === r.id ? t('portal.me.hide') : t('portal.me.view')}{' '}
+                        {r.reference}
                       </Button>
                     </div>
                   </div>
                   {open?.id === r.id ? (
                     <div className="grid gap-2 border-t pt-2" data-testid="request-detail">
-                      <h3 className="text-sm font-medium">{S.me.responses}</h3>
+                      <h3 className="text-sm font-medium">{t('portal.me.responses')}</h3>
                       {open.communications.length === 0 ? (
-                        <p className="text-sm">{S.me.noResponses}</p>
+                        <p className="text-sm">{t('portal.me.noResponses')}</p>
                       ) : (
                         open.communications.map((c) => (
                           <div key={c.id} className="rounded-md bg-muted p-2 text-sm">
@@ -361,10 +379,10 @@ export function RequestsPanel({ slug }: { slug: string }) {
 
       <section aria-labelledby="my-nominee" className="grid gap-3">
         <h2 id="my-nominee" className="text-lg font-semibold">
-          {S.me.nominationsTitle}
+          {t('portal.me.nominationsTitle')}
         </h2>
         {nominations.data && nominations.data.data.length === 0 ? (
-          <p>{S.me.nominationsEmpty}</p>
+          <p>{t('portal.me.nominationsEmpty')}</p>
         ) : null}
         <ul className="grid gap-2" data-testid="nomination-list">
           {(nominations.data?.data ?? []).map((n) => (
@@ -373,14 +391,16 @@ export function RequestsPanel({ slug }: { slug: string }) {
               className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
             >
               <span>
-                {S.me.nomineeLine(n.nominee_name, n.nominee_contact)}{' '}
-                <Badge variant="secondary">{S.me.nominationStatus[n.status] ?? n.status}</Badge>
+                {t('portal.me.nomineeLine', { name: n.nominee_name, contact: n.nominee_contact })}{' '}
+                <Badge variant="secondary">
+                  {portalLabel(t, 'portal.me.nominationStatus', n.status)}
+                </Badge>
               </span>
               {n.status === 'ACTIVE' ? (
                 <Confirm
-                  label={`${S.me.revoke}: ${n.nominee_name}`}
-                  question={S.me.revokeConfirm}
-                  yes={S.me.revokeYes}
+                  label={`${t('portal.me.revoke')}: ${n.nominee_name}`}
+                  question={t('portal.me.revokeConfirm')}
+                  yes={t('portal.me.revokeYes')}
                   busy={busy}
                   onConfirm={() => void revoke(n.id)}
                 />
@@ -396,6 +416,7 @@ export function RequestsPanel({ slug }: { slug: string }) {
 // ---- Grievances -------------------------------------------------------------------------------------
 
 export function GrievancesPanel({ slug }: { slug: string }) {
+  const t = useT();
   const list = useList<Schemas['PortalGrievanceList']>(slug, 'me/grievances');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -414,11 +435,16 @@ export function GrievancesPanel({ slug }: { slug: string }) {
     });
     setBusy(false);
     if (!res.ok || !res.data) {
-      setError(S.me.errorGeneric);
+      setError(t('portal.me.errorGeneric'));
       return;
     }
     formElement.reset();
-    setMessage(S.me.grievanceSent(res.data.reference, formatDate(res.data.due_at)));
+    setMessage(
+      t('portal.me.grievanceSent', {
+        reference: res.data.reference,
+        due: formatDate(res.data.due_at),
+      }),
+    );
     await list.reload();
   }
 
@@ -427,7 +453,7 @@ export function GrievancesPanel({ slug }: { slug: string }) {
     <div className="grid gap-6">
       <Card>
         <CardHeader>
-          <CardTitle>{S.me.grievancesTitle}</CardTitle>
+          <CardTitle>{t('portal.me.grievancesTitle')}</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={create} className="grid gap-3 sm:max-w-lg" data-testid="grievance-form">
@@ -437,21 +463,21 @@ export function GrievancesPanel({ slug }: { slug: string }) {
               </Alert>
             ) : null}
             {error ? <Alert variant="destructive">{error}</Alert> : null}
-            <Field id="gcat" label={S.me.grievanceCategory}>
+            <Field id="gcat" label={t('portal.me.grievanceCategory')}>
               <Select id="gcat" name="category" defaultValue="OTHER">
-                {Object.entries(S.me.grievanceCategories).map(([v, label]) => (
+                {GRIEVANCE_CATEGORIES.map((v) => (
                   <option key={v} value={v}>
-                    {label}
+                    {portalLabel(t, 'portal.me.grievanceCategories', v)}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field id="gdesc" label={S.me.grievanceDescription}>
+            <Field id="gdesc" label={t('portal.me.grievanceDescription')}>
               <Textarea id="gdesc" name="description" required maxLength={5000} />
             </Field>
             <div>
               <Button type="submit" disabled={busy}>
-                {busy ? S.me.sending : S.me.submitGrievance}
+                {busy ? t('portal.me.sending') : t('portal.me.submitGrievance')}
               </Button>
             </div>
           </form>
@@ -459,9 +485,9 @@ export function GrievancesPanel({ slug }: { slug: string }) {
       </Card>
       <section aria-labelledby="my-grievances" className="grid gap-3">
         <h2 id="my-grievances" className="text-lg font-semibold">
-          {S.me.grievancesList}
+          {t('portal.me.grievancesList')}
         </h2>
-        {list.data.data.length === 0 ? <p>{S.me.grievancesEmpty}</p> : null}
+        {list.data.data.length === 0 ? <p>{t('portal.me.grievancesEmpty')}</p> : null}
         <GrievanceList slug={slug} items={list.data.data} />
       </section>
     </div>
@@ -469,6 +495,7 @@ export function GrievancesPanel({ slug }: { slug: string }) {
 }
 
 function GrievanceList({ slug, items }: { slug: string; items: Schemas['PortalGrievance'][] }) {
+  const t = useT();
   const [open, setOpen] = useState<Schemas['PortalGrievanceDetail'] | null>(null);
   async function view(id: string) {
     if (open?.id === id) return setOpen(null);
@@ -484,30 +511,33 @@ function GrievanceList({ slug, items }: { slug: string; items: Schemas['PortalGr
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-medium">
-                    {g.reference} · {S.me.grievanceCategories[g.category ?? 'OTHER'] ?? g.category}
+                    {g.reference} ·{' '}
+                    {portalLabel(t, 'portal.me.grievanceCategories', g.category ?? 'OTHER')}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {S.me.received(formatDate(g.received_at))} ·{' '}
-                    {S.me.grievanceDue(formatDate(g.due_at))}
+                    {t('portal.me.received', { date: formatDate(g.received_at) })} ·{' '}
+                    {t('portal.me.grievanceDue', { date: formatDate(g.due_at) })}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="secondary">{statusLabel(g.status)}</Badge>
+                  <Badge variant="secondary">
+                    {portalLabel(t, 'portal.me.statuses', g.status)}
+                  </Badge>
                   <Button
                     size="sm"
                     variant="outline"
                     aria-expanded={open?.id === g.id}
                     onClick={() => void view(g.id)}
                   >
-                    {open?.id === g.id ? S.me.hide : S.me.view} {g.reference}
+                    {open?.id === g.id ? t('portal.me.hide') : t('portal.me.view')} {g.reference}
                   </Button>
                 </div>
               </div>
               {open?.id === g.id ? (
                 <div className="grid gap-2 border-t pt-2">
-                  <h3 className="text-sm font-medium">{S.me.responses}</h3>
+                  <h3 className="text-sm font-medium">{t('portal.me.responses')}</h3>
                   {open.communications.length === 0 ? (
-                    <p className="text-sm">{S.me.noResponses}</p>
+                    <p className="text-sm">{t('portal.me.noResponses')}</p>
                   ) : (
                     open.communications.map((c) => (
                       <div key={c.id} className="rounded-md bg-muted p-2 text-sm">

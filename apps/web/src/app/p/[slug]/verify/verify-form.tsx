@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
 import { portal, saveSession, type PortalPurpose } from '@/lib/portal-client';
-import { S } from '@/lib/portal-strings';
+import { portalLabel } from '@/lib/portal-label';
+import { useT } from '@/i18n/client';
 
 const MAX_ATTEMPTS = 5; // the server allows 5 tries per code (docs/openapi.yaml, verify/start)
 const TAB: Record<PortalPurpose, string> = {
@@ -21,6 +22,7 @@ export function VerifyForm({
   slug: string;
   initialPurpose: PortalPurpose;
 }) {
+  const t = useT();
   const router = useRouter();
   const [purpose, setPurpose] = useState<PortalPurpose>(initialPurpose);
   const [verificationId, setVerificationId] = useState<string | null>(null);
@@ -55,10 +57,10 @@ export function VerifyForm({
     if (!res.ok || !res.data) {
       setError(
         res.status === 429
-          ? S.verify.rateLimited
+          ? t('portal.verify.rateLimited')
           : res.status === 503
-            ? S.verify.unavailable
-            : S.verify.generic,
+            ? t('portal.verify.unavailable')
+            : t('portal.verify.generic'),
       );
       return;
     }
@@ -82,7 +84,7 @@ export function VerifyForm({
     setBusy(false);
     if (!res.ok || !res.data) {
       setUsed((n) => n + 1);
-      setError(res.status === 429 ? S.verify.rateLimited : S.verify.badCode);
+      setError(res.status === 429 ? t('portal.verify.rateLimited') : t('portal.verify.badCode'));
       return;
     }
     saveSession(slug, {
@@ -97,20 +99,20 @@ export function VerifyForm({
     return (
       <form onSubmit={start} className="grid gap-4 sm:max-w-md" data-testid="verify-start">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
-        <Field id="purpose" label={S.verify.purposeLabel}>
+        <Field id="purpose" label={t('portal.verify.purposeLabel')}>
           <Select
             id="purpose"
             value={purpose}
             onChange={(e) => setPurpose(e.target.value as PortalPurpose)}
           >
-            {(Object.keys(S.verify.purposes) as PortalPurpose[]).map((p) => (
+            {(['manage_consent', 'privacy_request', 'grievance'] as PortalPurpose[]).map((p) => (
               <option key={p} value={p}>
-                {S.verify.purposes[p]}
+                {portalLabel(t, 'portal.verify.purposes', p)}
               </option>
             ))}
           </Select>
         </Field>
-        <Field id="email" label={S.verify.emailLabel} hint={S.verify.emailHint}>
+        <Field id="email" label={t('portal.verify.emailLabel')} hint={t('portal.verify.emailHint')}>
           <Input
             id="email"
             name="email"
@@ -121,10 +123,10 @@ export function VerifyForm({
             aria-describedby="email-hint"
           />
         </Field>
-        <p className="text-xs text-muted-foreground">{S.verify.phoneNote}</p>
+        <p className="text-xs text-muted-foreground">{t('portal.verify.phoneNote')}</p>
         <div>
           <Button type="submit" disabled={busy}>
-            {busy ? S.verify.sending : S.verify.send}
+            {busy ? t('portal.verify.sending') : t('portal.verify.send')}
           </Button>
         </div>
       </form>
@@ -134,20 +136,22 @@ export function VerifyForm({
   return (
     <div className="grid gap-4 sm:max-w-md" data-testid="verify-code">
       <Alert variant="info" data-testid="verify-sent">
-        {S.verify.sentGeneric(minutes)}
+        {t('portal.verify.sentGeneric', { minutes })}
       </Alert>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <p className="text-sm" aria-live="polite" data-testid="verify-status">
         {expired
-          ? S.verify.expired
-          : S.verify.expiresAt(
-              new Date(expiresAt).toLocaleTimeString('en-GB', { timeStyle: 'short' }),
-            )}{' '}
-        {noneLeft ? S.verify.noAttemptsLeft : S.verify.attempts(used, MAX_ATTEMPTS)}
+          ? t('portal.verify.expired')
+          : t('portal.verify.expiresAt', {
+              time: new Date(expiresAt).toLocaleTimeString('en-GB', { timeStyle: 'short' }),
+            })}{' '}
+        {noneLeft
+          ? t('portal.verify.noAttemptsLeft')
+          : t('portal.verify.attempts', { used, max: MAX_ATTEMPTS })}
       </p>
       {!expired && !noneLeft ? (
         <form onSubmit={complete} className="grid gap-4">
-          <Field id="code" label={S.verify.codeLabel} hint={S.verify.codeHint}>
+          <Field id="code" label={t('portal.verify.codeLabel')} hint={t('portal.verify.codeHint')}>
             <Input
               id="code"
               name="code"
@@ -161,14 +165,14 @@ export function VerifyForm({
           </Field>
           <div>
             <Button type="submit" disabled={busy}>
-              {busy ? S.verify.confirming : S.verify.confirm}
+              {busy ? t('portal.verify.confirming') : t('portal.verify.confirm')}
             </Button>
           </div>
         </form>
       ) : null}
       <div>
         <Button variant="outline" onClick={() => setVerificationId(null)}>
-          {S.verify.newCode}
+          {t('portal.verify.newCode')}
         </Button>
       </div>
     </div>

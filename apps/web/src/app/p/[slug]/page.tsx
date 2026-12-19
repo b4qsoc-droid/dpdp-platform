@@ -1,3 +1,4 @@
+import { getT } from '@/i18n/server';
 import {
   Card,
   CardContent,
@@ -7,10 +8,10 @@ import {
   buttonVariants,
 } from '@dpdp/ui';
 import Link from 'next/link';
-import { S } from '@/lib/portal-strings';
 import { getCentre } from './centre';
 
 export default async function PortalHome({ params }: { params: Promise<{ slug: string }> }) {
+  const t = await getT();
   const { slug } = await params;
   const centre = await getCentre(slug);
   const base = `/p/${slug}`;
@@ -21,10 +22,10 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
 
       <section aria-labelledby="notices-h" className="grid gap-2">
         <h2 id="notices-h" className="text-lg font-semibold">
-          {S.home.noticesTitle}
+          {t('portal.home.noticesTitle')}
         </h2>
         {centre.notices.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{S.home.noticesNone}</p>
+          <p className="text-sm text-muted-foreground">{t('portal.home.noticesNone')}</p>
         ) : (
           <ul className="grid gap-2" data-testid="notice-list">
             {centre.notices.map((n) => (
@@ -33,7 +34,7 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
                   {n.title}
                 </Link>{' '}
                 <span className="text-xs text-muted-foreground">
-                  {S.home.noticeMeta(n.locale, n.version)}
+                  {t('portal.home.noticeMeta', { locale: n.locale, version: n.version })}
                 </span>
               </li>
             ))}
@@ -43,15 +44,15 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
 
       <section aria-labelledby="actions-h" className="grid gap-3">
         <h2 id="actions-h" className="text-lg font-semibold">
-          {S.home.actionsTitle}
+          {t('portal.home.actionsTitle')}
         </h2>
-        <p className="text-sm text-muted-foreground">{S.home.verifyNote}</p>
+        <p className="text-sm text-muted-foreground">{t('portal.home.verifyNote')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           {(
             [
-              ['manage_consent', S.navConsent, S.home.consentCard],
-              ['privacy_request', S.navRequest, S.home.requestCard],
-              ['grievance', S.navGrievance, S.home.grievanceCard],
+              ['manage_consent', t('portal.navConsent'), t('portal.home.consentCard')],
+              ['privacy_request', t('portal.navRequest'), t('portal.home.requestCard')],
+              ['grievance', t('portal.navGrievance'), t('portal.home.grievanceCard')],
             ] as const
           ).map(([purpose, title, text]) => (
             <Card key={purpose}>
@@ -71,20 +72,20 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
           ))}
         </div>
         <p className="text-sm text-muted-foreground">
-          {S.home.grievanceSla(centre.grievance_sla_days)}
+          {t('portal.home.grievanceSla', { days: centre.grievance_sla_days })}
         </p>
       </section>
 
       <section aria-labelledby="contact-h" className="grid gap-1 text-sm">
         <h2 id="contact-h" className="text-lg font-semibold">
-          {S.home.contactTitle}
+          {t('portal.home.contactTitle')}
         </h2>
         {c.name || c.email || c.phone ? (
           <p data-testid="privacy-contact">
             {[c.name, c.email, c.phone].filter(Boolean).join(' · ')}
           </p>
         ) : (
-          <p>{S.home.contactNone}</p>
+          <p>{t('portal.home.contactNone')}</p>
         )}
       </section>
     </div>

@@ -9,15 +9,20 @@ import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Privacy centre' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('privacy.centre.privacyCentre') };
+}
 
 export default async function PrivacyCentreSettingsPage() {
+  const t = await getT();
   const { membership } = await requireWorkspace();
   if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Privacy centre" />
+        <PageHeader title={t('privacy.centre.privacyCentre')} />
         <AccessDenied what="privacy centre settings" />
       </div>
     );
@@ -27,7 +32,7 @@ export default async function PrivacyCentreSettingsPage() {
   if (!res.data && res.status !== 404) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Privacy centre" />
+        <PageHeader title={t('privacy.centre.privacyCentre')} />
         <LoadError result={res} what="The privacy centre settings" />
       </div>
     );
@@ -43,35 +48,36 @@ export default async function PrivacyCentreSettingsPage() {
   const created = res.data !== null;
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="Privacy centre"
-        intro="The public page where people read your notices, manage consent, make requests and raise grievances."
-      />
+      <PageHeader title={t('privacy.centre.privacyCentre')} intro={t('privacy.centre.intro')} />
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
-            Status
+            {t('privacy.centre.status')}
             <Badge variant={c.is_published ? 'success' : 'secondary'} data-testid="centre-status">
-              {c.is_published ? 'Published' : 'Not published'}
+              {c.is_published ? t('privacy.centre.published') : t('privacy.centre.notPublished')}
             </Badge>
           </CardTitle>
           <CardDescription>
-            {c.is_published ? (
-              <>
-                Live at{' '}
-                <Link className="text-primary underline" href={`/p/${c.slug}`}>
-                  /p/{c.slug}
-                </Link>{' '}
-                since {formatDateTime(c.published_at)}.
-              </>
-            ) : (
-              'Not visible to the public. Publishing needs a privacy contact (name and email) and at least one published notice.'
-            )}
+            {c.is_published
+              ? t.rich(
+                  'privacy.centre.liveAt',
+                  {
+                    link: (chunks) => (
+                      <Link className="text-primary underline" href={`/p/${c.slug}`}>
+                        {chunks}
+                      </Link>
+                    ),
+                  },
+                  { path: `/p/${c.slug}`, since: formatDateTime(c.published_at) },
+                )
+              : t('privacy.centre.notVisibleToThePublic')}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {!created ? (
-            <p className="text-sm text-muted-foreground">Save the settings first, then publish.</p>
+            <p className="text-sm text-muted-foreground">
+              {t('privacy.centre.saveTheSettingsFirstThen')}
+            </p>
           ) : c.is_published ? (
             <ActionButton
               path="/api/v1/privacy-centre/unpublish"
@@ -94,11 +100,8 @@ export default async function PrivacyCentreSettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Settings</CardTitle>
-          <CardDescription>
-            Only two colours can be set. A logo cannot be shown yet: the platform has no public file
-            address for it in Phase 1.
-          </CardDescription>
+          <CardTitle>{t('privacy.centre.settings')}</CardTitle>
+          <CardDescription>{t('privacy.centre.onlyTwoColoursCanBe')}</CardDescription>
         </CardHeader>
         <CardContent>
           <ApiForm
@@ -111,16 +114,16 @@ export default async function PrivacyCentreSettingsPage() {
             fields={[
               {
                 name: 'slug',
-                label: 'Address (slug)',
+                label: t('privacy.centre.addressSlug'),
                 required: true,
                 minLength: 3,
                 maxLength: 40,
                 defaultValue: c.slug,
-                hint: 'Lower-case letters, digits and hyphens. It cannot change while published.',
+                hint: t('privacy.centre.lowerCaseLettersDigitsAnd'),
               },
               {
                 name: 'display_name',
-                label: 'Display name',
+                label: t('privacy.centre.displayName'),
                 required: true,
                 minLength: 2,
                 maxLength: 120,
@@ -128,13 +131,13 @@ export default async function PrivacyCentreSettingsPage() {
               },
               {
                 name: 'branding.primary_color',
-                label: 'Primary colour (optional)',
+                label: t('privacy.centre.primaryColourOptional'),
                 defaultValue: c.branding.primary_color ?? '',
-                hint: 'Six-digit hex such as #1f4e79. Pick one with enough contrast against white.',
+                hint: t('privacy.centre.sixDigitHexSuchAs'),
               },
               {
                 name: 'branding.accent_color',
-                label: 'Accent colour (optional)',
+                label: t('privacy.centre.accentColourOptional'),
                 defaultValue: c.branding.accent_color ?? '',
               },
             ]}

@@ -1,8 +1,11 @@
+import { getT } from '@/i18n/server';
 import type { Metadata } from 'next';
-import { S } from '@/lib/portal-strings';
 import { Me } from './me';
 
-export const metadata: Metadata = { title: S.me.title };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('portal.me.title') };
+}
 
 export default async function MePage({
   params,

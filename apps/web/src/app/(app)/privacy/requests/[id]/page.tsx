@@ -11,12 +11,16 @@ import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Rights request' };
-
-const NOT_SHOWN = 'Not recorded, or not shown to your role.';
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('privacy.requests.rightsRequest') };
+}
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = await getT();
+  const NOT_SHOWN = t('privacy.requests.notRecordedOrNotShown');
   const { id } = await params;
   const { membership } = await requireWorkspace();
   const res = await api<Schemas['PrivacyRequestDetail']>(
@@ -27,7 +31,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   if (!res.data) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Rights request" />
+        <PageHeader title={t('privacy.requests.rightsRequest')} />
         <LoadError result={res} what="This request" />
       </div>
     );
@@ -41,7 +45,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
     <div className="grid gap-6">
       <PageHeader title={r.reference}>
         <Link href="/privacy/requests" className="text-sm text-primary underline">
-          Back to requests
+          {t('privacy.requests.backToRequests')}
         </Link>
       </PageHeader>
       <Card>
@@ -51,34 +55,51 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             <Badge variant={statusVariant(r.status)} data-testid="request-status">
               {humanize(r.status)}
             </Badge>
-            {r.is_escalated ? <Badge variant="warning">Escalated</Badge> : null}
-            {r.is_overdue ? <Badge variant="destructive">Overdue</Badge> : null}
+            {r.is_escalated ? (
+              <Badge variant="warning">{t('privacy.requests.escalated')}</Badge>
+            ) : null}
+            {r.is_overdue ? (
+              <Badge variant="destructive">{t('privacy.requests.overdue')}</Badge>
+            ) : null}
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-          <p>Channel: {humanize(r.channel)}</p>
-          <p>Received: {formatDateTime(r.received_at)}</p>
-          <p>Due: {r.sla_configured ? formatDate(r.due_at) : 'No response period is configured'}</p>
-          <p>Assigned to: {assignee ?? (r.assignee_user_id ? 'A member' : 'Unassigned')}</p>
-          <p>Requester: {r.requester.name ?? NOT_SHOWN}</p>
-          <p>Email: {r.requester.email ?? NOT_SHOWN}</p>
-          <p>Phone: {r.requester.phone ?? '–'}</p>
-          <p>Reopened {r.reopen_count} time(s)</p>
+          <p>{t('privacy.requests.channelChannel', { channel: humanize(r.channel) })}</p>
+          <p>
+            {t('privacy.requests.receivedReceivedAt', {
+              received_at: formatDateTime(r.received_at),
+            })}
+          </p>
+          <p>
+            {t('privacy.requests.dueV', {
+              v: r.sla_configured ? formatDate(r.due_at) : t('privacy.requests.noResponsePeriod'),
+            })}
+          </p>
+          <p>
+            {t('privacy.requests.assignedToV', {
+              v:
+                assignee ?? (r.assignee_user_id ? t('common.aTeamMember') : t('common.unassigned')),
+            })}
+          </p>
+          <p>{t('privacy.requests.requesterV', { v: r.requester.name ?? NOT_SHOWN })}</p>
+          <p>{t('privacy.requests.emailV', { v: r.requester.email ?? NOT_SHOWN })}</p>
+          <p>{t('privacy.requests.phoneV', { v: r.requester.phone ?? '–' })}</p>
+          <p>{t('privacy.requests.reopenedReopenCountTimeS', { reopen_count: r.reopen_count })}</p>
           <div className="sm:col-span-2">
-            <p className="font-medium">What they asked</p>
+            <p className="font-medium">{t('privacy.requests.whatTheyAsked')}</p>
             <p className="whitespace-pre-line" data-testid="request-details">
               {r.details ?? NOT_SHOWN}
             </p>
           </div>
           {r.refusal_reason ? (
             <div className="sm:col-span-2">
-              <p className="font-medium">Reason for refusing</p>
+              <p className="font-medium">{t('privacy.requests.reasonForRefusing')}</p>
               <p className="whitespace-pre-line">{r.refusal_reason}</p>
             </div>
           ) : null}
           {r.identity_verifications.length > 0 ? (
             <div className="sm:col-span-2">
-              <p className="font-medium">Identity checks</p>
+              <p className="font-medium">{t('privacy.requests.identityChecks')}</p>
               <ul className="list-disc pl-5">
                 {r.identity_verifications.map((v) => (
                   <li key={v.id}>
@@ -94,7 +115,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
       <Card>
         <CardHeader>
-          <CardTitle>Actions</CardTitle>
+          <CardTitle>{t('privacy.requests.actions')}</CardTitle>
         </CardHeader>
         <CardContent>
           {mayUpdate ? (
@@ -108,12 +129,11 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             />
           ) : (
             <p className="text-sm text-muted-foreground">
-              Your role can read this request but not act on it.
+              {t('privacy.requests.yourRoleCanReadThis')}
             </p>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            Erasure is carried out by the erasure workflow after approval; approving here records
-            the decision and notifies it, it does not delete data by itself.
+            {t('privacy.requests.erasureIsCarriedOutBy')}
           </p>
         </CardContent>
       </Card>
