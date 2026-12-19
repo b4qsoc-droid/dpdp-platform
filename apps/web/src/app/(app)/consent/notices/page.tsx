@@ -24,8 +24,12 @@ import { formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Notices' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.notices.notices') };
+}
 
 const CHANNELS: Schemas['NoticeChannel'][] = [
   'WEB',
@@ -42,6 +46,7 @@ export default async function NoticesPage({
 }: {
   searchParams: Promise<{ cursor?: string }>;
 }) {
+  const t = await getT();
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
   const list = await api<Schemas['NoticePage']>(
@@ -51,7 +56,7 @@ export default async function NoticesPage({
   if (!list.data) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Notices" />
+        <PageHeader title={t('consent.notices.notices')} />
         <LoadError result={list} what="Notices" />
       </div>
     );
@@ -63,13 +68,13 @@ export default async function NoticesPage({
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Notices"
+        title={t('consent.notices.notices')}
         intro="What you tell people before you ask for consent. A version is drafted, approved, then published; a published version never changes, a new version replaces it."
       />
       {mayCreate ? (
         <Card>
           <CardHeader>
-            <CardTitle>Create a notice</CardTitle>
+            <CardTitle>{t('consent.notices.createANotice')}</CardTitle>
           </CardHeader>
           <CardContent>
             <ApiForm
@@ -77,10 +82,16 @@ export default async function NoticesPage({
               submit="Create notice"
               success="Notice created. Add its first version."
               fields={[
-                { name: 'name', label: 'Name', required: true, minLength: 2, maxLength: 160 },
+                {
+                  name: 'name',
+                  label: t('consent.notices.name'),
+                  required: true,
+                  minLength: 2,
+                  maxLength: 160,
+                },
                 {
                   name: 'channel',
-                  label: 'Channel',
+                  label: t('consent.notices.channel'),
                   type: 'select',
                   defaultValue: 'WEB',
                   options: CHANNELS.map((c) => ({ value: c, label: humanize(c) })),
@@ -89,10 +100,10 @@ export default async function NoticesPage({
                   ? [
                       {
                         name: 'application_id',
-                        label: 'Application (optional)',
+                        label: t('consent.notices.applicationOptional'),
                         type: 'select' as const,
                         options: [
-                          { value: '', label: 'None' },
+                          { value: '', label: t('consent.notices.none') },
                           ...apps.data.data.map((a) => ({ value: a.id, label: a.name })),
                         ],
                       },
@@ -105,7 +116,9 @@ export default async function NoticesPage({
       ) : null}
 
       {list.data.data.length === 0 ? (
-        <EmptyState title="No notices yet">{'Create one, then add a version.'}</EmptyState>
+        <EmptyState title={t('consent.notices.noNoticesYet')}>
+          {t('consent.notices.createOneThenAddA')}
+        </EmptyState>
       ) : null}
 
       {list.data.data.map((n) => (
@@ -114,7 +127,9 @@ export default async function NoticesPage({
             <CardTitle className="flex flex-wrap items-center gap-2">
               {n.name}
               <Badge variant="outline">{humanize(n.channel)}</Badge>
-              {n.is_legacy_notice ? <Badge variant="secondary">Legacy</Badge> : null}
+              {n.is_legacy_notice ? (
+                <Badge variant="secondary">{t('consent.notices.legacy')}</Badge>
+              ) : null}
             </CardTitle>
             <CardDescription>
               {mayCreate ? (
@@ -122,23 +137,23 @@ export default async function NoticesPage({
                   href={`/consent/notices/${n.id}/versions/new`}
                   className={buttonVariants({ variant: 'outline', size: 'sm' })}
                 >
-                  New version
+                  {t('consent.notices.newVersion')}
                 </Link>
               ) : null}
             </CardDescription>
           </CardHeader>
           <CardContent>
             {n.versions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No versions yet.</p>
+              <p className="text-sm text-muted-foreground">{t('consent.notices.noVersionsYet')}</p>
             ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Locale</TableHead>
-                    <TableHead>Version</TableHead>
-                    <TableHead>Title</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Hash</TableHead>
+                    <TableHead>{t('consent.notices.locale')}</TableHead>
+                    <TableHead>{t('consent.notices.version')}</TableHead>
+                    <TableHead>{t('consent.notices.title')}</TableHead>
+                    <TableHead>{t('consent.notices.status')}</TableHead>
+                    <TableHead>{t('consent.notices.hash')}</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>
@@ -146,7 +161,7 @@ export default async function NoticesPage({
                   {n.versions.map((v) => (
                     <TableRow key={v.id}>
                       <TableCell>{v.locale}</TableCell>
-                      <TableCell>v{v.version}</TableCell>
+                      <TableCell>{t('consent.notices.vVersion', { version: v.version })}</TableCell>
                       <TableCell>
                         <Link
                           className="text-primary underline"

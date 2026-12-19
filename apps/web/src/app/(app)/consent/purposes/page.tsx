@@ -22,8 +22,12 @@ import { formatDate } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Purposes' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.purposes.purposes') };
+}
 
 const CLAUSES: Schemas['LegitimateUseClause'][] = [
   'S7_A',
@@ -37,18 +41,21 @@ const CLAUSES: Schemas['LegitimateUseClause'][] = [
   'S7_I',
 ];
 
-const GROUNDS = [
-  { value: 'CONSENT', label: 'Consent' },
-  { value: 'LEGITIMATE_USE', label: 'Legitimate use' },
+type Translate = Awaited<ReturnType<typeof getT>>;
+
+const grounds = (t: Translate) => [
+  { value: 'CONSENT', label: t('consent.purposes.consent') },
+  { value: 'LEGITIMATE_USE', label: t('consent.purposes.legitimateUse') },
 ];
 
 const purposeFields = (
+  t: Translate,
   elements: { value: string; label: string }[],
   v?: Schemas['PurposeVersion'],
 ): FieldDef[] => [
   {
     name: 'name',
-    label: 'Name',
+    label: t('consent.purposes.name'),
     required: !v,
     minLength: 2,
     maxLength: 160,
@@ -56,7 +63,7 @@ const purposeFields = (
   },
   {
     name: 'description',
-    label: 'Description',
+    label: t('consent.purposes.description'),
     type: 'textarea',
     required: !v,
     minLength: 2,
@@ -65,39 +72,42 @@ const purposeFields = (
   },
   {
     name: 'lawful_ground',
-    label: 'Lawful ground',
+    label: t('consent.purposes.lawfulGround'),
     type: 'select',
-    options: GROUNDS,
+    options: grounds(t),
     defaultValue: v?.lawful_ground ?? 'CONSENT',
   },
   {
     name: 'legitimate_use_clause',
-    label: 'Section 7 clause (legitimate use only)',
+    label: t('consent.purposes.section7ClauseLegitimateUse'),
     type: 'select',
     options: [
-      { value: '', label: 'Not applicable' },
-      ...CLAUSES.map((c) => ({ value: c, label: c.replace('S7_', 'Section 7(') + ')' })),
+      { value: '', label: t('consent.purposes.notApplicable') },
+      ...CLAUSES.map((c) => ({
+        value: c,
+        label: t('consent.purposes.clause', { clause: c.replace('S7_', '') }),
+      })),
     ],
     defaultValue: v?.legitimate_use_clause ?? '',
-    hint: 'Your legal owner confirms the clause. The platform does not decide whether it applies.',
+    hint: t('consent.purposes.yourLegalOwnerConfirmsThe'),
   },
   {
     name: 'ground_rationale',
-    label: 'Rationale (legitimate use only)',
+    label: t('consent.purposes.rationaleLegitimateUseOnly'),
     type: 'textarea',
     maxLength: 2000,
     defaultValue: v?.ground_rationale ?? '',
   },
   {
     name: 'data_element_ids',
-    label: 'Personal data used',
+    label: t('consent.purposes.personalDataUsed'),
     type: 'checkboxes',
     options: elements,
     defaultValue: v?.data_element_ids ?? [],
   },
   {
     name: 'retention_summary',
-    label: 'Retention (summary, optional)',
+    label: t('consent.purposes.retentionSummaryOptional'),
     maxLength: 1000,
     defaultValue: v?.retention_summary ?? '',
   },
@@ -108,6 +118,7 @@ export default async function PurposesPage({
 }: {
   searchParams: Promise<{ cursor?: string }>;
 }) {
+  const t = await getT();
   const { cursor } = await searchParams;
   const { me, membership } = await requireWorkspace();
   const [purposes, elements] = await Promise.all([
@@ -120,7 +131,7 @@ export default async function PurposesPage({
   if (!purposes.data || !elements.data) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Purposes" />
+        <PageHeader title={t('consent.purposes.purposes')} />
         <LoadError result={purposes.data ? elements : purposes} what="Purposes" />
       </div>
     );
@@ -135,18 +146,20 @@ export default async function PurposesPage({
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Purposes"
+        title={t('consent.purposes.purposes')}
         intro="Why you process personal data. A purpose version must be approved by a different person before a notice can list it."
       />
 
       <Card>
         <CardHeader>
-          <CardTitle>Personal data elements</CardTitle>
-          <CardDescription>The kinds of data your purposes use.</CardDescription>
+          <CardTitle>{t('consent.purposes.personalDataElements')}</CardTitle>
+          <CardDescription>{t('consent.purposes.theKindsOfDataYour')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           {elements.data.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">None yet. Add at least one.</p>
+            <p className="text-sm text-muted-foreground">
+              {t('consent.purposes.noneYetAddAtLeast')}
+            </p>
           ) : (
             <ul className="flex flex-wrap gap-2" data-testid="data-elements">
               {elements.data.data.map((e) => (
@@ -162,8 +175,18 @@ export default async function PurposesPage({
               submit="Add data element"
               success="Data element added."
               fields={[
-                { name: 'name', label: 'Name', required: true, minLength: 2, maxLength: 120 },
-                { name: 'description', label: 'Description (optional)', maxLength: 500 },
+                {
+                  name: 'name',
+                  label: t('consent.purposes.name'),
+                  required: true,
+                  minLength: 2,
+                  maxLength: 120,
+                },
+                {
+                  name: 'description',
+                  label: t('consent.purposes.descriptionOptional'),
+                  maxLength: 500,
+                },
               ]}
             />
           ) : null}
@@ -173,7 +196,7 @@ export default async function PurposesPage({
       {mayCreate ? (
         <Card>
           <CardHeader>
-            <CardTitle>Create a purpose</CardTitle>
+            <CardTitle>{t('consent.purposes.createAPurpose')}</CardTitle>
           </CardHeader>
           <CardContent>
             <ApiForm
@@ -181,15 +204,15 @@ export default async function PurposesPage({
               submit="Create purpose"
               success="Purpose created as a draft (version 1)."
               testId="create-purpose"
-              errors={{ purpose_key_exists: 'A purpose with this key already exists.' }}
+              errors={{ purpose_key_exists: t('consent.purposes.aPurposeWithThisKey') }}
               fields={[
                 {
                   name: 'key',
-                  label: 'Key',
+                  label: t('consent.purposes.key'),
                   required: true,
-                  hint: 'Lower-case letters, digits and underscores, starting with a letter. Cannot be changed.',
+                  hint: t('consent.purposes.lowerCaseLettersDigitsAnd'),
                 },
-                ...purposeFields(elementOptions),
+                ...purposeFields(t, elementOptions),
               ]}
             />
           </CardContent>
@@ -197,7 +220,9 @@ export default async function PurposesPage({
       ) : null}
 
       {purposes.data.data.length === 0 ? (
-        <EmptyState title="No purposes yet">{'Create the first one above.'}</EmptyState>
+        <EmptyState title={t('consent.purposes.noPurposesYet')}>
+          {t('consent.purposes.createTheFirstOneAbove')}
+        </EmptyState>
       ) : null}
 
       {purposes.data.data.map((p) => {
@@ -210,23 +235,27 @@ export default async function PurposesPage({
                 <code className="text-xs font-normal">{p.key}</code>
                 <Badge variant={statusVariant(p.status)}>{humanize(p.status)}</Badge>
               </CardTitle>
-              <CardDescription>Created {formatDate(p.created_at)}</CardDescription>
+              <CardDescription>
+                {t('consent.purposes.createdCreatedAt', { created_at: formatDate(p.created_at) })}
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Version</TableHead>
-                    <TableHead>Ground</TableHead>
-                    <TableHead>Data</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>{t('consent.purposes.version')}</TableHead>
+                    <TableHead>{t('consent.purposes.ground')}</TableHead>
+                    <TableHead>{t('consent.purposes.data')}</TableHead>
+                    <TableHead>{t('consent.purposes.status')}</TableHead>
                     <TableHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {p.versions.map((v) => (
                     <TableRow key={v.id}>
-                      <TableCell>v{v.version}</TableCell>
+                      <TableCell>
+                        {t('consent.purposes.vVersion', { version: v.version })}
+                      </TableCell>
                       <TableCell>{humanize(v.lawful_ground)}</TableCell>
                       <TableCell className="text-xs">
                         {v.data_element_ids
@@ -250,7 +279,7 @@ export default async function PurposesPage({
                           {v.status === 'PENDING_APPROVAL' && mayApprove ? (
                             v.created_by_id === me.user.id ? (
                               <span className="text-xs text-muted-foreground">
-                                Another person must approve this.
+                                {t('consent.purposes.anotherPersonMustApproveThis')}
                               </span>
                             ) : (
                               <ActionButton
@@ -270,13 +299,18 @@ export default async function PurposesPage({
 
               {latest?.ground_rationale ? (
                 <p className="text-sm text-muted-foreground">
-                  Rationale (v{latest.version}): {latest.ground_rationale}
+                  {t('consent.purposes.rationaleVVersionGroundRationale', {
+                    version: latest.version,
+                    ground_rationale: latest.ground_rationale,
+                  })}
                 </p>
               ) : null}
 
               {p.status === 'ACTIVE' && mayCreate ? (
                 <details className="rounded-md border p-3">
-                  <summary className="cursor-pointer text-sm font-medium">New version</summary>
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {t('consent.purposes.newVersion')}
+                  </summary>
                   <div className="mt-3">
                     <ApiForm
                       path={`/api/v1/purposes/${p.id}/versions`}
@@ -284,7 +318,7 @@ export default async function PurposesPage({
                       success="New draft version created."
                       testId={`new-version-${p.key}`}
                       keepValues
-                      fields={purposeFields(elementOptions, latest)}
+                      fields={purposeFields(t, elementOptions, latest)}
                     />
                   </div>
                 </details>

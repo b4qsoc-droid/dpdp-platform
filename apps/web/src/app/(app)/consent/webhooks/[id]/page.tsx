@@ -24,8 +24,12 @@ import { formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Webhook deliveries' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.webhooks.webhookDeliveries') };
+}
 
 export default async function WebhookDeliveriesPage({
   params,
@@ -34,13 +38,14 @@ export default async function WebhookDeliveriesPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ cursor?: string }>;
 }) {
+  const t = await getT();
   const { id } = await params;
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
   if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Webhook deliveries" />
+        <PageHeader title={t('consent.webhooks.webhookDeliveries')} />
         <AccessDenied what="webhooks" />
       </div>
     );
@@ -59,30 +64,30 @@ export default async function WebhookDeliveriesPage({
   }
   return (
     <div className="grid gap-6">
-      <PageHeader title="Delivery log">
+      <PageHeader title={t('consent.webhooks.deliveryLog')}>
         <Link href="/consent/webhooks" className="text-sm text-primary underline">
-          Back to webhooks
+          {t('consent.webhooks.backToWebhooks')}
         </Link>
       </PageHeader>
       <p className="break-all text-sm text-muted-foreground">{hook.data.url}</p>
       <Card>
         <CardHeader>
-          <CardTitle>Deliveries</CardTitle>
+          <CardTitle>{t('consent.webhooks.deliveries')}</CardTitle>
         </CardHeader>
         <CardContent>
           {deliveries.data.data.length === 0 ? (
-            <EmptyState title="Nothing delivered yet">
-              {'Send a test from the webhook list, or wait for an event.'}
+            <EmptyState title={t('consent.webhooks.nothingDeliveredYet')}>
+              {t('consent.webhooks.sendATestFromThe')}
             </EmptyState>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Event</TableHead>
-                  <TableHead>Attempt</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Response</TableHead>
-                  <TableHead>When</TableHead>
+                  <TableHead>{t('consent.webhooks.event')}</TableHead>
+                  <TableHead>{t('consent.webhooks.attempt')}</TableHead>
+                  <TableHead>{t('consent.webhooks.status')}</TableHead>
+                  <TableHead>{t('consent.webhooks.response')}</TableHead>
+                  <TableHead>{t('consent.webhooks.when')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
@@ -100,7 +105,9 @@ export default async function WebhookDeliveriesPage({
                     </TableCell>
                     <TableCell className="text-xs">
                       {d.response_status ?? '–'}
-                      {d.duration_ms != null ? ` · ${d.duration_ms} ms` : ''}
+                      {d.duration_ms != null
+                        ? ` · ${t('consent.webhooks.durationMs', { ms: d.duration_ms })}`
+                        : ''}
                     </TableCell>
                     <TableCell className="text-xs">
                       {formatDateTime(d.delivered_at ?? d.next_attempt_at ?? d.created_at)}

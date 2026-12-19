@@ -8,8 +8,12 @@ import { LoadError, PageHeader } from '@/components/consent/page-bits';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Notice version' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.notices.noticeVersion') };
+}
 
 /** Read-only view of one stored version: how it was when approved, with its hash. */
 export default async function NoticeVersionPage({
@@ -17,6 +21,7 @@ export default async function NoticeVersionPage({
 }: {
   params: Promise<{ id: string; versionId: string }>;
 }) {
+  const t = await getT();
   const { id, versionId } = await params;
   const res = await api<Schemas['NoticeVersion']>(
     'GET',
@@ -35,33 +40,54 @@ export default async function NoticeVersionPage({
     <div className="grid gap-6">
       <PageHeader title={v.title}>
         <Link href="/consent/notices" className="text-sm text-primary underline">
-          Back to notices
+          {t('consent.notices.backToNotices')}
         </Link>
       </PageHeader>
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
-            Version {v.version} · {v.locale}
+            {t('consent.notices.versionHeading', { version: v.version, locale: v.locale })}
             <Badge variant={statusVariant(v.status)}>{humanize(v.status)}</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm">
           <p>
-            Content hash:{' '}
+            {t('consent.notices.contentHash')}{' '}
             <code className="break-all text-xs" data-testid="content-hash">
-              {v.content_hash ?? 'not set until approval'}
+              {v.content_hash ?? t('consent.notices.hashNotSet')}
             </code>
           </p>
-          <p>Created {formatDateTime(v.created_at)}</p>
-          <p>Approved {formatDateTime(v.approved_at)}</p>
-          <p>Published {formatDateTime(v.published_at)}</p>
-          {v.superseded_at ? <p>Superseded {formatDateTime(v.superseded_at)}</p> : null}
-          <h2 className="mt-2 font-medium">Purposes listed</h2>
+          <p>
+            {t('consent.notices.createdCreatedAt', { created_at: formatDateTime(v.created_at) })}
+          </p>
+          <p>
+            {t('consent.notices.approvedApprovedAt', {
+              approved_at: formatDateTime(v.approved_at),
+            })}
+          </p>
+          <p>
+            {t('consent.notices.publishedPublishedAt', {
+              published_at: formatDateTime(v.published_at),
+            })}
+          </p>
+          {v.superseded_at ? (
+            <p>
+              {t('consent.notices.supersededSupersededAt', {
+                superseded_at: formatDateTime(v.superseded_at),
+              })}
+            </p>
+          ) : null}
+          <h2 className="mt-2 font-medium">{t('consent.notices.purposesListed')}</h2>
           <ul className="list-disc pl-5">
             {v.purposes.map((p) => (
               <li key={p.purpose_version_id}>
-                {names.get(p.purpose_version_id) ?? 'A purpose version'} ·{' '}
-                {p.is_optional ? 'optional' : 'required'} · order {p.display_order}
+                {t('consent.notices.listedPurpose', {
+                  purpose: names.get(p.purpose_version_id) ?? t('consent.notices.aPurposeVersion'),
+                  kind: p.is_optional
+                    ? t('consent.notices.listedOptional')
+                    : t('consent.notices.listedRequired'),
+                  order: p.display_order,
+                })}
               </li>
             ))}
           </ul>
@@ -69,7 +95,7 @@ export default async function NoticeVersionPage({
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Content</CardTitle>
+          <CardTitle>{t('consent.notices.content')}</CardTitle>
         </CardHeader>
         <CardContent>
           <NoticeBody content={v.content} />

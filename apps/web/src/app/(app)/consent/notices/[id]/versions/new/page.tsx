@@ -7,16 +7,21 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { AccessDenied } from '@/components/access-denied';
 import { VersionEditor } from './version-editor';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'New notice version' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.notices.newNoticeVersion') };
+}
 
 export default async function NewVersionPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = await getT();
   const { id } = await params;
   const { membership } = await requireWorkspace();
   if (!roleMay(membership.role, 'create', 'notices')) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="New notice version" />
+        <PageHeader title={t('consent.notices.newNoticeVersion')} />
         <AccessDenied what="notice drafting" />
       </div>
     );
@@ -34,12 +39,19 @@ export default async function NewVersionPage({ params }: { params: Promise<{ id:
     .flatMap((p) =>
       p.versions
         .filter((v) => v.status === 'APPROVED')
-        .map((v) => ({ id: v.id, label: `${v.name} (v${v.version}, ${p.key})` })),
+        .map((v) => ({
+          id: v.id,
+          label: t('consent.notices.purposeOption', {
+            name: v.name,
+            version: v.version,
+            key: p.key,
+          }),
+        })),
     );
   return (
     <div className="grid gap-4">
       <PageHeader
-        title={`New version of “${notice.name}”`}
+        title={t('consent.notices.newVersionOf', { name: notice.name })}
         intro="Write structured sections. Only approved purpose versions can be listed. Nothing is pre-selected for the person reading it."
       />
       <VersionEditor noticeId={id} purposes={options} />

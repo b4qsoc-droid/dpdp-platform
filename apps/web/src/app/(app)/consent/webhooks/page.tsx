@@ -18,8 +18,12 @@ import { formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { getT } from '@/i18n/server';
 
-export const metadata: Metadata = { title: 'Webhooks' };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return { title: t('consent.webhooks.webhooks') };
+}
 
 const WEBHOOK_EVENTS: Schemas['WebhookEventType'][] = [
   'consent.granted',
@@ -37,12 +41,13 @@ export default async function WebhooksPage({
 }: {
   searchParams: Promise<{ cursor?: string }>;
 }) {
+  const t = await getT();
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
   if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Webhooks" />
+        <PageHeader title={t('consent.webhooks.webhooks')} />
         <AccessDenied what="webhooks" />
       </div>
     );
@@ -54,7 +59,7 @@ export default async function WebhooksPage({
   if (!list.data) {
     return (
       <div className="grid gap-4">
-        <PageHeader title="Webhooks" />
+        <PageHeader title={t('consent.webhooks.webhooks')} />
         <LoadError result={list} what="Webhooks" />
       </div>
     );
@@ -62,29 +67,38 @@ export default async function WebhooksPage({
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Webhooks"
+        title={t('consent.webhooks.webhooks')}
         intro="Send a signed HTTPS call to your server when something happens. Addresses that resolve to private or internal networks are refused."
       />
       <Card>
         <CardHeader>
-          <CardTitle>Add an endpoint</CardTitle>
+          <CardTitle>{t('consent.webhooks.addAnEndpoint')}</CardTitle>
         </CardHeader>
         <CardContent>
           <ApiForm
             path="/api/v1/webhooks"
             submit="Create webhook"
             success="Webhook created."
-            reveal={[{ key: 'signing_secret', label: 'Signing secret' }]}
+            reveal={[{ key: 'signing_secret', label: t('consent.webhooks.signingSecret') }]}
             testId="create-webhook"
             fields={[
-              { name: 'url', label: 'HTTPS address', required: true, maxLength: 2048 },
-              { name: 'description', label: 'Description (optional)', maxLength: 200 },
+              {
+                name: 'url',
+                label: t('consent.webhooks.httpsAddress'),
+                required: true,
+                maxLength: 2048,
+              },
+              {
+                name: 'description',
+                label: t('consent.webhooks.descriptionOptional'),
+                maxLength: 200,
+              },
               {
                 name: 'event_types',
-                label: 'Events',
+                label: t('consent.webhooks.events'),
                 type: 'checkboxes',
                 options: WEBHOOK_EVENTS.map((e) => ({ value: e, label: e })),
-                hint: 'Choose at least one.',
+                hint: t('consent.webhooks.chooseAtLeastOne'),
               },
             ]}
           />
@@ -92,7 +106,9 @@ export default async function WebhooksPage({
       </Card>
 
       {list.data.data.length === 0 ? (
-        <EmptyState title="No webhooks yet">{'Add an endpoint above.'}</EmptyState>
+        <EmptyState title={t('consent.webhooks.noWebhooksYet')}>
+          {t('consent.webhooks.addAnEndpointAbove')}
+        </EmptyState>
       ) : null}
 
       {list.data.data.map((w) => (
@@ -103,17 +119,20 @@ export default async function WebhooksPage({
               <Badge variant={statusVariant(w.status)}>{humanize(w.status)}</Badge>
             </CardTitle>
             <CardDescription className="break-all">
-              {w.url} · {w.consecutive_failures} failed in a row
-              {w.previous_secret_valid_until
-                ? ` · old secret also signs until ${formatDateTime(w.previous_secret_valid_until)}`
-                : ''}
+              {t('consent.webhooks.urlConsecutiveFailuresFailedIn', {
+                url: w.url,
+                consecutive_failures: w.consecutive_failures,
+                v: w.previous_secret_valid_until
+                  ? ` · old secret also signs until ${formatDateTime(w.previous_secret_valid_until)}`
+                  : '',
+              })}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
             <p className="text-xs text-muted-foreground">{w.event_types.join(', ')}</p>
             <div className="flex flex-wrap items-start gap-3">
               <Link className="text-sm text-primary underline" href={`/consent/webhooks/${w.id}`}>
-                Delivery log
+                {t('consent.webhooks.deliveryLog')}
               </Link>
               {w.status === 'ACTIVE' ? (
                 <>
@@ -149,7 +168,7 @@ export default async function WebhooksPage({
                 variant="outline"
                 confirm="Create a new secret? The old one keeps signing for 24 hours."
                 success="Secret rotated."
-                reveal={[{ key: 'signing_secret', label: 'Signing secret' }]}
+                reveal={[{ key: 'signing_secret', label: t('consent.webhooks.signingSecret') }]}
               />
             </div>
           </CardContent>

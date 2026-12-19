@@ -96,8 +96,8 @@ export function VersionEditor({
     if (!result.ok) {
       setError(
         result.status === 400
-          ? 'The server refused this content. Check that no field contains < or >, that every link starts with https:// or a single /, and that the limits are met.'
-          : describeError(t, result, 'The version was not saved.'),
+          ? t('consent.notices.theServerRefusedThisContent')
+          : describeError(t, result, t('consent.notices.theVersionWasNotSaved')),
       );
       return;
     }
@@ -110,7 +110,11 @@ export function VersionEditor({
       <form onSubmit={onSubmit} className="grid content-start gap-4" data-testid="version-editor">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-          <Field id="locale" label="Language tag" hint="For example en-IN or hi.">
+          <Field
+            id="locale"
+            label={t('consent.notices.languageTag')}
+            hint={t('consent.notices.forExampleEnInOr')}
+          >
             <Input
               id="locale"
               value={locale}
@@ -118,7 +122,7 @@ export function VersionEditor({
               required
             />
           </Field>
-          <Field id="title" label="Title">
+          <Field id="title" label={t('consent.notices.title')}>
             <Input
               id="title"
               value={title}
@@ -132,8 +136,10 @@ export function VersionEditor({
 
         {sections.map((s, i) => (
           <fieldset key={i} className="grid gap-3 rounded-md border p-3">
-            <legend className="px-1 text-sm font-medium">Section {i + 1}</legend>
-            <Field id={`h-${i}`} label="Heading">
+            <legend className="px-1 text-sm font-medium">
+              {t('consent.notices.sectionV', { v: i + 1 })}
+            </legend>
+            <Field id={`h-${i}`} label={t('consent.notices.heading')}>
               <Input
                 id={`h-${i}`}
                 value={s.heading}
@@ -144,8 +150,8 @@ export function VersionEditor({
             </Field>
             <Field
               id={`p-${i}`}
-              label="Paragraphs"
-              hint="Separate paragraphs with a blank line. Plain text only: angle brackets are refused."
+              label={t('consent.notices.paragraphs')}
+              hint={t('consent.notices.separateParagraphsWithABlank')}
             >
               <Textarea
                 id={`p-${i}`}
@@ -156,7 +162,7 @@ export function VersionEditor({
             </Field>
             {s.links.map((l, k) => (
               <div key={k} className="grid gap-2 rounded-md bg-muted p-2">
-                <Field id={`ll-${i}-${k}`} label="Link text">
+                <Field id={`ll-${i}-${k}`} label={t('consent.notices.linkText')}>
                   <Input
                     id={`ll-${i}-${k}`}
                     value={l.label}
@@ -166,8 +172,8 @@ export function VersionEditor({
                 </Field>
                 <Field
                   id={`lh-${i}-${k}`}
-                  label="Link address"
-                  hint="https://… or a path like /p/your-centre/me"
+                  label={t('consent.notices.linkAddress')}
+                  hint={t('consent.notices.httpsOrAPathLike')}
                 >
                   <Input
                     id={`lh-${i}-${k}`}
@@ -176,17 +182,17 @@ export function VersionEditor({
                     required
                   />
                 </Field>
-                <Field id={`lk-${i}-${k}`} label="Kind">
+                <Field id={`lk-${i}-${k}`} label={t('consent.notices.kind')}>
                   <Select
                     id={`lk-${i}-${k}`}
                     value={l.kind}
                     onChange={(e) => updateLink(i, k, { kind: e.target.value as LinkKind })}
                   >
-                    <option value="WITHDRAWAL">Withdraw consent</option>
-                    <option value="RIGHTS">Your rights</option>
-                    <option value="GRIEVANCE">Grievance</option>
-                    <option value="BOARD">Data Protection Board</option>
-                    <option value="OTHER">Other</option>
+                    <option value="WITHDRAWAL">{t('consent.notices.withdrawConsent')}</option>
+                    <option value="RIGHTS">{t('consent.notices.yourRights')}</option>
+                    <option value="GRIEVANCE">{t('consent.notices.grievance')}</option>
+                    <option value="BOARD">{t('consent.notices.dataProtectionBoard')}</option>
+                    <option value="OTHER">{t('consent.notices.other')}</option>
                   </Select>
                 </Field>
                 <div>
@@ -195,7 +201,7 @@ export function VersionEditor({
                     variant="outline"
                     onClick={() => update(i, { links: s.links.filter((_, m) => m !== k) })}
                   >
-                    Remove link
+                    {t('consent.notices.removeLink')}
                   </Button>
                 </div>
               </div>
@@ -208,7 +214,7 @@ export function VersionEditor({
                   update(i, { links: [...s.links, { label: '', href: '', kind: 'OTHER' }] })
                 }
               >
-                Add link
+                {t('consent.notices.addLink')}
               </Button>
               {sections.length > 1 ? (
                 <Button
@@ -216,7 +222,7 @@ export function VersionEditor({
                   variant="outline"
                   onClick={() => setSections((all) => all.filter((_, j) => j !== i))}
                 >
-                  Remove section
+                  {t('consent.notices.removeSection')}
                 </Button>
               ) : null}
             </div>
@@ -224,19 +230,18 @@ export function VersionEditor({
         ))}
         <div>
           <Button variant="outline" onClick={() => setSections((all) => [...all, emptySection()])}>
-            Add section
+            {t('consent.notices.addSection')}
           </Button>
         </div>
-        <p className="text-sm text-muted-foreground">
-          To be approved, a notice needs a “Withdraw consent” link and a “Your rights” or
-          “Grievance” link somewhere in its sections.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('consent.notices.toBeApprovedANotice')}</p>
 
         <fieldset className="grid gap-2 rounded-md border p-3">
-          <legend className="px-1 text-sm font-medium">Purposes listed</legend>
+          <legend className="px-1 text-sm font-medium">
+            {t('consent.notices.purposesListed')}
+          </legend>
           {purposes.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No approved purpose versions yet. Approve one on the Purposes screen first.
+              {t('consent.notices.noApprovedPurposeVersionsYet')}
             </p>
           ) : null}
           {purposes.map((p) => {
@@ -263,7 +268,9 @@ export function VersionEditor({
                 {c ? (
                   <>
                     <label className="flex items-center gap-1">
-                      <span className="sr-only">Required or optional for {p.label}</span>
+                      <span className="sr-only">
+                        {t('consent.notices.requiredOrOptionalForLabel', { label: p.label })}
+                      </span>
                       <Select
                         className="h-8 w-32"
                         value={c.optional ? 'optional' : 'required'}
@@ -274,12 +281,12 @@ export function VersionEditor({
                           }))
                         }
                       >
-                        <option value="optional">Optional</option>
-                        <option value="required">Required</option>
+                        <option value="optional">{t('consent.notices.optional')}</option>
+                        <option value="required">{t('consent.notices.required')}</option>
                       </Select>
                     </label>
                     <label className="flex items-center gap-1">
-                      Order
+                      {t('consent.notices.order')}
                       <Input
                         className="h-8 w-20"
                         type="number"
@@ -303,18 +310,18 @@ export function VersionEditor({
 
         <div>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Saving…' : 'Save as draft'}
+            {busy ? t('consent.notices.saving') : t('consent.notices.saveAsDraft')}
           </Button>
         </div>
       </form>
 
       <Card className="content-start self-start">
         <CardHeader>
-          <CardTitle>Preview</CardTitle>
+          <CardTitle>{t('consent.notices.preview')}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4" aria-live="polite">
           <h2 className="text-xl font-semibold" data-testid="preview-title">
-            {title || 'Untitled'}
+            {title || t('consent.notices.untitled')}
           </h2>
           <NoticeBody content={toContent(sections)} />
           {Object.keys(chosen).length > 0 ? (
@@ -323,7 +330,10 @@ export function VersionEditor({
                 .filter((p) => chosen[p.id])
                 .map((p) => (
                   <li key={p.id}>
-                    {p.label} · {chosen[p.id]!.optional ? 'optional' : 'required'}
+                    {p.label} ·{' '}
+                    {chosen[p.id]!.optional
+                      ? t('consent.notices.optional2')
+                      : t('consent.notices.required2')}
                   </li>
                 ))}
             </ul>
