@@ -7,7 +7,7 @@ import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { createOwnerClient, type OwnerClient } from '@dpdp/database/test-support';
 import { inject } from 'vitest';
 import { loadAuthEnv } from '../../src/env.js';
-import { createGovernanceRoutes } from '@dpdp/governance/routes';
+import { createGovernanceRoutes } from '../../../governance/src/routes.js';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { createAuthServer, type AuthServer } from '../../src/server.js';
 

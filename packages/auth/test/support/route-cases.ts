@@ -391,14 +391,14 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     headers: once(),
     body: { name: unique(), asset_type: 'APPLICATION', classification_id: i.classification },
   }),
-  'POST /data-assets/import': (i) => ({
+  'POST /data-assets/import': () => ({
     headers: once(),
     body: { csv: `name,asset_type\n${unique()},APPLICATION\n` },
   }),
   'GET /data-assets/{id}': (i) => ({ params: { id: i.dataAsset } }),
   'PATCH /data-assets/{id}': (i) => ({ params: { id: i.dataAsset }, body: { name: unique() } }),
   'GET /classifications': () => ({}),
-  'POST /classifications': (i) => ({
+  'POST /classifications': () => ({
     headers: once(),
     body: { name: unique(), risk_level: 'LOW' },
   }),
@@ -430,7 +430,7 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     body: { name: unique(), recipient_type: 'DATA_PROCESSOR', vendor_id: i.vendor },
   }),
   'GET /retention': () => ({}),
-  'POST /retention': (i) => ({
+  'POST /retention': () => ({
     headers: once(),
     body: {
       name: unique(),
@@ -592,7 +592,7 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     body: { decision: 'APPROVED', rationale: 'TEST rationale' },
   }),
   'GET /audits': () => ({}),
-  'POST /audits': (i) => ({ headers: once(), body: { title: unique(), audit_type: 'INTERNAL' } }),
+  'POST /audits': () => ({ headers: once(), body: { title: unique(), audit_type: 'INTERNAL' } }),
   'GET /audits/{id}': (i) => ({ params: { id: i.audit } }),
   'PATCH /audits/{id}': (i) => ({ params: { id: i.audit }, body: { title: unique() } }),
   'POST /audits/{id}/transitions': (i) => ({

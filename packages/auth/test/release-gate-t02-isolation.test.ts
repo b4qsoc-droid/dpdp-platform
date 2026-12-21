@@ -25,7 +25,7 @@ import {
   seedUser,
   type OwnerClient,
 } from '@dpdp/database/test-support';
-import { recordScanResult } from '@dpdp/governance';
+import { recordScanResult } from '../../governance/src/index.js';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadAuthEnv } from '../src/env.js';
