@@ -1,9 +1,10 @@
 import { defineConfig } from '@playwright/test';
 
 /**
- * End-to-end tests. They need the local stack described in examples/test-site/README.md
- * (infra:up, db:deploy, web-sdk build, seed:test-site, dev:test-site) and skip themselves when it is
- * not running. Set DPDP_E2E=1 to make a missing stack a failure instead (CI).
+ * SDK end-to-end tests on the synthetic test site. `pnpm e2e:sdk` (part of `pnpm e2e`, so CI runs it)
+ * builds the SDK, seeds the site (examples/test-site/README.md) and runs this config with DPDP_E2E=1;
+ * the webServer below starts the test site and its API (an already running one is reused outside CI).
+ * Run bare (`pnpm test:e2e`), a missing stack skips the tests; DPDP_E2E=1 makes it a failure.
  */
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -13,4 +14,12 @@ export default defineConfig({
   reporter: [['list']],
   use: { headless: true, baseURL: 'http://localhost:4010' },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  webServer: {
+    command: 'pnpm --filter @dpdp/consent run dev:test-site',
+    url: 'http://localhost:4010/',
+    timeout: 120_000,
+    reuseExistingServer: !process.env.CI,
+    stdout: 'ignore',
+    stderr: 'pipe',
+  },
 });
