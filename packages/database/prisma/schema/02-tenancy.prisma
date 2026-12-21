@@ -48,6 +48,7 @@ model Tenant {
   applications                 Application[]
   applicationDomains           ApplicationDomain[]
   apiKeys                      ApiKey[]
+  subjectSigningSecrets        SubjectSigningSecret[]
   dataElements                 DataElement[]
   purposes                     Purpose[]
   purposeVersions              PurposeVersion[]

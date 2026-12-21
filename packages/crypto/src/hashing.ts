@@ -53,6 +53,15 @@ export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
+/**
+ * HMAC-SHA-256 of `data` under a secret the caller holds, as raw bytes. For signatures made by someone
+ * else with a shared secret (the subject token of POST /consent/withdraw). Compare results with
+ * `safeEqual`. For lookup hashes of personal identifiers use LookupHasher, which owns its key.
+ */
+export function hmacSha256(secret: string | Uint8Array, data: string): Buffer {
+  return createHmac('sha256', secret).update(data, 'utf8').digest();
+}
+
 // ---- Server API keys ----------------------------------------------------------
 // Format: dpdp_<env>_<prefix>_<secret>; env = live|test, prefix = 16 hex, secret = 64 hex.
 // Only HMAC(secret) is stored. The prefix is a public lookup handle.

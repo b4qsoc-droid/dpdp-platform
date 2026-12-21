@@ -237,6 +237,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/applications/{id}/subject-signing-secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned. */
+        get: operations["listSubjectSigningSecrets"];
+        put?: never;
+        /**
+         * Create a subject-signing secret. It is returned once; the server keeps it encrypted.
+         * @description The client's backend signs a short-lived subject token with this secret for every browser
+         *     withdrawal (see `POST /consent/withdraw`). At most two secrets of an application are ACTIVE at
+         *     once (one for rotation); a third returns 409 `max_active_secrets`.
+         */
+        post: operations["createSubjectSigningSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subject-signing-secrets/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue a replacement secret (rotated_from_id set). The old secret keeps working until it is revoked. */
+        post: operations["rotateSubjectSigningSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subject-signing-secrets/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a secret immediately. Tokens signed with it are refused from this moment. */
+        post: operations["revokeSubjectSigningSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{id}/cookie-categories": {
         parameters: {
             query?: never;
@@ -1805,7 +1862,9 @@ export interface paths {
          *     platform has not approved, or the workspace has not enabled, is never returned. Only APPROVED purpose versions are listed. The response also carries a signed,
          *     short-lived `sdk_token` (at most 15 minutes) bound to the application, tenant, origin and
          *     notice version. If `X-Subject-Ref` is sent, the token is bound to that subject too (only an
-         *     HMAC of it is inside the token); POST /consent/withdraw needs a subject-bound token.
+         *     HMAC of it is inside the token). That binding is a convenience only: it does not authorise a
+         *     withdrawal. POST /consent/withdraw with a site key needs a subject token signed by the client's
+         *     backend (`X-Subject-Token`).
          *     Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin, X-Site-Key, X-Subject-Ref, Accept-Language`.
          */
         get: operations["getSdkConfig"];
@@ -1869,8 +1928,39 @@ export interface paths {
         put?: never;
         /**
          * Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
-         * @description A site key may withdraw only for the subject inside a valid, unexpired `sdk_token`. A
-         *     `subject_ref` that names anyone else returns 403. A server key names the subject itself.
+         * @description **Server key:** names the subject itself (`subject_ref`).
+         *
+         *     **Site key (browser):** every withdrawal must carry `X-Subject-Token`, a short-lived token that
+         *     the client's OWN BACKEND signs with a subject-signing secret (`POST
+         *     /applications/{id}/subject-signing-secrets`). Holding the public site key is not enough to
+         *     withdraw anyone's consent. The `sdk_token` is still required, but only to bind the request to
+         *     the application, tenant and origin; it no longer identifies the subject.
+         *
+         *     Token format (JWT-shaped, but not a JWT library: Node `crypto` only):
+         *
+         *     ```
+         *     base64url(JSON header) "." base64url(JSON claims) "." base64url(HMAC-SHA-256(secret, first + "." + second))
+         *     header = { "alg": "HS256", "kid": "<kid of the secret>" }
+         *     claims = { "tid": tenant id, "aid": application id, "sub": subject ref as the client knows it,
+         *                "iat": seconds since epoch, "exp": iat + at most 600, "jti": random, at least 128 bits }
+         *     ```
+         *
+         *     `secret` is the 64-hex string shown once at creation, used as the HMAC key in UTF-8. `sub` is
+         *     hashed by the server like any `subject_ref`; it is never stored. `exp - iat` may be at most 10
+         *     minutes (a default we chose; it may become configurable). `iat` may be at most 60 seconds in
+         *     the future (clock skew). The `jti` is single use: a replay is refused, and when the check
+         *     store (Redis) is unavailable the withdrawal is refused (fail closed), never allowed. A retry
+         *     needs a freshly signed token; the same `Idempotency-Key` still makes the retry safe.
+         *
+         *     Errors of the token, all 401 unless stated: `subject_token_required` (header missing),
+         *     `subject_token_invalid` (malformed, wrong claims or lifetime above 10 minutes),
+         *     `subject_token_bad_signature`, `subject_token_unknown_key` (unknown or revoked `kid`, or one of
+         *     another application or tenant), `subject_token_wrong_tenant`, `subject_token_wrong_application`
+         *     (the claims name another tenant or application), `subject_token_expired`,
+         *     `subject_token_not_yet_valid` (iat in the future beyond 60 seconds), `subject_token_replayed`.
+         *     A `subject_ref` in the body that is not the token's `sub` returns 403 `subject_mismatch`. If the
+         *     single-use store is down: 503 `subject_token_check_unavailable`.
+         *
          *     Validation returns DENY from the commit of the withdrawal. A retry with the same
          *     `Idempotency-Key` returns the original receipt and writes no second event.
          */
@@ -3907,6 +3997,58 @@ export interface components {
             /** Format: date-time */
             revoked_at: string;
         };
+        /**
+         * @description A per-application secret with which the CLIENT'S OWN BACKEND signs the short-lived subject token
+         *     that a browser withdrawal (`POST /consent/withdraw` with a site key) must carry. The secret itself
+         *     is never listed; it is stored encrypted (the server must recompute the HMAC) and shown once, at
+         *     creation or rotation.
+         */
+        SubjectSigningSecret: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            application_id: string;
+            /** @description Non-secret key id. It goes into the token header so the server finds the secret. */
+            kid: string;
+            /** @description For display only, e.g. `sss_1a2b3c4d`. */
+            prefix: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "REVOKED";
+            /** Format: uuid */
+            rotated_from_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        SubjectSigningSecretCreated: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            application_id: string;
+            kid: string;
+            prefix: string;
+            /** @constant */
+            status: "ACTIVE";
+            /** Format: uuid */
+            rotated_from_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: null;
+            /** @description 64 hex characters (the HMAC key is this string as UTF-8). Shown once, never again. Keep it on the client's server; never in a browser or an app. */
+            secret: string;
+        };
+        SubjectSigningSecretList: {
+            data: components["schemas"]["SubjectSigningSecret"][];
+        };
+        SubjectSigningSecretRevoked: {
+            /** Format: uuid */
+            id: string;
+            /** @constant */
+            status: "REVOKED";
+            /** Format: date-time */
+            revoked_at: string;
+        };
         CookieCategory: {
             /** Format: uuid */
             id: string;
@@ -4343,9 +4485,9 @@ export interface components {
         ConsentWithdrawRequest: {
             /** Format: uuid */
             purpose_id: string;
-            /** @description Required with a site key. The verified subject is the one inside the token. */
+            /** @description Required with a site key. Binds the request to the application, tenant and origin it was issued for. It no longer identifies the subject, which is the job of the `X-Subject-Token` header. */
             sdk_token?: string;
-            /** @description Required with a server key. With a site key it must be omitted or equal the token's subject, otherwise 403. Hashed before storage. */
+            /** @description Required with a server key. With a site key it must be omitted or equal the `sub` of the `X-Subject-Token`, otherwise 403 `subject_mismatch`. Hashed before storage. */
             subject_ref?: string;
         };
         /** @enum {string} */
@@ -6712,6 +6854,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiKeyRevoked"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listSubjectSigningSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSigningSecretList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createSubjectSigningSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSigningSecretCreated"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rotateSubjectSigningSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSigningSecretCreated"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeSubjectSigningSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSigningSecretRevoked"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -9653,6 +9898,8 @@ export interface operations {
             header: {
                 /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Required with a site key (401 `subject_token_required` without it). Not used with a server key. */
+                "X-Subject-Token"?: string;
             };
             path?: never;
             cookie?: never;
