@@ -282,7 +282,27 @@ export interface Router {
   handle(request: Request): Promise<Response>;
 }
 
+/**
+ * Refuses a table that declares one method and path twice, which would make the second route
+ * unreachable (or a second route silently win). The one allowed pair is exactly one site_key and one
+ * api_key route (the browser SDK and the server variant of /consent/events and /consent/withdraw).
+ * Parameter names do not matter: `/a/:id` and `/a/:name` are the same route.
+ */
+export function assertNoDuplicateRoutes(routes: readonly RouteDefinition[]): void {
+  const seen = new Map<string, AuthMode[]>();
+  for (const route of routes) {
+    const key = `${route.method} ${route.path.replace(/:[^/]+/g, ':')}`;
+    seen.set(key, [...(seen.get(key) ?? []), route.auth]);
+  }
+  for (const [key, modes] of seen) {
+    if (modes.length === 1) continue;
+    const pair = modes.length === 2 && modes.includes('site_key') && modes.includes('api_key');
+    if (!pair) throw new Error(`Duplicate route ${key} (${modes.join(', ')})`);
+  }
+}
+
 export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinition[]): Router {
+  assertNoDuplicateRoutes(routes);
   const compiled = routes.map(compile);
   const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
 
