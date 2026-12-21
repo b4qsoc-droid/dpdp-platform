@@ -71,6 +71,20 @@ export default async function ApplicationsPage({
       </div>
     );
   }
+  const secrets = new Map(
+    await Promise.all(
+      list.data.data.map(
+        async (a) =>
+          [
+            a.id,
+            await api<Schemas['SubjectSigningSecretList']>(
+              'GET',
+              `/api/v1/applications/${a.id}/subject-signing-secrets`,
+            ),
+          ] as const,
+      ),
+    ),
+  );
   const apiBase = new URL(getServer().env.APP_BASE_URL).origin;
 
   return (
@@ -321,6 +335,88 @@ export default async function ApplicationsPage({
                     nullable: true,
                   },
                 ]}
+              />
+            </section>
+
+            <section aria-label={t('consent.applications.subjectSecrets')} className="grid gap-3">
+              <h3 className="font-medium">{t('consent.applications.subjectSecrets')}</h3>
+              <p className="text-sm text-muted-foreground">
+                {t('consent.applications.subjectSecretsIntro')}
+              </p>
+              {!secrets.get(app.id)?.data ? (
+                <LoadError
+                  result={secrets.get(app.id)!}
+                  what={t('consent.applications.loadSubjectSecretsFailed')}
+                />
+              ) : secrets.get(app.id)!.data!.data.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {t('consent.applications.noSubjectSecrets')}
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t('consent.applications.prefix')}</TableHead>
+                      <TableHead>{t('consent.applications.keyId')}</TableHead>
+                      <TableHead>{t('consent.applications.createdColumn')}</TableHead>
+                      <TableHead>{t('consent.applications.status')}</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {secrets.get(app.id)!.data!.data.map((k) => (
+                      <TableRow key={k.id}>
+                        <TableCell>
+                          <code className="text-xs">{k.prefix}</code>
+                        </TableCell>
+                        <TableCell>
+                          <code className="text-xs">{k.kid}</code>
+                        </TableCell>
+                        <TableCell>{formatDate(k.created_at)}</TableCell>
+                        <TableCell>
+                          <Badge variant={k.revoked_at ? 'destructive' : 'success'}>
+                            {k.revoked_at
+                              ? t('consent.applications.revoked')
+                              : t('consent.applications.active')}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {k.revoked_at ? null : (
+                            <div className="grid justify-items-end gap-2">
+                              <ActionButton
+                                path={`/api/v1/subject-signing-secrets/${k.id}/rotate`}
+                                submit="Rotate"
+                                variant="outline"
+                                confirm="Rotating creates a new secret. The old one keeps working until you revoke it."
+                                success="New secret created."
+                                reveal={[
+                                  { key: 'secret', label: t('consent.applications.subjectSecret') },
+                                ]}
+                                testId={`rotate-secret-${k.kid}`}
+                              />
+                              <ActionButton
+                                path={`/api/v1/subject-signing-secrets/${k.id}/revoke`}
+                                submit="Revoke"
+                                variant="destructive"
+                                confirm="Revoke this secret? Tokens signed with it stop working at once."
+                                success="Secret revoked."
+                                testId={`revoke-secret-${k.kid}`}
+                              />
+                            </div>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              <ApiForm
+                path={`/api/v1/applications/${app.id}/subject-signing-secrets`}
+                submit="Create subject-signing secret"
+                success="Secret created."
+                testId={`create-secret-${app.name}`}
+                reveal={[{ key: 'secret', label: t('consent.applications.subjectSecret') }]}
+                fields={[]}
               />
             </section>
           </CardContent>

@@ -11,6 +11,7 @@ import type {
   Receipt,
   SdkConfig,
   SdkOptions,
+  WithdrawOptions,
 } from './types.js';
 import { VERSION } from './version.js';
 
@@ -212,7 +213,30 @@ export function createSdk(options: SdkOptions): Sdk {
     ui?.setBusy(false);
   }
 
-  async function withdraw(purposeKey: string): Promise<void> {
+  async function withdraw(
+    purposeKeys: string | string[],
+    options: WithdrawOptions = {},
+  ): Promise<void> {
+    const keys = Array.isArray(purposeKeys) ? purposeKeys : [purposeKeys];
+    const { subjectToken } = options;
+    // The browser cannot prove who the subject is: the site's own backend signs a short-lived,
+    // single-use token (docs/integration/subject-token.md). A string works once; use a function for
+    // several purposes or to let the SDK fetch a fresh one after a lost response.
+    if (!subjectToken) {
+      throw new Error('dpdp: withdraw needs { subjectToken } signed by your backend');
+    }
+    if (typeof subjectToken === 'string' && keys.length > 1) {
+      throw new Error(
+        'dpdp: a subject token is single use; pass a function to withdraw several purposes',
+      );
+    }
+    for (const key of keys) await withdrawOne(key, subjectToken);
+  }
+
+  async function withdrawOne(
+    purposeKey: string,
+    subjectToken: NonNullable<WithdrawOptions['subjectToken']>,
+  ): Promise<void> {
     await ready;
     const purpose = config?.purposes.find((p) => p.purpose_key === purposeKey);
     if (!config || !purpose) throw new Error(`dpdp: unknown purpose "${purposeKey}"`);
@@ -221,10 +245,15 @@ export function createSdk(options: SdkOptions): Sdk {
     decisions[purposeKey] = 'WITHDRAWN';
     enforce();
     const idempotencyKey = randomHex(win, 16);
+    let token = typeof subjectToken === 'function' ? await subjectToken() : subjectToken;
     const send = () =>
       request(doFetch, sleep, `${base}/consent/withdraw`, {
         method: 'POST',
-        headers: { ...siteHeaders(), 'idempotency-key': idempotencyKey },
+        headers: {
+          ...siteHeaders(),
+          'idempotency-key': idempotencyKey,
+          'x-subject-token': token,
+        },
         body: { purpose_id: purpose.purpose_id, sdk_token: config!.sdk_token },
       });
     try {
@@ -234,7 +263,13 @@ export function createSdk(options: SdkOptions): Sdk {
         res = await send();
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 401) throw e;
-        await refreshToken(true);
+        if (e.code.startsWith('subject_token_')) {
+          // A lost response used the token up: ask the backend for another and retry the same request.
+          if (e.code !== 'subject_token_replayed' || typeof subjectToken !== 'function') throw e;
+          token = await subjectToken();
+        } else {
+          await refreshToken(true);
+        }
         res = await send();
       }
       persist((res.body as Receipt).receipt_id);

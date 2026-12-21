@@ -58,11 +58,17 @@ export interface SdkOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** The token is single use: a string for one purpose, a function that fetches a new one otherwise. */
+export interface WithdrawOptions {
+  subjectToken?: string | (() => string | Promise<string>);
+}
+
 export interface DpdpApi {
   readonly version: string;
   identify(ref: string): Promise<void>;
   open(): Promise<void>;
   getConsent(): ConsentMap;
-  withdraw(purposeKey: string): Promise<void>;
+  /** Needs a subject token signed by YOUR backend (docs/integration/subject-token.md). */
+  withdraw(purposeKeys: string | string[], options: WithdrawOptions): Promise<void>;
   on(event: 'change', fn: (consent: ConsentMap) => void): () => void;
 }

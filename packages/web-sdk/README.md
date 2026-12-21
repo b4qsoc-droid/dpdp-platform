@@ -103,10 +103,30 @@ window.dpdp.version; // "1.0.0"
 await dpdp.identify(ref); // see above
 await dpdp.open(); // re-open the panel (also: any element with data-dpdp-open)
 dpdp.getConsent(); // { purpose_key: 'GRANTED' | 'DECLINED' | 'WITHDRAWN' }
-await dpdp.withdraw('purpose_key'); // POST /consent/withdraw; blocks at once, records, rejects on failure
+await dpdp.withdraw('purpose_key', { subjectToken }); // POST /consent/withdraw; blocks at once, records, rejects on failure
 const off = dpdp.on('change', (consent) => {});
 document.addEventListener('dpdp:consent-change', (e) => e.detail.consent);
 ```
+
+## Withdrawing needs a token from your backend
+
+A site key is public, so it cannot prove who is withdrawing. `withdraw()` therefore sends an
+`X-Subject-Token` that **your own backend** signs for the logged-in subject with a per-application
+subject-signing secret (created under the application in the workspace; shown once). The secret must never
+reach a browser or app, and the signing helper is **not** part of this SDK.
+
+```js
+// subjectToken: a string (one purpose) or a function that fetches a new token from your backend each call.
+await dpdp.withdraw('analytics_use', {
+  subjectToken: await (await fetch('/my-backend/subject-token')).text(),
+});
+await dpdp.withdraw(['analytics_use', 'offers'], {
+  subjectToken: () => fetch('/my-backend/subject-token').then((r) => r.text()),
+});
+```
+
+A token is single use and lives at most 10 minutes. Format, signing example and error codes:
+`docs/integration/subject-token.md`.
 
 ## Subject reference and the privacy centre
 

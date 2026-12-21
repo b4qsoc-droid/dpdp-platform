@@ -465,7 +465,7 @@ describe('cookie deletion', () => {
     buttonByText('Accept all').click();
     await settle(() => expect(sdk.api.getConsent().marketing_use).toBe('GRANTED'));
     seed();
-    await sdk.api.withdraw('analytics_use');
+    await sdk.api.withdraw('analytics_use', { subjectToken: 'st-1' });
     expect(cookieNames()).not.toContain('_test_analytics');
     expect(cookieNames()).not.toContain('_test_analytics_id');
     expect(cookieNames()).toContain('_test_marketing');
@@ -522,10 +522,11 @@ describe('stored consent, withdraw and the public API', () => {
     sdk.api.on('change', (c) => seen.push(c));
     const dom = vi.fn();
     document.addEventListener('dpdp:consent-change', dom);
-    await sdk.api.withdraw('analytics_use');
+    await sdk.api.withdraw('analytics_use', { subjectToken: 'st-1' });
     const call = api.on('/consent/withdraw')[0]!;
     expect(call.body).toEqual({ purpose_id: ID.analytics, sdk_token: 'token-1' });
     expect(call.headers['idempotency-key']).toMatch(/^[0-9a-f]{32}$/);
+    expect(call.headers['x-subject-token']).toBe('st-1');
     expect(call.headers['x-subject-ref']).toMatch(/^anon_/);
     expect(sdk.api.getConsent().analytics_use).toBe('WITHDRAWN');
     expect(seen).toHaveLength(1);
@@ -533,7 +534,34 @@ describe('stored consent, withdraw and the public API', () => {
     expect(JSON.parse(localStorage.getItem('dpdp_consent')!).decisions.analytics_use).toBe(
       'WITHDRAWN',
     );
-    await expect(sdk.api.withdraw('nope')).rejects.toThrow(/unknown purpose/);
+    await expect(sdk.api.withdraw('nope', { subjectToken: 'st-1' })).rejects.toThrow(
+      /unknown purpose/,
+    );
+  });
+
+  it('withdraw() refuses to start without a subject token or with one string for several purposes', async () => {
+    const api = fakeApi();
+    const sdk = await start(api);
+    await expect(sdk.api.withdraw('analytics_use', {})).rejects.toThrow(/subjectToken/);
+    await expect(
+      sdk.api.withdraw(['analytics_use', 'marketing_use'], { subjectToken: 'st-1' }),
+    ).rejects.toThrow(/single use/);
+    expect(api.on('/consent/withdraw')).toHaveLength(0);
+  });
+
+  it('withdraw() with a token function asks for a fresh token per purpose and after a replay', async () => {
+    const api = fakeApi();
+    const sdk = await start(api);
+    buttonByText('Accept all').click();
+    await settle(() => expect(sdk.api.getConsent().analytics_use).toBe('GRANTED'));
+    let n = 0;
+    api.script('POST /consent/withdraw', () =>
+      api.json(401, { error: { code: 'subject_token_replayed' } }),
+    );
+    await sdk.api.withdraw('analytics_use', { subjectToken: () => `st-${++n}` });
+    const calls = api.on('/consent/withdraw');
+    expect(calls.map((c) => c.headers['x-subject-token'])).toEqual(['st-1', 'st-2']);
+    expect(calls[1]!.headers['idempotency-key']).toBe(calls[0]!.headers['idempotency-key']);
   });
 
   it('withdraw() stays blocked locally if it cannot be recorded, and reports the failure', async () => {
@@ -543,7 +571,7 @@ describe('stored consent, withdraw and the public API', () => {
     await settle(() => expect(sdk.api.getConsent().analytics_use).toBe('GRANTED'));
     const bad = () => api.json(500, {});
     api.script('POST /consent/withdraw', bad, bad, bad, bad);
-    await expect(sdk.api.withdraw('analytics_use')).rejects.toThrow();
+    await expect(sdk.api.withdraw('analytics_use', { subjectToken: 'st-1' })).rejects.toThrow();
     expect(sdk.api.getConsent().analytics_use).toBe('WITHDRAWN');
   });
 
