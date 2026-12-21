@@ -198,7 +198,7 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @dpdp/web exec playwright install --with-deps chromium
 
-      - name: End-to-end tests (web: production build, worker, dpdp_test_e2e; SDK: synthetic test site seeded into dpdp)
+      - name: 'End-to-end tests (web: production build, worker, dpdp_test_e2e; SDK: synthetic test site seeded into dpdp)'
         run: pnpm e2e
 
   # Builds the four images (web, worker, migrator, operations) exactly as a deploy would, smoke-tests them on

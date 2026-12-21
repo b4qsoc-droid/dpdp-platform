@@ -1185,7 +1185,8 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
     SubjectSigningSecretCreated:
       type: object
-      required: [id, application_id, kid, prefix, status, rotated_from_id, created_at, revoked_at, secret]
+      required:
+        [id, application_id, kid, prefix, status, rotated_from_id, created_at, revoked_at, secret]
       properties:
         id: { type: string, format: uuid }
         application_id: { type: string, format: uuid }
@@ -4871,7 +4872,7 @@ paths:
       x-status: implemented
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
-      summary: 'List the application''s subject-signing secrets (kid, prefix, status). The secrets are never returned.'
+      summary: "List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned."
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
