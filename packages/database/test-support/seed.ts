@@ -120,3 +120,30 @@ export async function seedApplication(
   }
   return app;
 }
+
+/**
+ * Moves a seeded control to VERIFIED the only way the database allows: IN_REVIEW first, then VERIFIED
+ * in a transaction whose session user (app.user_id) is the verifier. A control cannot be inserted as
+ * VERIFIED (trg_controls_review_guard), and the verifier is recorded from the session, never passed.
+ * The seed submits as the owner role (no session user), so there is no submitter and any verifier is
+ * "someone else".
+ */
+export async function seedVerifiedControl(
+  owner: OwnerClient,
+  controlId: string,
+  verifierUserId: string,
+  fields: { verifiedAt?: Date; expiresAt?: Date | null } = {},
+): Promise<void> {
+  await owner.control.update({ where: { id: controlId }, data: { status: 'IN_REVIEW' } });
+  await owner.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT set_config('app.user_id', ${verifierUserId}, true)`;
+    await tx.control.update({
+      where: { id: controlId },
+      data: {
+        status: 'VERIFIED',
+        verifiedAt: fields.verifiedAt ?? new Date(),
+        ...(fields.expiresAt !== undefined ? { expiresAt: fields.expiresAt } : {}),
+      },
+    });
+  });
+}

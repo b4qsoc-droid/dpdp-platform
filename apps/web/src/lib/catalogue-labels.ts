@@ -34,3 +34,13 @@ export const EVIDENCE_TYPE_LABEL_KEY: Record<EvidenceType, string> = {
   ATTESTATION: 'labels.evidenceType.ATTESTATION',
   SCREENSHOT: 'labels.evidenceType.SCREENSHOT',
 };
+
+/**
+ * The message key for an evidence type, or null for a code the catalogue format does not define (the
+ * control detail carries it as a plain string): callers then show the code as it is.
+ */
+export function evidenceTypeLabelKey(type: string): string | null {
+  return Object.hasOwn(EVIDENCE_TYPE_LABEL_KEY, type)
+    ? EVIDENCE_TYPE_LABEL_KEY[type as EvidenceType]
+    : null;
+}

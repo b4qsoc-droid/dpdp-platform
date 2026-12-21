@@ -1792,6 +1792,9 @@ components:
         - na_rationale
         - na_approved_at
         - verified_at
+        - review_submitted_by_id
+        - verified_by_id
+        - self_verified
         - expires_at
         - last_reviewed_at
         - updated_at
@@ -1816,6 +1819,21 @@ components:
         na_rationale: { type: [string, 'null'] }
         na_approved_at: { type: [string, 'null'], format: date-time }
         verified_at: { type: [string, 'null'], format: date-time }
+        review_submitted_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: >
+            The person who last submitted the control for review (moved it to IN_REVIEW). Recorded by the
+            database from the session; null when nobody has, or before this was recorded.
+        verified_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: The person who verified it. Set while VERIFIED or EXPIRED, recorded by the database.
+        self_verified:
+          type: boolean
+          description: >
+            True when the person who submitted it also verified it, which is allowed only in a workspace
+            with one active CLIENT_ADMIN / PRIVACY_OFFICER and only with `confirm_self_verification`.
         expires_at: { type: [string, 'null'], format: date-time }
         last_reviewed_at: { type: [string, 'null'], format: date-time }
         updated_at: { type: string, format: date-time }
@@ -1866,6 +1884,7 @@ components:
               tasks,
               status_events,
               allowed_status_changes,
+              approver_count,
             ]
           properties:
             description: { type: string }
@@ -1911,6 +1930,13 @@ components:
               type: array
               description: 'Statuses the state machine allows next. Presentation only: the API enforces it.'
               items: { $ref: '#/components/schemas/ControlStatus' }
+            approver_count:
+              type: integer
+              minimum: 0
+              description: >
+                Active CLIENT_ADMIN and PRIVACY_OFFICER members of the workspace. With two or more, the person
+                who submitted the control for review may not verify it. Presentation only: the API and the
+                database enforce it.
     UpdateControlRequest:
       type: object
       additionalProperties: false
@@ -1925,6 +1951,12 @@ components:
         owner_user_id: { type: [string, 'null'], format: uuid }
         gap_description: { type: [string, 'null'], maxLength: 2000 }
         due_at: { type: [string, 'null'], format: date-time }
+        confirm_self_verification:
+          type: boolean
+          description: >
+            With `status: VERIFIED` only, from the person who submitted the control for review, in a
+            workspace with one approver: confirms that they verify their own submission. Recorded as
+            `self_verified`.
     NotApplicableRequest:
       type: object
       additionalProperties: false
@@ -4256,7 +4288,7 @@ paths:
       x-permission: { action: update, module: compliance }
       summary: Change a control status (with a reason), owner, due date or gap description.
       description: >
-        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`). Separation of duties: the person who submitted the control for review (`review_submitted_by_id`) may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER members (409 `verifier_must_differ`); in a one-approver workspace they may, but only with `confirm_self_verification: true` (otherwise 409 `self_verification_unconfirmed`), and the control records `self_verified: true`. The database enforces the same rule. `confirm_self_verification` is accepted only with `status: VERIFIED` (400 otherwise) and is ignored when someone other than the submitter verifies.
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }

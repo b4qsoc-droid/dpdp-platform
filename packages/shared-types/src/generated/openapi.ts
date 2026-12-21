@@ -854,7 +854,7 @@ export interface paths {
         head?: never;
         /**
          * Change a control status (with a reason), owner, due date or gap description.
-         * @description Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+         * @description Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`). Separation of duties: the person who submitted the control for review (`review_submitted_by_id`) may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER members (409 `verifier_must_differ`); in a one-approver workspace they may, but only with `confirm_self_verification: true` (otherwise 409 `self_verification_unconfirmed`), and the control records `self_verified: true`. The database enforces the same rule. `confirm_self_verification` is accepted only with `status: VERIFIED` (400 otherwise) and is ignored when someone other than the submitter verifies.
          */
         patch: operations["updateControl"];
         trace?: never;
@@ -3367,6 +3367,18 @@ export interface components {
             na_approved_at: string | null;
             /** Format: date-time */
             verified_at: string | null;
+            /**
+             * Format: uuid
+             * @description The person who last submitted the control for review (moved it to IN_REVIEW). Recorded by the database from the session; null when nobody has, or before this was recorded.
+             */
+            review_submitted_by_id: string | null;
+            /**
+             * Format: uuid
+             * @description The person who verified it. Set while VERIFIED or EXPIRED, recorded by the database.
+             */
+            verified_by_id: string | null;
+            /** @description True when the person who submitted it also verified it, which is allowed only in a workspace with one active CLIENT_ADMIN / PRIVACY_OFFICER and only with `confirm_self_verification`. */
+            self_verified: boolean;
             /** Format: date-time */
             expires_at: string | null;
             /** Format: date-time */
@@ -3422,6 +3434,8 @@ export interface components {
             status_events: components["schemas"]["ControlStatusEvent"][];
             /** @description Statuses the state machine allows next. Presentation only: the API enforces it. */
             allowed_status_changes: components["schemas"]["ControlStatus"][];
+            /** @description Active CLIENT_ADMIN and PRIVACY_OFFICER members of the workspace. With two or more, the person who submitted the control for review may not verify it. Presentation only: the API and the database enforce it. */
+            approver_count: number;
         };
         UpdateControlRequest: {
             status?: components["schemas"]["ControlStatus"];
@@ -3432,6 +3446,8 @@ export interface components {
             gap_description?: string | null;
             /** Format: date-time */
             due_at?: string | null;
+            /** @description With `status: VERIFIED` only, from the person who submitted the control for review, in a workspace with one approver: confirms that they verify their own submission. Recorded as `self_verified`. */
+            confirm_self_verification?: boolean;
         };
         NotApplicableRequest: {
             rationale: string;

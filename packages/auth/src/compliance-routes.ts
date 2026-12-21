@@ -127,8 +127,13 @@ const updateControlBody = z
     owner_user_id: z.uuid().nullable().optional(),
     gap_description: text(1, 2000).nullable().optional(),
     due_at: dateTime.nullable().optional(),
+    confirm_self_verification: z.boolean().optional(),
   })
-  .refine((b) => Object.keys(b).length > 0, 'nothing to change');
+  .refine((b) => Object.keys(b).length > 0, 'nothing to change')
+  .refine(
+    (b) => b.confirm_self_verification === undefined || b.status === 'VERIFIED',
+    'confirm_self_verification goes only with status VERIFIED',
+  );
 const naBody = z.strictObject({ rationale: line(1, 1000) });
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 const createTaskBody = z.strictObject({
@@ -575,6 +580,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
         ownerUserId: body.owner_user_id,
         gapDescription: body.gap_description,
         dueAt: body.due_at,
+        confirmSelfVerification: body.confirm_self_verification === true,
       };
       return {
         body: await run(ctx, (db, scope) =>
