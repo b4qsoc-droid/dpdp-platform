@@ -3560,7 +3560,7 @@ export interface components {
             to?: string;
             /**
              * Format: uuid
-             * @description READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+             * @description READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment at the time of the request, which is then stored on the report (`assessment_id`), so the report always names the assessment it covers.
              */
             assessment_id?: string;
         };

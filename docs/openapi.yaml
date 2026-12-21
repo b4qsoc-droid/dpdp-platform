@@ -2100,7 +2100,10 @@ components:
         assessment_id:
           type: string
           format: uuid
-          description: READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+          description: >
+            READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment at the time of the
+            request, which is then stored on the report (`assessment_id`), so the report always names the
+            assessment it covers.
     DashboardUnavailableReason:
       type: string
       enum: [NOT_PERMITTED, NOT_IN_PLAN, NO_ASSESSMENT]
