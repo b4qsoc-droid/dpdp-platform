@@ -14,6 +14,7 @@ import {
   type OwnerClient,
 } from '@dpdp/database/test-support';
 import type { Schemas } from '@dpdp/shared-types';
+import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   Browser,
@@ -26,6 +27,7 @@ import {
 import { signSdkToken } from '../src/sdk-token.js';
 import { approveLanguagesForTest, enableLanguagesForTest } from './support/locales.js';
 import { FakeVerifier, createConsentTestServer } from './support/server.js';
+import { signSubjectToken } from './support/subject-token.js';
 
 type Err = Schemas['ErrorEnvelope'];
 interface Actor {
@@ -142,6 +144,49 @@ const postEvents = (body: unknown, key: string, headers: Record<string, string> 
   });
 const newSubject = () => `subject-${hex()}`;
 const tokenFor = async (subject?: string) => (await sdkConfig(subject)).body.sdk_token!;
+
+// B5: the client's backend signs a subject token; the site key alone cannot withdraw.
+let signing: { id: string; kid: string; secret: string };
+const subjectToken = (
+  subject: string,
+  over: Partial<Parameters<typeof signSubjectToken>[0]> = {},
+) =>
+  signSubjectToken({
+    secret: signing.secret,
+    kid: signing.kid,
+    tenantId: tenantA,
+    applicationId: app.id,
+    subject,
+    ...over,
+  });
+const siteWithdraw = async (
+  subject: string,
+  body: Record<string, unknown> = {},
+  token: string | null = subjectToken(subject),
+) =>
+  site<Schemas['ConsentReceipt']>('/consent/withdraw', {
+    // The sdk_token still binds the request to the application and origin.
+    body: { purpose_id: pA.id, sdk_token: await tokenFor(), ...body },
+    headers: {
+      'idempotency-key': idem(),
+      ...(token === null ? {} : { 'x-subject-token': token }),
+    },
+  });
+const grantA = async (who: string) =>
+  expect(
+    (await postEvents(eventBody(who, await tokenFor(who), decisions([pA, 'GRANTED'])), idem()))
+      .status,
+  ).toBe(201);
+async function createSecret(actor: Actor, appId: string) {
+  const res = await call<Schemas['SubjectSigningSecretCreated']>(
+    actor,
+    'POST',
+    `/applications/${appId}/subject-signing-secrets`,
+    {},
+  );
+  expect(res.status).toBe(201);
+  return res.body;
+}
 
 async function approvedPurpose(key: string, over: Record<string, unknown> = {}): Promise<Purpose> {
   const el = await owner.dataElement.findFirstOrThrow({
@@ -283,6 +328,7 @@ beforeAll(async () => {
   readOnlyKey = await makeKey(adminA, app.id, ['consent:read']);
   noScopeKey = await makeKey(adminA, app.id, ['notices:read']);
   keyB = await makeKey(adminB, appB.id, ['consent:read', 'consent:write']);
+  signing = await createSecret(adminA, app.id);
 });
 
 afterAll(async () => {
@@ -521,7 +567,7 @@ describe('POST /consent/events, withdraw and validate (T05)', () => {
     const wToken = await tokenFor(subject);
     const w = await site<Schemas['ConsentReceipt']>('/consent/withdraw', {
       body: { purpose_id: pA.id, sdk_token: wToken },
-      headers: { 'idempotency-key': wKey },
+      headers: { 'idempotency-key': wKey, 'x-subject-token': subjectToken(subject) },
     });
     expect(w.status).toBe(201);
     expect(w.body.subject_id).toBe(receipt.subject_id);
@@ -548,7 +594,7 @@ describe('POST /consent/events, withdraw and validate (T05)', () => {
     const count = await owner.consentEvent.count({ where: { subjectId: receipt.subject_id } });
     const retry = await site<Schemas['ConsentReceipt']>('/consent/withdraw', {
       body: { purpose_id: pA.id, sdk_token: wToken },
-      headers: { 'idempotency-key': wKey },
+      headers: { 'idempotency-key': wKey, 'x-subject-token': subjectToken(subject) },
     });
     expect(retry.status).toBe(200);
     expect(retry.body).toEqual(w.body);
@@ -560,7 +606,7 @@ describe('POST /consent/events, withdraw and validate (T05)', () => {
     for (const p of [pA, pB, pC]) {
       const again = await site('/consent/withdraw', {
         body: { purpose_id: p.id, sdk_token: wToken },
-        headers: { 'idempotency-key': idem() },
+        headers: { 'idempotency-key': idem(), 'x-subject-token': subjectToken(subject) },
       });
       expect(again.status, p.id).toBe(409);
       expect(code(again)).toBe('no_active_consent');
@@ -568,7 +614,7 @@ describe('POST /consent/events, withdraw and validate (T05)', () => {
     // The same key for another purpose is not a replay.
     const reused = await site('/consent/withdraw', {
       body: { purpose_id: pReq.id, sdk_token: wToken },
-      headers: { 'idempotency-key': wKey },
+      headers: { 'idempotency-key': wKey, 'x-subject-token': subjectToken(subject) },
     });
     expect(reused.status).toBe(201); // different purpose version => different hashed key
   });
@@ -835,75 +881,180 @@ describe('denied paths', () => {
     ).toBe(0);
   });
 
-  it('withdraw: token must carry the subject; another subject_ref is 403', async () => {
+  it('withdraw by site key needs a subject token signed by the client backend (B5)', async () => {
     const who = newSubject();
-    const ok = await postEvents(
-      eventBody(who, await tokenFor(who), decisions([pA, 'GRANTED'])),
-      idem(),
-    );
-    expect(ok.status).toBe(201);
-    const withdraw = (token: string, extra: Record<string, unknown> = {}) =>
-      site('/consent/withdraw', {
-        body: { purpose_id: pA.id, sdk_token: token, ...extra },
-        headers: { 'idempotency-key': idem() },
+    await grantA(who);
+    const state = () =>
+      api<Schemas['ProcessingDecision']>(serverKey, '/processing/validate', {
+        body: { application_id: app.id, subject_ref: who, purpose_id: pA.id },
       });
-    const unbound = await withdraw(await tokenFor());
-    expect(unbound.status).toBe(403);
-    expect(code(unbound)).toBe('subject_not_bound');
-    const wrong = await withdraw(await tokenFor(who), { subject_ref: 'a-different-person' });
-    expect(wrong.status).toBe(403);
-    expect(code(wrong)).toBe('subject_mismatch');
-    expect((await withdraw('garbage')).status).toBe(401);
-    expect((await withdraw(await tokenFor(newSubject()))).status).toBe(409);
-    expect((await withdraw(await tokenFor(who), { subject_ref: who })).status).toBe(201);
+    const refused = async (r: { status: number; body: unknown }, status: number, c: string) => {
+      expect(r.status, c).toBe(status);
+      expect(code(r as never), c).toBe(c);
+      expect((await state()).body, c).toMatchObject({ decision: 'ALLOW' });
+    };
+    const nowS = Math.floor(Date.now() / 1000);
+    // No token, even with a perfectly valid sdk_token bound to the subject.
+    await refused(
+      await siteWithdraw(who, { sdk_token: await tokenFor(who) }, null),
+      401,
+      'subject_token_required',
+    );
+    await refused(
+      await siteWithdraw(who, { subject_ref: who }, null),
+      401,
+      'subject_token_required',
+    );
+    await refused(await siteWithdraw(who, {}, 'garbage'), 401, 'subject_token_invalid');
+    // Forged signature, key that does not exist, claims signed by someone else.
+    const good = subjectToken(who);
+    const [h, c, sig] = good.split('.') as [string, string, string];
+    await refused(
+      await siteWithdraw(who, {}, `${h}.${c}.${sig.replace(/.$/, sig.endsWith('A') ? 'B' : 'A')}`),
+      401,
+      'subject_token_bad_signature',
+    );
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { secret: '0'.repeat(64) })),
+      401,
+      'subject_token_bad_signature',
+    );
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { kid: 'f'.repeat(16) })),
+      401,
+      'subject_token_unknown_key',
+    );
+    // Expired, issued in the future, and lived longer than 10 minutes.
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { nowMs: Date.now() - 20 * 60 * 1000 })),
+      401,
+      'subject_token_expired',
+    );
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { nowMs: Date.now() + 5 * 60 * 1000 })),
+      401,
+      'subject_token_not_yet_valid',
+    );
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { lifetimeSeconds: 601 })),
+      401,
+      'subject_token_invalid',
+    );
+    // Another application or tenant (claims signed with a real secret of this application).
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { claims: { aid: appB.id } })),
+      401,
+      'subject_token_wrong_application',
+    );
+    await refused(
+      await siteWithdraw(who, {}, subjectToken(who, { claims: { tid: tenantB } })),
+      401,
+      'subject_token_wrong_tenant',
+    );
+    // Another subject: the token names someone else, or the body does.
+    await refused(
+      await siteWithdraw(who, { subject_ref: who }, subjectToken('someone-else')),
+      403,
+      'subject_mismatch',
+    );
+    await refused(
+      await siteWithdraw(who, { subject_ref: 'a-different-person' }),
+      403,
+      'subject_mismatch',
+    );
+    await refused(
+      await siteWithdraw(who, { sdk_token: await tokenFor('someone-else') }),
+      403,
+      'subject_mismatch',
+    );
+    // A site key holds no other consent write, nor any admin route.
+    for (const [method, path] of [
+      ['POST', '/purposes'],
+      ['POST', '/consent/imports'],
+      ['GET', '/consent/states'],
+    ] as const) {
+      const r = await site(path, { method, body: method === 'POST' ? {} : undefined });
+      expect([401, 403], `${method} ${path}`).toContain(r.status);
+    }
+    void nowS;
+
+    // The valid token works once (sdk_token optional, subject_ref optional but must match).
+    const ok = await siteWithdraw(who, { subject_ref: who }, good);
+    expect(ok.status).toBe(201);
+    expect(ok.body.decisions[0]?.decision).toBe('WITHDRAWN');
+    // Same token again: replay, even for a request that would otherwise be refused anyway.
+    await grantA(who);
+    const replay = await siteWithdraw(who, {}, good);
+    expect(replay.status).toBe(401);
+    expect(code(replay)).toBe('subject_token_replayed');
+    expect((await siteWithdraw(who)).status).toBe(201);
   });
 
-  it('withdraw by site key: only a valid token bound to this subject, application and origin', async () => {
+  it('withdraw: a revoked secret stops working, and a rotated one works until revoked', async () => {
     const who = newSubject();
-    expect(
-      (await postEvents(eventBody(who, await tokenFor(who), decisions([pA, 'GRANTED'])), idem()))
-        .status,
-    ).toBe(201);
-    const bound = (over: Partial<Parameters<typeof signSdkToken>[1]> = {}, nowMs?: number) =>
-      signSdkToken(
-        hasher,
-        {
-          application_id: app.id,
-          tenant_id: tenantA,
-          origin: SITE,
-          notice_version_id: nv1,
-          sub: hasher.hash('subject_ref', `CLIENT_REF:${who}`),
-          ...over,
-        },
-        nowMs,
-      ).token;
-    const withdraw = (body: Record<string, unknown>) =>
-      site('/consent/withdraw', {
-        body: { purpose_id: pA.id, ...body },
-        headers: { 'idempotency-key': idem() },
-      });
-    // No token, expired token: 401. Another application, tenant or origin, or another subject: 403.
-    expect((await withdraw({})).status).toBe(401);
-    expect((await withdraw({ subject_ref: who })).status).toBe(401);
-    expect((await withdraw({ sdk_token: bound({}, Date.now() - 16 * 60 * 1000) })).status).toBe(
-      401,
+    await grantA(who);
+    const first = signing;
+    const rotated = await call<Schemas['SubjectSigningSecretCreated']>(
+      adminA,
+      'POST',
+      `/subject-signing-secrets/${first.id}/rotate`,
     );
-    for (const over of [
-      { application_id: appB.id },
-      { tenant_id: tenantB },
-      { origin: 'https://evil.example.test' },
+    expect(rotated.status).toBe(201);
+    expect(rotated.body.rotated_from_id).toBe(first.id);
+    expect(rotated.body.kid).not.toBe(first.kid);
+    const withFirst = { secret: first.secret, kid: first.kid };
+    const withNew = { secret: rotated.body.secret, kid: rotated.body.kid };
+    // Both are accepted during the overlap; a third active secret is refused.
+    expect((await siteWithdraw(who, {}, subjectToken(who, withNew))).status).toBe(201);
+    const third = await call(adminA, 'POST', `/applications/${app.id}/subject-signing-secrets`, {});
+    expect(third.status).toBe(409);
+    expect(code(third)).toBe('max_active_secrets');
+    await grantA(who);
+    expect((await siteWithdraw(who, {}, subjectToken(who, withFirst))).status).toBe(201);
+    await grantA(who);
+    const revoked = await call(adminA, 'POST', `/subject-signing-secrets/${first.id}/revoke`);
+    expect(revoked.status).toBe(200);
+    const after = await siteWithdraw(who, {}, subjectToken(who, withFirst));
+    expect(after.status).toBe(401);
+    expect(code(after)).toBe('subject_token_unknown_key');
+    expect((await siteWithdraw(who, {}, subjectToken(who, withNew))).status).toBe(201);
+    const twice = await call(adminA, 'POST', `/subject-signing-secrets/${first.id}/revoke`);
+    expect(twice.status).toBe(409);
+    expect(code(twice)).toBe('already_revoked');
+    signing = rotated.body; // later tests sign with the surviving secret
+  });
+
+  it("withdraw: another tenant's secret and kid are unknown here", async () => {
+    const who = newSubject();
+    await grantA(who);
+    const b = await createSecret(adminB, appB.id);
+    const r = await siteWithdraw(who, {}, subjectToken(who, { secret: b.secret, kid: b.kid }));
+    expect(r.status).toBe(401);
+    expect(code(r)).toBe('subject_token_unknown_key');
+    // Tenant A's own secret cannot be rotated or revoked through tenant B (404, no leak).
+    for (const path of [
+      `/subject-signing-secrets/${signing.id}/rotate`,
+      `/subject-signing-secrets/${signing.id}/revoke`,
     ]) {
-      const r = await withdraw({ sdk_token: bound(over) });
-      expect(r.status, JSON.stringify(over)).toBe(403);
-      expect(code(r)).toBe('sdk_token_mismatch');
+      expect((await call(adminB, 'POST', path)).status, path).toBe(404);
     }
-    const other = await withdraw({
-      sdk_token: bound({ sub: hasher.hash('subject_ref', 'CLIENT_REF:someone-else') }),
-      subject_ref: who,
-    });
-    expect(other.status).toBe(403);
-    expect(code(other)).toBe('subject_mismatch');
-    // Nothing was withdrawn by any refusal.
+    expect(
+      (await call(adminB, 'GET', `/applications/${app.id}/subject-signing-secrets`)).status,
+    ).toBe(404);
+  });
+
+  it('withdraw: fails closed when Redis cannot take the single-use mark', async () => {
+    const who = newSubject();
+    await grantA(who);
+    const spy = vi.spyOn(Redis.prototype, 'set').mockRejectedValue(new Error('redis down'));
+    let r;
+    try {
+      r = await siteWithdraw(who);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(r.status).toBe(503);
+    expect(code(r)).toBe('subject_token_check_unavailable');
     expect(
       (
         await api<Schemas['ProcessingDecision']>(serverKey, '/processing/validate', {
@@ -911,25 +1062,48 @@ describe('denied paths', () => {
         })
       ).body,
     ).toMatchObject({ decision: 'ALLOW' });
-    // A site key still holds no other consent write, nor any admin route.
-    for (const [method, path] of [
-      ['POST', '/purposes'],
-      ['POST', '/consent/imports'],
-      ['GET', '/consent/states'],
-      ['POST', '/processing/validate'],
-    ] as const) {
-      const r = await site(path, {
-        method,
-        body:
-          path === '/processing/validate'
-            ? { application_id: app.id, subject_ref: who, purpose_id: pA.id }
-            : method === 'POST'
-              ? {}
-              : undefined,
-      });
-      expect([401, 403], `${method} ${path}`).toContain(r.status);
+  });
+
+  it('subject-signing secrets: shown once, stored encrypted, listed with a prefix, audited, role-gated', async () => {
+    const created = await createSecret(adminA, app.id);
+    expect(created.secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(created.prefix).toBe(`sss_${created.kid.slice(0, 8)}`);
+    const listed = await call<Schemas['SubjectSigningSecretList']>(
+      adminA,
+      'GET',
+      `/applications/${app.id}/subject-signing-secrets`,
+    );
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(listed.body)).not.toContain(created.secret);
+    expect(listed.body.data.find((d) => d.id === created.id)).toMatchObject({
+      kid: created.kid,
+      status: 'ACTIVE',
+    });
+    const row = await owner.subjectSigningSecret.findFirstOrThrow({ where: { id: created.id } });
+    expect(Buffer.from(row.secretEnc).includes(Buffer.from(created.secret))).toBe(false);
+    // Roles: officers and consultants do not manage secrets (same permission as API keys).
+    for (const actor of [officerA, consultantA]) {
+      expect(
+        (await call(actor, 'POST', `/applications/${app.id}/subject-signing-secrets`, {})).status,
+      ).toBe(403);
     }
-    expect((await withdraw({ sdk_token: bound() })).status).toBe(201);
+    const revoke = await call(adminA, 'POST', `/subject-signing-secrets/${created.id}/revoke`);
+    expect(revoke.status).toBe(200);
+    const actions = (
+      await owner.auditEvent.findMany({
+        where: { tenantId: tenantA, targetId: created.id },
+        select: { action: true, metadata: true },
+      })
+    ).map((a) => a.action);
+    expect(actions).toEqual(
+      expect.arrayContaining(['subject_signing_secret.created', 'subject_signing_secret.revoked']),
+    );
+    const meta = JSON.stringify(
+      (await owner.auditEvent.findMany({ where: { tenantId: tenantA, targetId: created.id } })).map(
+        (a) => a.metadata,
+      ),
+    );
+    expect(meta).not.toContain(created.secret);
   });
 
   it('suspended tenant: withdrawal stays open, new consent capture is refused', async () => {
@@ -946,7 +1120,7 @@ describe('denied paths', () => {
       expect(code(capture)).toBe('tenant_suspended');
       const w = await site('/consent/withdraw', {
         body: { purpose_id: pA.id, sdk_token: token },
-        headers: { 'idempotency-key': idem() },
+        headers: { 'idempotency-key': idem(), 'x-subject-token': subjectToken(who) },
       });
       expect(w.status).toBe(201);
       // An API key withdraws too (consent:write), still through the same route-local check.

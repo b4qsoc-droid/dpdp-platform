@@ -10,6 +10,7 @@ import { importRoutes } from './imports.js';
 import { ledgerRoutes } from './ledger.js';
 import { noticeRoutes } from './notices.js';
 import { purposeRoutes } from './purposes.js';
+import { signingSecretRoutes } from './subject-signing.js';
 import { validateRoutes } from './validate.js';
 
 export interface ConsentRoutesOptions {
@@ -26,20 +27,23 @@ export interface ConsentRoutesOptions {
 }
 
 /**
- * M07 Applications and keys, M08 Purposes, M09 Notices, M10 Consent, M11 Cookie categories. Mount next to createRoutes()
+ * M07 Applications, keys and subject-signing secrets, M08 Purposes, M09 Notices, M10 Consent, M11 Cookie categories. Mount next to createRoutes()
  * from @dpdp/auth. Every route is authorised server-side; none reads a tenant id from input.
  */
 export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinition[] {
   const hasher = options.hasher ?? LookupHasher.fromEnv();
+  let cipher = options.cipher;
+  const getCipher = () => (cipher ??= new EnvelopeCipher(LocalKeyProvider.fromEnv()));
   const runtime = {
     hasher,
     redis: options.redis,
     limiter: new RedisRateLimiter(options.redis),
     publicBaseUrl: options.publicBaseUrl,
+    cipher: getCipher,
   };
-  let cipher = options.cipher;
   return [
     ...applicationRoutes({ hasher, verifier: options.verifier ?? new DnsTxtDomainVerifier() }),
+    ...signingSecretRoutes({ cipher: getCipher }),
     ...purposeRoutes(),
     ...cookieRoutes(),
     ...noticeRoutes(),
@@ -47,7 +51,7 @@ export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinit
     ...validateRoutes(runtime),
     ...importRoutes({
       hasher,
-      cipher: () => (cipher ??= new EnvelopeCipher(LocalKeyProvider.fromEnv())),
+      cipher: getCipher,
     }),
     ...ledgerRoutes(),
   ];

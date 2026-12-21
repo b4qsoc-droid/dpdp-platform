@@ -12,6 +12,7 @@ import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import { consentIdempotencyHash } from './idempotency.js';
 import { tenantLocaleSettings } from './locales.js';
+import { consumeSubjectTokenJti, verifySubjectToken } from './subject-token.js';
 import { canWithdrawConsent } from './withdraw-auth.js';
 import {
   applicationOf,
@@ -545,14 +546,27 @@ export function captureRoutes(rt: ConsentRuntime) {
     handler: async ({ ctx, body, request }) => {
       const idemKey = requireIdempotencyKey(request);
       const applicationId = applicationOf(ctx);
-      const auth = canWithdrawConsent(hasher, ctx, {
-        sdkToken: body.sdk_token,
-        subjectRef: body.subject_ref,
-      });
+      // A browser withdrawal must carry a subject token signed by the client's own backend (B5).
+      const subjectToken = request.headers.get('x-subject-token');
+      if (ctx.kind === 'site_key' && !subjectToken) {
+        throw new HttpError(401, 'subject_token_required', 'X-Subject-Token is required');
+      }
+      const auth = canWithdrawConsent(hasher, ctx, { sdkToken: body.sdk_token });
       if (!auth.ok) throw auth.error;
       const token = auth.token;
-      let refHash = auth.refHash;
-      if (refHash === null) {
+      let refHash: string;
+      if (ctx.kind === 'site_key') {
+        await rateLimit(rt, ctx, 'withdraw', WRITE_LIMIT);
+        const proof = await verifySubjectToken(rt, ctx, subjectToken);
+        refHash = subjectRefHash(hasher, proof.sub);
+        const named =
+          body.subject_ref === undefined ? refHash : subjectRefHash(hasher, body.subject_ref);
+        // The sdk_token may still be bound to a subject (X-Subject-Ref): it must be the same one.
+        if (named !== refHash || (token?.sub != null && token.sub !== refHash)) {
+          throw forbidden('subject_mismatch', 'subject_ref does not match the subject token');
+        }
+        await consumeSubjectTokenJti(rt.redis, ctx.tenantId, proof);
+      } else {
         if (body.subject_ref === undefined) {
           throw new HttpError(
             400,
@@ -561,8 +575,8 @@ export function captureRoutes(rt: ConsentRuntime) {
           );
         }
         refHash = subjectRefHash(hasher, body.subject_ref);
+        await rateLimit(rt, ctx, 'withdraw', WRITE_LIMIT);
       }
-      await rateLimit(rt, ctx, 'withdraw', WRITE_LIMIT);
 
       const result = await retryOnRace(() =>
         withTenant(ctx.db, async (db) => {

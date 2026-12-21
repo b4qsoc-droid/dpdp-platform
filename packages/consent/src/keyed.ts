@@ -15,7 +15,7 @@ import {
   type RouteDefinition,
   type SiteKeyRequestContext,
 } from '@dpdp/auth';
-import type { LookupHasher } from '@dpdp/crypto';
+import type { EnvelopeCipher, LookupHasher } from '@dpdp/crypto';
 import type { TenantDb } from '@dpdp/database';
 import type { Redis } from 'ioredis';
 import type { z } from 'zod';
@@ -31,6 +31,8 @@ export interface ConsentRuntime {
   hasher: LookupHasher;
   redis: Redis;
   limiter: RedisRateLimiter;
+  /** Decrypts the subject-signing secrets (built on first use). */
+  cipher: () => EnvelopeCipher;
   /** Public origin of the app (PUBLIC_BASE_URL). Enables notice_url once a privacy centre is published. */
   publicBaseUrl?: string | undefined;
 }
