@@ -122,10 +122,20 @@ test('nothing optional runs before consent; accept analytics loads it; withdraw 
   expect(await flag(page, '__pixelLoaded')).toBeUndefined();
 
   // Withdraw: the cookie goes and validation flips to DENY.
-  await page.evaluate(() =>
-    (globalThis as unknown as { dpdp: { withdraw(k: string): Promise<void> } }).dpdp.withdraw(
-      'site_statistics',
-    ),
+  // The site's own backend (/subject-token on the test site) signs the subject token; the page cannot.
+  await page.evaluate(
+    (ref) =>
+      (
+        globalThis as unknown as {
+          dpdp: {
+            withdraw(k: string, o: { subjectToken: () => Promise<string> }): Promise<void>;
+          };
+        }
+      ).dpdp.withdraw('site_statistics', {
+        subjectToken: () =>
+          fetch(`/subject-token?subject=${encodeURIComponent(ref)}`).then((r) => r.text()),
+      }),
+    subject,
   );
   expect(await cookieNames(page)).not.toContain('_test_analytics');
   expect(await validate(request, seed!.purposes.site_statistics!, subject)).toMatchObject({

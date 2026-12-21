@@ -40,8 +40,10 @@ Running it again reuses the application and issues a new server key. To start fr
 1. Before any choice: both state lines say `no`, no `_test_*` cookie, banner at the bottom.
 2. **Accept all**: both scripts run, both cookies appear.
 3. **Reject all** (or _Customise_, tick one box, _Save my choices_): only what you ticked runs.
-4. _Cookie settings_ re-opens the panel. Unticking and saving, or `dpdp.withdraw('site_statistics')`
-   in the console, deletes `_test_analytics` and records a withdrawal.
+4. Withdrawing from code needs a subject token signed by the site's backend (docs/integration/subject-token.md).
+   This site's tiny backend is `/subject-token?subject=<ref>` (synthetic, signs for any subject; a real site
+   signs for the logged-in user only): `dpdp.withdraw('site_statistics', { subjectToken: () =>
+fetch('/subject-token?subject=' + ref).then((r) => r.text()) })`.
 5. _Add the analytics script from page code_ injects `<script src="/fake-analytics.js">` the way a tag
    manager would. Without consent the SDK holds it back (it becomes an inert `text/plain` script).
 

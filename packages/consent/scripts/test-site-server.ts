@@ -14,12 +14,14 @@
  * CORS code in this file. Nothing here is a production server.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAuthServer, loadAuthEnv } from '@dpdp/auth';
 import { config as loadEnv } from 'dotenv';
 import { createConsentRoutes } from '../src/index.js';
+import { signSubjectToken } from '../test/support/subject-token.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
@@ -80,8 +82,35 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
 };
 
+/**
+ * The test site's tiny BACKEND (B5): signs a subject token with the synthetic per-application secret from
+ * the seed file. A real site signs for the logged-in user only; this one has no users, so it signs for
+ * the subject named in the query. That is acceptable ONLY because everything here is synthetic.
+ */
+function handleSubjectToken(url: URL, res: ServerResponse) {
+  const subject = url.searchParams.get('subject');
+  if (!subject) {
+    res.writeHead(400).end('subject required');
+    return;
+  }
+  const seed = JSON.parse(readFileSync(path.join(SITE_DIR, '.seed.json'), 'utf8')) as {
+    tenant_id: string;
+    application_id: string;
+    signing_secret: { kid: string; secret: string };
+  };
+  const token = signSubjectToken({
+    secret: seed.signing_secret.secret,
+    kid: seed.signing_secret.kid,
+    tenantId: seed.tenant_id,
+    applicationId: seed.application_id,
+    subject,
+  });
+  res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end(token);
+}
+
 async function handleSite(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', `http://localhost:${SITE_PORT}`);
+  if (url.pathname === '/subject-token') return handleSubjectToken(url, res);
   let file: string;
   if (url.pathname === '/dpdp/v1/sdk.js') file = SDK_FILE;
   else {
@@ -105,7 +134,7 @@ async function handleSite(req: IncomingMessage, res: ServerResponse) {
         "script-src 'self'",
         "style-src 'self'",
         "img-src 'self'",
-        `connect-src http://localhost:${API_PORT}`,
+        `connect-src 'self' http://localhost:${API_PORT}`,
         "base-uri 'none'",
         "form-action 'none'",
       ].join('; ');

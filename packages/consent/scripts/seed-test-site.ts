@@ -12,7 +12,8 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LookupHasher, generateApiKey } from '@dpdp/crypto';
+import { randomBytes } from 'node:crypto';
+import { EnvelopeCipher, LocalKeyProvider, LookupHasher, generateApiKey } from '@dpdp/crypto';
 import {
   createOwnerClient,
   loadRootEnv,
@@ -23,6 +24,7 @@ import {
   type OwnerClient,
 } from '@dpdp/database/test-support';
 import { noticeContentHash } from '../src/notice-content.js';
+import { SUBJECT_SECRET_CONTEXT } from '../src/subject-token.js';
 
 /** Public identifier, not a secret. Fixed so examples/test-site/index.html can hard-code it. */
 const TEST_SITE_KEY = 'sk_testsite_example_0001';
@@ -66,6 +68,7 @@ async function main() {
         timeout: 60_000,
       }));
     const apiKey = await issueApiKey(owner, target.tenantId, target.id, target.createdById);
+    const signing = await issueSigningSecret(owner, target.tenantId, target.id, target.createdById);
     const purposes = await owner.purpose.findMany({
       where: { tenantId: target.tenantId, key: { in: ['site_statistics', 'site_marketing'] } },
       select: { id: true, key: true },
@@ -79,6 +82,8 @@ async function main() {
       site_origin: 'http://localhost:4010',
       purposes: Object.fromEntries(purposes.map((p) => [p.key, p.id])),
       api_key: apiKey,
+      // Held by the test site's own tiny backend (/subject-token), never by the browser page.
+      signing_secret: signing,
     };
     writeFileSync(SEED_FILE, `${JSON.stringify(seed, null, 2)}\n`);
     console.log(
@@ -116,6 +121,33 @@ async function issueApiKey(
     },
   });
   return key.plaintext;
+}
+
+/** B5: a synthetic per-application subject-signing secret, encrypted the way the API stores it. */
+async function issueSigningSecret(
+  owner: OwnerClient,
+  tenantId: string,
+  applicationId: string,
+  createdById: string,
+) {
+  await owner.subjectSigningSecret.updateMany({
+    where: { tenantId, applicationId, revokedAt: null },
+    data: { revokedAt: new Date(), revokedById: createdById },
+  });
+  const secret = randomBytes(32).toString('hex');
+  const kid = randomBytes(8).toString('hex');
+  const cipher = new EnvelopeCipher(LocalKeyProvider.fromEnv());
+  await owner.subjectSigningSecret.create({
+    data: {
+      tenantId,
+      applicationId,
+      kid,
+      prefix: `sss_${kid.slice(0, 8)}`,
+      secretEnc: new Uint8Array(await cipher.encrypt(secret, SUBJECT_SECRET_CONTEXT(tenantId))),
+      createdById,
+    },
+  });
+  return { kid, secret };
 }
 
 async function createAll(owner: OwnerClient) {
