@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import { withTenantJob, type MembershipRole } from '@dpdp/database';
 import { seedMembership, seedTenant } from '@dpdp/database/test-support';
-import { createS3Storage, loadStorageConfig, recordScanResult } from '@dpdp/governance';
+import { recordScanResult } from '@dpdp/governance';
+import { createS3Storage, loadStorageConfig } from '@dpdp/storage';
 import { expect, type Browser, type BrowserContext } from '@playwright/test';
 import { BASE_URL, serverEnv } from './env';
 import {

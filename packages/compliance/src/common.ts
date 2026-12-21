@@ -39,6 +39,19 @@ export interface Scope {
  */
 export const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 
+/**
+ * Roles whose members approve documents and verify controls. Their active count decides whether the
+ * person who submitted something may approve or verify it themselves (only when they are the only one,
+ * and only with an explicit confirmation). The database guard for controls counts the same roles.
+ */
+export const APPROVER_ROLES = ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] as const;
+
+export async function activeApproverCount(db: TenantDb, tenantId: string): Promise<number> {
+  return db.membership.count({
+    where: { tenantId, status: 'ACTIVE', role: { in: [...APPROVER_ROLES] } },
+  });
+}
+
 export type Json = Prisma.InputJsonValue;
 
 /** Serialises writers of one assessment (or any key) for the rest of the transaction. */

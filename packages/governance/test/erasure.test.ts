@@ -632,7 +632,7 @@ describe('tenant isolation', () => {
 });
 
 describe('route permissions', () => {
-  const routes = createGovernanceRoutes({ storage: createMemoryStorage() }).filter((r) =>
+  const routes = createGovernanceRoutes({ storage: () => createMemoryStorage() }).filter((r) =>
     r.path.startsWith('/api/v1/erasure'),
   );
 

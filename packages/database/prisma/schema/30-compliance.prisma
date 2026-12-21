@@ -288,6 +288,12 @@ model Control {
   naApprovedAt        DateTime?            @map("na_approved_at")
   dueAt               DateTime?            @map("due_at")
   verifiedAt          DateTime?            @map("verified_at")
+  /// Who last moved it to IN_REVIEW, who verified it, and whether that was the same person. All three are
+  /// written by the database trigger from the session user (app.user_id), never by the caller, except
+  /// self_verified, which is the caller's explicit confirmation (one-approver workspace only).
+  reviewSubmittedById String?              @map("review_submitted_by_id") @db.Uuid
+  verifiedById        String?              @map("verified_by_id") @db.Uuid
+  selfVerified        Boolean              @default(false) @map("self_verified")
   expiresAt           DateTime?            @map("expires_at")
   lastReviewedAt      DateTime?            @map("last_reviewed_at")
   createdAt           DateTime             @default(now()) @map("created_at")

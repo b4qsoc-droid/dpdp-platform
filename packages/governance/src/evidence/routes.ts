@@ -29,7 +29,8 @@ import {
 const MODULE = 'evidence' as const;
 
 export interface EvidenceRouteDeps {
-  storage: ObjectStorage;
+  /** Built on first use, so a missing S3 setting only affects the routes that need files. */
+  storage: () => ObjectStorage;
 }
 
 function filters(query: URLSearchParams) {
@@ -58,7 +59,7 @@ export function createEvidenceRoutes({ storage }: EvidenceRouteDeps): RouteDefin
     handler: async ({ ctx, body }) => {
       try {
         const result = await withTenant(ctx.db, (db) =>
-          startUpload(db, ctx.db, { userId: ctx.userId }, storage, body),
+          startUpload(db, ctx.db, { userId: ctx.userId }, storage(), body),
         );
         return { status: 201, body: result };
       } catch (error) {
@@ -79,7 +80,7 @@ export function createEvidenceRoutes({ storage }: EvidenceRouteDeps): RouteDefin
         const result = await withTenant(ctx.db, (db) =>
           withIdempotency(db, ctx.db, { scope: 'POST /api/v1/evidence', key, body }, async () => ({
             status: 201,
-            body: await createEvidence(db, ctx.db, { userId: ctx.userId }, storage, body),
+            body: await createEvidence(db, ctx.db, { userId: ctx.userId }, storage(), body),
           })),
         );
         return { status: result.status, body: result.body };
@@ -177,7 +178,7 @@ export function createEvidenceRoutes({ storage }: EvidenceRouteDeps): RouteDefin
           const facts = await getEvidenceAccessFacts(db, id);
           const decision = can(ctx, 'read', { module: MODULE, ...facts });
           if (!decision.allowed) throw forbidden(decision.reason);
-          return createDownloadUrl(db, ctx.db, storage, id);
+          return createDownloadUrl(db, ctx.db, storage(), id);
         });
         return { body };
       } catch (error) {

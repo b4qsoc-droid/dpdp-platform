@@ -20,15 +20,16 @@ import {
   deleteDraftCatalogue,
   deleteTask,
   generateTasks,
+  getAdminCatalogueVersion,
   getAssessmentDetail,
-  getCatalogueVersion,
+  getCatalogueContent,
   getControlDetail,
   getReadiness,
   getTask,
   importCatalogue,
   listApprovedCatalogues,
+  listAdminCatalogueVersions,
   listAssessments,
-  listCatalogueVersions,
   listControls,
   listSnapshots,
   listTasks,
@@ -126,8 +127,13 @@ const updateControlBody = z
     owner_user_id: z.uuid().nullable().optional(),
     gap_description: text(1, 2000).nullable().optional(),
     due_at: dateTime.nullable().optional(),
+    confirm_self_verification: z.boolean().optional(),
   })
-  .refine((b) => Object.keys(b).length > 0, 'nothing to change');
+  .refine((b) => Object.keys(b).length > 0, 'nothing to change')
+  .refine(
+    (b) => b.confirm_self_verification === undefined || b.status === 'VERIFIED',
+    'confirm_self_verification goes only with status VERIFIED',
+  );
 const naBody = z.strictObject({ rationale: line(1, 1000) });
 const priority = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 const createTaskBody = z.strictObject({
@@ -234,7 +240,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
     platformPermission: 'catalogue.read',
     handler: async ({ ctx }) =>
       withPlatform(ctx.platform, async (db) => {
-        const body = await listCatalogueVersions(db);
+        const body = await listAdminCatalogueVersions(db);
         await writePlatformAuditEvent(db, ctx.platform, {
           action: 'catalogue.list_viewed',
           metadata: { count: body.data.length },
@@ -293,11 +299,40 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
       const id = idParam(params.id);
       try {
         return await withPlatform(ctx.platform, async (db) => {
-          const body = await getCatalogueVersion(db, id);
+          const body = await getAdminCatalogueVersion(db, id);
           await writePlatformAuditEvent(db, ctx.platform, {
             action: 'catalogue.viewed',
             targetType: 'catalogue_version',
             targetId: id,
+          });
+          return { body };
+        });
+      } catch (error) {
+        return toHttp(error);
+      }
+    },
+  });
+
+  const catalogueContent = defineRoute({
+    method: 'GET',
+    path: '/api/v1/admin/catalogue/versions/:id/content',
+    auth: 'platform',
+    platformPermission: 'catalogue.read',
+    handler: async ({ ctx, params }) => {
+      const id = idParam(params.id);
+      try {
+        return await withPlatform(ctx.platform, async (db) => {
+          const body = await getCatalogueContent(db, id);
+          await writePlatformAuditEvent(db, ctx.platform, {
+            action: 'catalogue.content_viewed',
+            targetType: 'catalogue_version',
+            targetId: id,
+            metadata: {
+              status: body.version.status,
+              questionCount: body.questions.length,
+              requirementCount: body.requirements.length,
+              controlCount: body.controls.length,
+            },
           });
           return { body };
         });
@@ -545,6 +580,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
         ownerUserId: body.owner_user_id,
         gapDescription: body.gap_description,
         dueAt: body.due_at,
+        confirmSelfVerification: body.confirm_self_verification === true,
       };
       return {
         body: await run(ctx, (db, scope) =>
@@ -725,6 +761,7 @@ export function createComplianceRoutes(deps: ComplianceDeps = {}): RouteDefiniti
     catalogueList,
     catalogueImport,
     catalogueGet,
+    catalogueContent,
     catalogueDelete,
     cataloguePublish,
     catalogueRetire,

@@ -623,7 +623,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Catalogue versions (all statuses). Metadata and counts only. */
+        /** Catalogue versions (all statuses). Metadata, counts and who published each. */
         get: operations["listCatalogueVersions"];
         put?: never;
         /**
@@ -644,12 +644,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One catalogue version (metadata and counts). */
+        /** One catalogue version (metadata, counts and who published it). */
         get: operations["getCatalogueVersion"];
         put?: never;
         post?: never;
         /** Delete a DRAFT catalogue version. */
         delete: operations["deleteCatalogueVersion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/catalogue/versions/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything one catalogue version holds (questions, requirements, controls, applicability rules), for review.
+         * @description Read-only, any status. Shows the content exactly as the GRC owner supplied it; the platform does not reword it. Platform staff only: workspaces see a version's controls through their assessment.
+         */
+        get: operations["getCatalogueVersionContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -854,7 +874,7 @@ export interface paths {
         head?: never;
         /**
          * Change a control status (with a reason), owner, due date or gap description.
-         * @description Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+         * @description Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`). Separation of duties: the person who submitted the control for review (`review_submitted_by_id`) may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER members (409 `verifier_must_differ`); in a one-approver workspace they may, but only with `confirm_self_verification: true` (otherwise 409 `self_verification_unconfirmed`), and the control records `self_verified: true`. The database enforces the same rule. `confirm_self_verification` is accepted only with `status: VERIFIED` (400 otherwise) and is ignored when someone other than the submitter verifies.
          */
         patch: operations["updateControl"];
         trace?: never;
@@ -5555,7 +5575,7 @@ export interface components {
              */
             assignee_user_id?: string;
         };
-        CaseEvent: {
+        GovernanceCaseEvent: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5574,7 +5594,7 @@ export interface components {
             next_cursor: string | null;
         };
         CaseEventPage: {
-            data: components["schemas"]["CaseEvent"][];
+            data: components["schemas"]["GovernanceCaseEvent"][];
             next_cursor: string | null;
         };
         /** @enum {string} */
@@ -5645,6 +5665,75 @@ export interface components {
              * @constant
              */
             confirm_grc_approval: true;
+        };
+        /** @description The platform staff member who published the version (staff views only). */
+        CatalogueApprover: {
+            /** Format: uuid */
+            id: string;
+            /** @description Null when the account no longer exists. */
+            email: string | null;
+        };
+        /** @description A catalogue version as platform staff see it, with who published it. */
+        AdminCatalogueVersion: components["schemas"]["CatalogueVersionSummary"] & {
+            approved_by: components["schemas"]["CatalogueApprover"] | null;
+        };
+        AdminCatalogueVersionList: {
+            data: components["schemas"]["AdminCatalogueVersion"][];
+        };
+        /** @description One condition of an applicability rule, exactly as imported. Exactly one of equals, in, includes is present. */
+        CatalogueCondition: {
+            question: string;
+            /** @description boolean, string or number */
+            equals?: unknown;
+            in?: unknown[];
+            /** @description A value a MULTI_CHOICE answer must contain */
+            includes?: unknown;
+        };
+        /** @description When the control applies (docs/CATALOGUE_FORMAT.md). all_of and any_of both hold when both are given. */
+        CatalogueApplicabilityRule: {
+            all_of?: components["schemas"]["CatalogueCondition"][];
+            any_of?: components["schemas"]["CatalogueCondition"][];
+        };
+        /** @description Everything a catalogue version holds, in import order, with the document's own keys. Bounded by the import limits (200 questions, 2,000 requirements, 2,000 controls), so it is not paginated. */
+        CatalogueVersionContent: {
+            version: components["schemas"]["AdminCatalogueVersion"];
+            questions: {
+                key: string;
+                text: string;
+                help_text: string | null;
+                answer_type: components["schemas"]["AnswerType"];
+                options: {
+                    value: string;
+                    label: string;
+                }[] | null;
+            }[];
+            requirements: {
+                reference: string;
+                title: string;
+                summary: string;
+                source_citation: string;
+                /** Format: date-time */
+                effective_at: string | null;
+                is_mandatory: boolean;
+            }[];
+            controls: {
+                code: string;
+                title: string;
+                description: string;
+                category: string;
+                is_mandatory: boolean;
+                /** @description References of the requirements this control satisfies. */
+                requirements: string[];
+                evidence_criteria: {
+                    criterion: string;
+                    /** @enum {string} */
+                    evidence_type: "FILE" | "URL" | "SYSTEM_RECORD" | "ATTESTATION" | "SCREENSHOT";
+                }[];
+                rule6_clause: components["schemas"]["Rule6Clause"] | null;
+                review_interval_days: number | null;
+                /** @description Null when the control always applies. */
+                applies_when: components["schemas"]["CatalogueApplicabilityRule"] | null;
+            }[];
         };
         AssessmentCatalogueRef: {
             /** Format: uuid */
@@ -5752,6 +5841,18 @@ export interface components {
             na_approved_at: string | null;
             /** Format: date-time */
             verified_at: string | null;
+            /**
+             * Format: uuid
+             * @description The person who last submitted the control for review (moved it to IN_REVIEW). Recorded by the database from the session; null when nobody has, or before this was recorded.
+             */
+            review_submitted_by_id: string | null;
+            /**
+             * Format: uuid
+             * @description The person who verified it. Set while VERIFIED or EXPIRED, recorded by the database.
+             */
+            verified_by_id: string | null;
+            /** @description True when the person who submitted it also verified it, which is allowed only in a workspace with one active CLIENT_ADMIN / PRIVACY_OFFICER and only with `confirm_self_verification`. */
+            self_verified: boolean;
             /** Format: date-time */
             expires_at: string | null;
             /** Format: date-time */
@@ -5807,6 +5908,8 @@ export interface components {
             status_events: components["schemas"]["ControlStatusEvent"][];
             /** @description Statuses the state machine allows next. Presentation only: the API enforces it. */
             allowed_status_changes: components["schemas"]["ControlStatus"][];
+            /** @description Active CLIENT_ADMIN and PRIVACY_OFFICER members of the workspace. With two or more, the person who submitted the control for review may not verify it. Presentation only: the API and the database enforce it. */
+            approver_count: number;
         };
         UpdateControlRequest: {
             status?: components["schemas"]["ControlStatus"];
@@ -5817,6 +5920,8 @@ export interface components {
             gap_description?: string | null;
             /** Format: date-time */
             due_at?: string | null;
+            /** @description With `status: VERIFIED` only, from the person who submitted the control for review, in a workspace with one approver: confirms that they verify their own submission. Recorded as `self_verified`. */
+            confirm_self_verification?: boolean;
         };
         NotApplicableRequest: {
             rationale: string;
@@ -5945,7 +6050,7 @@ export interface components {
             to?: string;
             /**
              * Format: uuid
-             * @description READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+             * @description READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment at the time of the request, which is then stored on the report (`assessment_id`), so the report always names the assessment it covers.
              */
             assessment_id?: string;
         };
@@ -7511,7 +7616,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogueVersionList"];
+                    "application/json": components["schemas"]["AdminCatalogueVersionList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7572,7 +7677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogueVersionSummary"];
+                    "application/json": components["schemas"]["AdminCatalogueVersion"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7602,6 +7707,31 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getCatalogueVersionContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueVersionContent"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     publishCatalogueVersion: {

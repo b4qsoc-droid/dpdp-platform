@@ -19,6 +19,7 @@ import {
   captureLogs,
   dumpQueues,
   emit,
+  failedJob,
   newStaff,
   newTenant,
   ownerClient,
@@ -396,10 +397,7 @@ describe('event -> notifications -> email', () => {
     const t = await newTenant(owner, 'CLOSED');
     const id = await emit(owner, t.tenantId, 'tenant.created', {}, { type: 'USER', id: t.adminId });
     await r.pump();
-    const job = await waitFor(async () => {
-      const j = await r.queues.events.getJob(id);
-      return j && (await j.isFailed()) ? j : null;
-    }, 'failed job');
+    const job = await failedJob(r.queues.events, id);
     expect(job.failedReason).toBe('tenant_closed');
     expect(job.attemptsMade).toBe(1); // unrecoverable: not retried
     expect(await owner.notification.count({ where: { tenantId: t.tenantId } })).toBe(0);
@@ -485,10 +483,7 @@ describe('mailer failures are recorded and retried', () => {
       expect(row).toMatchObject({ attempts: 3, lastError: 'smtp_rejected', sentAt: null });
       expect(r.mailer.attempts).toBe(3);
 
-      const job = await waitFor(async () => {
-        const j = await r.queues.delivery.getJob(row.id);
-        return j && (await j.isFailed()) ? j : null;
-      }, 'failed job');
+      const job = await failedJob(r.queues.delivery, row.id);
       expect(job.failedReason).toBe('smtp_rejected');
       expect(job.attemptsMade).toBe(3);
       const run = await owner.jobRun.findFirstOrThrow({

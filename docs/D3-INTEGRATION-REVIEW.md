@@ -36,13 +36,13 @@ grievance cases (D2's tables and flows).
 ## 3. What D1 must supply (blocking, in order)
 
 1. ~~**`apps/web` router mount.**~~ **Done on `feature/privacy-ops-ui`** (`extraRoutes`, needs D1 review). Mount `createGovernanceRoutes({ storage })` from `@dpdp/governance/routes`
-   and pass an `ObjectStorage` built with `createS3Storage(loadStorageConfig())`.
+   and pass a function returning an `ObjectStorage` from `@dpdp/storage`, built on first use.
 2. ~~**Auditor access in the router.**~~ **Done in this PR (needs Yash review):** `auditScoped` on `defineRoute`
    (`packages/auth/src/http.ts`); proven at HTTP level in `apps/web/e2e/governance-audits.spec.ts`.
 3. ~~`apps/worker` and queues~~ **Done in this PR (needs Yash review):** nightly `evidence-expiry`, `retention-review`
    and `vendor-review` per active tenant, and reminders for breach notice and report (24 h / 6 h), retention,
    vendor and finding. Needs D1's `app_active_tenant_ids()` and `app_governance_reminder_candidates()`
-   (migration `20261221120000`). Not yet run as a live worker process against real mail.
+   (migration `20261222120000`). Not yet run as a live worker process against real mail.
 4. ~~**Malware scanner.**~~ **Wired in this PR:** the worker's `files` queue records through governance's
    `recordScanResult` (`governanceScanRecorder`). With `FILE_SCANNER=off` (the default) no file is scanned, so
    uploads stay pending and cannot be approved or downloaded; with `clamav` they can.

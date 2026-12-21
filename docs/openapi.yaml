@@ -3197,7 +3197,7 @@ components:
       properties:
         reason: { type: string, minLength: 1, maxLength: 1000 }
         assignee_user_id: { type: string, format: uuid, description: New owner when escalating. }
-    CaseEvent:
+    GovernanceCaseEvent:
       type: object
       required: [id, case_id, kind, from_status, to_status, actor_user_id, reason, occurred_at]
       properties:
@@ -3219,7 +3219,7 @@ components:
       type: object
       required: [data, next_cursor]
       properties:
-        data: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+        data: { type: array, items: { $ref: '#/components/schemas/GovernanceCaseEvent' } }
         next_cursor: { type: [string, 'null'] }
 
     # ---- Compliance (M27 assessment, M36 Rule 6 structure, M37 tasks, M40 readiness) ----------
@@ -3325,6 +3325,128 @@ components:
           type: boolean
           const: true
           description: The operator confirms the GRC owner approved this version. Publishing makes it immutable.
+    CatalogueApprover:
+      type: object
+      description: The platform staff member who published the version (staff views only).
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: [string, 'null'], description: Null when the account no longer exists. }
+    AdminCatalogueVersion:
+      description: A catalogue version as platform staff see it, with who published it.
+      allOf:
+        - $ref: '#/components/schemas/CatalogueVersionSummary'
+        - type: object
+          required: [approved_by]
+          properties:
+            approved_by:
+              oneOf:
+                - $ref: '#/components/schemas/CatalogueApprover'
+                - type: 'null'
+    AdminCatalogueVersionList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminCatalogueVersion' } }
+    CatalogueCondition:
+      type: object
+      description: One condition of an applicability rule, exactly as imported. Exactly one of equals, in, includes is present.
+      required: [question]
+      properties:
+        question: { type: string }
+        equals: { description: 'boolean, string or number' }
+        in: { type: array, items: {} }
+        includes: { description: 'A value a MULTI_CHOICE answer must contain' }
+    CatalogueApplicabilityRule:
+      type: object
+      description: When the control applies (docs/CATALOGUE_FORMAT.md). all_of and any_of both hold when both are given.
+      properties:
+        all_of: { type: array, items: { $ref: '#/components/schemas/CatalogueCondition' } }
+        any_of: { type: array, items: { $ref: '#/components/schemas/CatalogueCondition' } }
+    CatalogueVersionContent:
+      type: object
+      description: >
+        Everything a catalogue version holds, in import order, with the document's own keys. Bounded by the
+        import limits (200 questions, 2,000 requirements, 2,000 controls), so it is not paginated.
+      required: [version, questions, requirements, controls]
+      properties:
+        version: { $ref: '#/components/schemas/AdminCatalogueVersion' }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [key, text, help_text, answer_type, options]
+            properties:
+              key: { type: string }
+              text: { type: string }
+              help_text: { type: [string, 'null'] }
+              answer_type: { $ref: '#/components/schemas/AnswerType' }
+              options:
+                type: [array, 'null']
+                items:
+                  type: object
+                  required: [value, label]
+                  properties:
+                    value: { type: string }
+                    label: { type: string }
+        requirements:
+          type: array
+          items:
+            type: object
+            required: [reference, title, summary, source_citation, effective_at, is_mandatory]
+            properties:
+              reference: { type: string }
+              title: { type: string }
+              summary: { type: string }
+              source_citation: { type: string }
+              effective_at: { type: [string, 'null'], format: date-time }
+              is_mandatory: { type: boolean }
+        controls:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                code,
+                title,
+                description,
+                category,
+                is_mandatory,
+                requirements,
+                evidence_criteria,
+                rule6_clause,
+                review_interval_days,
+                applies_when,
+              ]
+            properties:
+              code: { type: string }
+              title: { type: string }
+              description: { type: string }
+              category: { type: string }
+              is_mandatory: { type: boolean }
+              requirements:
+                type: array
+                items: { type: string }
+                description: References of the requirements this control satisfies.
+              evidence_criteria:
+                type: array
+                items:
+                  type: object
+                  required: [criterion, evidence_type]
+                  properties:
+                    criterion: { type: string }
+                    evidence_type:
+                      { type: string, enum: [FILE, URL, SYSTEM_RECORD, ATTESTATION, SCREENSHOT] }
+              rule6_clause:
+                oneOf:
+                  - $ref: '#/components/schemas/Rule6Clause'
+                  - type: 'null'
+              review_interval_days: { type: [integer, 'null'], minimum: 1 }
+              applies_when:
+                description: Null when the control always applies.
+                oneOf:
+                  - $ref: '#/components/schemas/CatalogueApplicabilityRule'
+                  - type: 'null'
     AssessmentCatalogueRef:
       type: object
       required: [id, framework_code, version, effective_at, legal_source_note]
@@ -3472,6 +3594,9 @@ components:
         - na_rationale
         - na_approved_at
         - verified_at
+        - review_submitted_by_id
+        - verified_by_id
+        - self_verified
         - expires_at
         - last_reviewed_at
         - updated_at
@@ -3496,6 +3621,21 @@ components:
         na_rationale: { type: [string, 'null'] }
         na_approved_at: { type: [string, 'null'], format: date-time }
         verified_at: { type: [string, 'null'], format: date-time }
+        review_submitted_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: >
+            The person who last submitted the control for review (moved it to IN_REVIEW). Recorded by the
+            database from the session; null when nobody has, or before this was recorded.
+        verified_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: The person who verified it. Set while VERIFIED or EXPIRED, recorded by the database.
+        self_verified:
+          type: boolean
+          description: >
+            True when the person who submitted it also verified it, which is allowed only in a workspace
+            with one active CLIENT_ADMIN / PRIVACY_OFFICER and only with `confirm_self_verification`.
         expires_at: { type: [string, 'null'], format: date-time }
         last_reviewed_at: { type: [string, 'null'], format: date-time }
         updated_at: { type: string, format: date-time }
@@ -3546,6 +3686,7 @@ components:
               tasks,
               status_events,
               allowed_status_changes,
+              approver_count,
             ]
           properties:
             description: { type: string }
@@ -3591,6 +3732,13 @@ components:
               type: array
               description: 'Statuses the state machine allows next. Presentation only: the API enforces it.'
               items: { $ref: '#/components/schemas/ControlStatus' }
+            approver_count:
+              type: integer
+              minimum: 0
+              description: >
+                Active CLIENT_ADMIN and PRIVACY_OFFICER members of the workspace. With two or more, the person
+                who submitted the control for review may not verify it. Presentation only: the API and the
+                database enforce it.
     UpdateControlRequest:
       type: object
       additionalProperties: false
@@ -3605,6 +3753,12 @@ components:
         owner_user_id: { type: [string, 'null'], format: uuid }
         gap_description: { type: [string, 'null'], maxLength: 2000 }
         due_at: { type: [string, 'null'], format: date-time }
+        confirm_self_verification:
+          type: boolean
+          description: >
+            With `status: VERIFIED` only, from the person who submitted the control for review, in a
+            workspace with one approver: confirms that they verify their own submission. Recorded as
+            `self_verified`.
     NotApplicableRequest:
       type: object
       additionalProperties: false
@@ -3780,7 +3934,10 @@ components:
         assessment_id:
           type: string
           format: uuid
-          description: READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+          description: >
+            READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment at the time of the
+            request, which is then stored on the report (`assessment_id`), so the report always names the
+            assessment it covers.
     DashboardUnavailableReason:
       type: string
       enum: [NOT_PERMITTED, NOT_IN_PLAN, NO_ASSESSMENT]
@@ -5504,7 +5661,7 @@ paths:
       tags: [platform]
       x-status: implemented
       x-platform-permission: catalogue.read
-      summary: Catalogue versions (all statuses). Metadata and counts only.
+      summary: Catalogue versions (all statuses). Metadata, counts and who published each.
       security: [{ session: [] }]
       responses:
         '200':
@@ -5512,7 +5669,8 @@ paths:
             description: OK,
             content:
               {
-                application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionList' } },
+                application/json:
+                  { schema: { $ref: '#/components/schemas/AdminCatalogueVersionList' } },
               },
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -5561,7 +5719,7 @@ paths:
       tags: [platform]
       x-status: implemented
       x-platform-permission: catalogue.read
-      summary: One catalogue version (metadata and counts).
+      summary: One catalogue version (metadata, counts and who published it).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -5572,7 +5730,7 @@ paths:
             content:
               {
                 application/json:
-                  { schema: { $ref: '#/components/schemas/CatalogueVersionSummary' } },
+                  { schema: { $ref: '#/components/schemas/AdminCatalogueVersion' } },
               },
           }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -5593,6 +5751,27 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /admin/catalogue/versions/{id}/content:
+    get:
+      operationId: getCatalogueVersionContent
+      tags: [platform]
+      x-status: implemented
+      x-platform-permission: catalogue.read
+      summary: Everything one catalogue version holds (questions, requirements, controls, applicability rules), for review.
+      description: >
+        Read-only, any status. Shows the content exactly as the GRC owner supplied it; the platform does not
+        reword it. Platform staff only: workspaces see a version's controls through their assessment.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/CatalogueVersionContent' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /admin/catalogue/versions/{id}/publish:
     post:
       operationId: publishCatalogueVersion
@@ -5726,7 +5905,7 @@ paths:
     post:
       operationId: startEvidenceUpload
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: evidence }
       summary: Register a file in quarantine and get a signed PUT URL.
@@ -5939,7 +6118,7 @@ paths:
       x-permission: { action: update, module: compliance }
       summary: Change a control status (with a reason), owner, due date or gap description.
       description: >
-        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`). Separation of duties: the person who submitted the control for review (`review_submitted_by_id`) may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER members (409 `verifier_must_differ`); in a one-approver workspace they may, but only with `confirm_self_verification: true` (otherwise 409 `self_verification_unconfirmed`), and the control records `self_verified: true`. The database enforces the same rule. `confirm_self_verification` is accepted only with `status: VERIFIED` (400 otherwise) and is ignored when someone other than the submitter verifies.
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7068,7 +7247,7 @@ paths:
     get:
       operationId: listDataAssets
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: inventory }
       summary: List inventory entries (M17). Retired entries are included unless filtered.
@@ -7095,7 +7274,7 @@ paths:
     post:
       operationId: createDataAsset
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: inventory }
       summary: Create an inventory entry (M17).
@@ -7123,7 +7302,7 @@ paths:
     post:
       operationId: importDataAssets
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: inventory }
       summary: Import inventory entries from CSV, all or nothing (M17).
@@ -7168,7 +7347,7 @@ paths:
     get:
       operationId: getDataAsset
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: inventory }
       summary: Read one inventory entry.
@@ -7187,7 +7366,7 @@ paths:
     patch:
       operationId: updateDataAsset
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: inventory }
       summary: Update or retire an inventory entry. Entries are retired, never deleted.
@@ -7217,7 +7396,7 @@ paths:
     get:
       operationId: listClassifications
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: List classification categories (M19).
@@ -7238,7 +7417,7 @@ paths:
     post:
       operationId: createClassification
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: ropa }
       summary: Create a category. A person defines it; nothing is classified automatically.
@@ -7266,7 +7445,7 @@ paths:
     get:
       operationId: getClassification
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: Read one category.
@@ -7286,7 +7465,7 @@ paths:
     patch:
       operationId: updateClassification
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: ropa }
       summary: Update a category. Categories are not deleted.
@@ -7316,7 +7495,7 @@ paths:
     get:
       operationId: listRopa
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: List records of processing activity (M20).
@@ -7342,7 +7521,7 @@ paths:
     post:
       operationId: createRopaEntry
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: ropa }
       summary: Create a record. Needs a lawful ground, a purpose and at least one data asset.
@@ -7369,7 +7548,7 @@ paths:
     get:
       operationId: exportRopa
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: export, module: ropa }
       summary: Export the register as CSV text (names only, formula-safe).
@@ -7387,7 +7566,7 @@ paths:
     get:
       operationId: getRopa
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: Read one record.
@@ -7406,7 +7585,7 @@ paths:
     patch:
       operationId: updateRopa
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: ropa }
       summary: Edit a record. Editing an APPROVED record returns it to DRAFT.
@@ -7435,7 +7614,7 @@ paths:
     post:
       operationId: transitionRopa
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: ropa }
       summary: Move a record to another status. APPROVED needs the approve permission.
@@ -7465,7 +7644,7 @@ paths:
     get:
       operationId: listRecipients
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: List recipients and processors named in the RoPA.
@@ -7486,7 +7665,7 @@ paths:
     post:
       operationId: createRecipient
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: ropa }
       summary: Create a recipient.
@@ -7514,7 +7693,7 @@ paths:
     get:
       operationId: listRetentionRules
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: List retention rules (M22).
@@ -7536,7 +7715,7 @@ paths:
     post:
       operationId: createRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Create a retention rule. It needs its own legal basis; no period is built in.
@@ -7568,7 +7747,7 @@ paths:
     get:
       operationId: getRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: Read one rule, with its last review and next due date.
@@ -7588,7 +7767,7 @@ paths:
     patch:
       operationId: updateRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Edit or switch off a rule. Editing an approved rule clears the approval.
@@ -7619,7 +7798,7 @@ paths:
     post:
       operationId: approveRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: approve, module: retention }
       summary: Approve a rule (the legal owner).
@@ -7642,7 +7821,7 @@ paths:
     post:
       operationId: reviewRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Record that the rule was reviewed. The next review is due one interval later.
@@ -7665,7 +7844,7 @@ paths:
     get:
       operationId: listLegalHolds
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: List legal holds.
@@ -7692,7 +7871,7 @@ paths:
     post:
       operationId: createLegalHold
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Place a legal hold. While active it blocks deletion within its scope.
@@ -7720,7 +7899,7 @@ paths:
     get:
       operationId: getLegalHold
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: Read one hold.
@@ -7740,7 +7919,7 @@ paths:
     post:
       operationId: releaseLegalHold
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: approve, module: retention }
       summary: Release a hold. Needs the approve permission; history is kept.
@@ -7762,7 +7941,7 @@ paths:
     get:
       operationId: listVendors
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: vendors }
       summary: List vendors and processors (M24).
@@ -7788,7 +7967,7 @@ paths:
     post:
       operationId: createVendor
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: vendors }
       summary: Register a vendor or processor.
@@ -7816,7 +7995,7 @@ paths:
     get:
       operationId: getVendor
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: vendors }
       summary: Read one vendor.
@@ -7835,7 +8014,7 @@ paths:
     patch:
       operationId: updateVendor
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: vendors }
       summary: Edit a vendor. The contact e-mail is not stored (plain-text column).
@@ -7864,7 +8043,7 @@ paths:
     post:
       operationId: transitionVendor
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: vendors }
       summary: Change the vendor status. ACTIVE needs the approve permission.
@@ -7893,7 +8072,7 @@ paths:
     get:
       operationId: listVendorContracts
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: vendors }
       summary: List contracts of a vendor.
@@ -7913,7 +8092,7 @@ paths:
     post:
       operationId: addVendorContract
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: vendors }
       summary: Record a contract. The clause checklist is ticked by a reviewer.
@@ -7944,7 +8123,7 @@ paths:
     get:
       operationId: listVendorAssessments
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: vendors }
       summary: List due-diligence assessments.
@@ -7966,7 +8145,7 @@ paths:
     post:
       operationId: addVendorAssessment
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: vendors }
       summary: Record a due-diligence review. Updates the vendor status and review dates.
@@ -7998,7 +8177,7 @@ paths:
     get:
       operationId: listRisks
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: risk }
       summary: List privacy risks (M25).
@@ -8024,7 +8203,7 @@ paths:
     post:
       operationId: createRisk
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: risk }
       summary: Record a risk. The score is likelihood x impact, computed by the server.
@@ -8051,7 +8230,7 @@ paths:
     get:
       operationId: getRisk
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: risk }
       summary: Read one risk.
@@ -8070,7 +8249,7 @@ paths:
     patch:
       operationId: updateRisk
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: risk }
       summary: Edit a risk. Changing the assessment of an accepted risk sends it back to ASSESSED.
@@ -8099,7 +8278,7 @@ paths:
     post:
       operationId: transitionRisk
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: risk }
       summary: Move a risk through its workflow. ACCEPTED needs the approve permission and records the approver.
@@ -8129,7 +8308,7 @@ paths:
     get:
       operationId: listDpias
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: dpia }
       summary: List privacy impact assessments.
@@ -8155,7 +8334,7 @@ paths:
     post:
       operationId: createDpia
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: dpia }
       summary: Schedule a DPIA.
@@ -8182,7 +8361,7 @@ paths:
     get:
       operationId: getDpia
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: dpia }
       summary: Read one DPIA.
@@ -8201,7 +8380,7 @@ paths:
     patch:
       operationId: updateDpia
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: dpia }
       summary: Edit a DPIA. An approved DPIA is final.
@@ -8230,7 +8409,7 @@ paths:
     post:
       operationId: transitionDpia
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: dpia }
       summary: Move a DPIA through its workflow. APPROVED needs the approve permission, a summary and an outcome.
@@ -8260,7 +8439,7 @@ paths:
     get:
       operationId: listErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: List erasure tasks (M23).
@@ -8300,7 +8479,7 @@ paths:
     post:
       operationId: createErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Open an erasure task. Legal holds are checked at once.
@@ -8330,7 +8509,7 @@ paths:
     get:
       operationId: getErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: retention }
       summary: Read one erasure task with its processor tasks.
@@ -8350,7 +8529,7 @@ paths:
     post:
       operationId: recheckErasureHolds
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Re-check legal holds on a blocked task.
@@ -8374,7 +8553,7 @@ paths:
     post:
       operationId: recordErasureAdvanceNotice
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Record that the advance erasure intimation was sent. Starts the rule's waiting period.
@@ -8398,7 +8577,7 @@ paths:
     post:
       operationId: approveErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: approve, module: retention }
       summary: 'Approve the erasure. Holds are checked again: a task a hold now covers is BLOCKED_BY_HOLD, not approved.'
@@ -8422,7 +8601,7 @@ paths:
     post:
       operationId: startErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Start executing. Refused (409 blocked_by_hold) while a legal hold applies, and until the rule's waiting period has ended.
@@ -8446,7 +8625,7 @@ paths:
     post:
       operationId: completeErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Record the completed deletion with evidence. Needs no active hold and every processor task completed. Emits deletion_task.completed.
@@ -8476,7 +8655,7 @@ paths:
     post:
       operationId: failErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Record a failed attempt, with a reason.
@@ -8505,7 +8684,7 @@ paths:
     post:
       operationId: cancelErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Cancel the task, with a reason.
@@ -8534,7 +8713,7 @@ paths:
     post:
       operationId: reopenErasure
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Reopen a failed task for another attempt. A completed or cancelled task is final.
@@ -8563,7 +8742,7 @@ paths:
     post:
       operationId: createErasureProcessorTasks
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: retention }
       summary: Create one task per processor. The parent cannot complete until each has.
@@ -8595,7 +8774,7 @@ paths:
     get:
       operationId: listIncidents
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: incidents }
       summary: List incidents (M26).
@@ -8627,7 +8806,7 @@ paths:
     post:
       operationId: createIncident
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: incidents }
       summary: Open an incident. Starts the awareness clock and creates the notice, report and CERT-In tasks.
@@ -8657,7 +8836,7 @@ paths:
     get:
       operationId: getIncident
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: incidents }
       summary: Read one incident with its tasks and effective report deadline.
@@ -8676,7 +8855,7 @@ paths:
     patch:
       operationId: updateIncident
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: incidents }
       summary: Edit an incident. aware_at and detected_at cannot be edited. Recording the CERT-In assessment completes its task.
@@ -8706,7 +8885,7 @@ paths:
     post:
       operationId: transitionIncident
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: incidents }
       summary: Move through the breach workflow. Ruling on a breach and closing need the approve permission.
@@ -8738,7 +8917,7 @@ paths:
     post:
       operationId: recordIncidentExtension
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: approve, module: incidents }
       summary: Record a Board extension of the detailed-report deadline. Needs a reason and the Board reference; audited.
@@ -8768,7 +8947,7 @@ paths:
     get:
       operationId: listIncidentActions
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: incidents }
       summary: List the incident action log.
@@ -8788,7 +8967,7 @@ paths:
     post:
       operationId: addIncidentAction
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: incidents }
       summary: Log a containment, investigation or remediation action.
@@ -8819,7 +8998,7 @@ paths:
     get:
       operationId: listIncidentNotifications
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: incidents }
       summary: List notifications and their delivery proof.
@@ -8842,7 +9021,7 @@ paths:
     post:
       operationId: draftIncidentNotification
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: incidents }
       summary: Draft a notification. A draft is not a submission.
@@ -8877,7 +9056,7 @@ paths:
     post:
       operationId: transitionIncidentNotification
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: incidents }
       summary: Approve, mark sent (with delivery proof) or mark failed.
@@ -8916,7 +9095,7 @@ paths:
     get:
       operationId: listEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: evidence }
       summary: List evidence.
@@ -8948,7 +9127,7 @@ paths:
     post:
       operationId: createEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: evidence }
       summary: Submit evidence. A file is verified (size, content type, SHA-256) when attached.
@@ -8977,7 +9156,7 @@ paths:
     get:
       operationId: getEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: evidence }
       summary: Read one evidence item.
@@ -8997,7 +9176,7 @@ paths:
     post:
       operationId: linkEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: evidence }
       summary: Link evidence to a control, task or finding.
@@ -9027,7 +9206,7 @@ paths:
     post:
       operationId: reviewEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: approve, module: evidence }
       summary: Approve or reject (M38). The reviewer must differ from the submitter.
@@ -9059,7 +9238,7 @@ paths:
     get:
       operationId: downloadEvidence
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: evidence }
       summary: Get a 5-minute signed download URL (CLEAN files only).
@@ -9382,7 +9561,7 @@ paths:
     get:
       operationId: listAudits
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: audits }
       summary: 'List audit engagements (M30). An auditor sees only the audits in their scope.'
@@ -9408,7 +9587,7 @@ paths:
     post:
       operationId: createAudit
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: audits }
       summary: 'Plan an audit engagement.'
@@ -9436,7 +9615,7 @@ paths:
     get:
       operationId: getAudit
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: audits }
       summary: 'Read one audit with its finding counts.'
@@ -9455,7 +9634,7 @@ paths:
     patch:
       operationId: updateAudit
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: audits }
       summary: 'Edit an audit. A closed audit is final.'
@@ -9484,7 +9663,7 @@ paths:
     post:
       operationId: transitionAudit
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: audits }
       summary: 'Move an audit through PLANNED, FIELDWORK, REPORTING, CLOSED. Closing needs the approve permission.'
@@ -9513,7 +9692,7 @@ paths:
     get:
       operationId: listFindings
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: audits }
       summary: 'List findings. An auditor sees only findings of the audits in their scope.'
@@ -9541,7 +9720,7 @@ paths:
     post:
       operationId: createFinding
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: audits }
       summary: 'Record a finding against an audit, an assessment or a control.'
@@ -9569,7 +9748,7 @@ paths:
     get:
       operationId: getFinding
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: audits }
       summary: 'Read one finding.'
@@ -9588,7 +9767,7 @@ paths:
     patch:
       operationId: updateFinding
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: audits }
       summary: 'Edit a finding (plan, owner, due date). A closed or risk-accepted finding is final.'
@@ -9617,7 +9796,7 @@ paths:
     post:
       operationId: transitionFinding
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: audits }
       summary: 'Move a finding through OPEN, REMEDIATION, RETEST, CLOSED. Closing needs a passed retest; accepting the risk needs the approve permission and a written plan.'
@@ -9647,7 +9826,7 @@ paths:
     post:
       operationId: retestFinding
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: audits }
       summary: 'Record the retest result. A failed retest sends the finding back to REMEDIATION.'
@@ -9675,7 +9854,7 @@ paths:
     get:
       operationId: listDataFlows
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: 'List data flows (M21).'
@@ -9699,7 +9878,7 @@ paths:
     post:
       operationId: createDataFlow
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: create, module: ropa }
       summary: 'Record where data goes: from a system to another system or to a recipient.'
@@ -9728,7 +9907,7 @@ paths:
     get:
       operationId: exportDataFlows
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: export, module: ropa }
       summary: 'Export the mapping as CSV text (names only, formula-safe).'
@@ -9746,7 +9925,7 @@ paths:
     get:
       operationId: getDataFlow
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: read, module: ropa }
       summary: 'Read one flow.'
@@ -9765,7 +9944,7 @@ paths:
     patch:
       operationId: updateDataFlow
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: update, module: ropa }
       summary: 'Edit a flow.'
@@ -9793,7 +9972,7 @@ paths:
     delete:
       operationId: deleteDataFlow
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
       x-permission: { action: delete, module: ropa }
       summary: 'Remove a flow. A mapping line is configuration, not a legal record. Audited.'

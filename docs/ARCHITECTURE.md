@@ -398,6 +398,11 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
 - **Control state machine** (`state-machine.ts`): UNKNOWN → GAP/PARTIAL/IN_REVIEW; GAP ↔ PARTIAL; → IN_REVIEW →
   VERIFIED/FAILED; VERIFIED → EXPIRED. Every change is a row in the append-only `control_status_events` (actor, reason).
   VERIFIED, FAILED and EXPIRED need `approve`; VERIFIED also needs valid evidence from the **`EvidencePort`**.
+- **Separation of duties** (product owner decision, 21 Dec 2026): the person who submitted a control for review may not
+  verify it while the workspace has more than one approver (active `CLIENT_ADMIN` + `PRIVACY_OFFICER`; `409
+verifier_must_differ`); with one, self-verification needs `confirm_self_verification: true` and is recorded
+  (`self_verified`, audit metadata `selfVerified`). The trigger `app_guard_control_review` enforces the same rule and
+  records `review_submitted_by_id` / `verified_by_id` from the session user, so a direct update cannot bypass it.
 - **Evidence port.** D3 owns evidence. The engine asks `EvidencePort.validEvidence(db, tenant, controlIds, now)`:
   `InMemoryEvidencePort` for tests; the server's default adapter (`createEvidenceLinksPort`) is a read-only query of
   `evidence_links` → `evidence` (ACCEPTED and unexpired), implementing the rule stated on the `Evidence` model.
@@ -415,6 +420,13 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
   (events `assessment.started`, `control.status_changed`, `task.status_changed`, `readiness.snapshot_created`).
 - **Web.** `/compliance` (overview, questionnaire, controls + detail, tasks, readiness). With no approved catalogue and no
   assessment the module shows only "No approved catalogue loaded yet".
+- **Catalogue console (platform staff).** `/admin/catalogues` lists every version per framework (status, imported,
+  effective, approved at and by whom) and imports a `dpdp-catalogue/1` document by upload or paste: a refused document
+  shows each `invalid_catalogue` issue with its path, an accepted one opens its draft. `/admin/catalogues/[id]` shows the
+  version's counts and its full content (`GET /admin/catalogue/versions/{id}/content`: questions, requirements, controls,
+  applicability rules, exactly as imported). SUPER_ADMIN (`catalogue.manage`) publishes a draft only after ticking the GRC
+  approval (`confirm_grc_approval`), discards a draft, or retires an approved version after a confirmation; the page says
+  an approved version is immutable. Other staff (`catalogue.read`) see the same pages read-only; the API refuses them.
 
 ### 5.12 Policies and documents (M28, `packages/compliance/src/documents`)
 
@@ -548,23 +560,23 @@ successfully on 26.15.0. If a runtime issue appears, the fallback is Node 24 LTS
 
 ## 8. Security architecture (blueprint §16 gates)
 
-| Gate                                              | Implementation                                                                                              | Status                                                                                            |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                            | Done for Step 6 routes and job helper (tests)                                                     |
-| Cross-tenant negative tests                       | `db:verify-security` B0–B6, B13 + per-route Vitest cross-tenant tests. Playwright T02 later.                | DB + Step 6 routes done                                                                           |
-| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants` (request/approve/revoke, audited in both ledgers) | Done (M01)                                                                                        |
-| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                                  | Scan queue + ClamAV client built; needs a real daemon before live data (docs/M34-REPORTS-SCAN.md) |
-| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production.       | Helpers + tests done. KMS adapter pending.                                                        |
-| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff       | Done (T03 Vitest)                                                                                 |
-| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)                  | Auth limits, origin check, CSP done (web e2e)                                                     |
-| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                            | Step 8 (D2)                                                                                       |
-| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                             | Not started (evidence/file step)                                                                  |
-| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                      | Done and verified (B8–B12, B17)                                                                   |
-| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                      | Done and verified                                                                                 |
-| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                                    | Hashes + audit guard done. pino in Step 7.                                                        |
-| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI.       | CI workflow with gitleaks added.                                                                  |
-| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                          | Runbook in Step 12                                                                                |
-| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                                | P2                                                                                                |
+| Gate                                              | Implementation                                                                                                                                                   | Status                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Tenant authorisation on every endpoint/object/job | RBAC guards + `withTenant` + RLS + composite FKs                                                                                                                 | Done for Step 6 routes and job helper (tests)                                                     |
+| Cross-tenant negative tests                       | `db:verify-security` B0–B7, B13 + per-route tests + the T02 sweep of every implemented route (from the contract), jobs and pages. Mapping: docs/RELEASE_GATES.md | Done for implemented routes; webhooks, portal and SDK routes when built                           |
+| Separate operator privileges                      | `dpdp_platform` role + time-bound `support_access_grants` (request/approve/revoke, audited in both ledgers)                                                      | Done (M01)                                                                                        |
+| Signed short-lived file URLs                      | 300 s pre-signed URLs after an authz check                                                                                                                       | Scan queue + ClamAV client built; needs a real daemon before live data (docs/M34-REPORTS-SCAN.md) |
+| Encryption                                        | TLS in transit. Managed encryption at rest. Envelope AES-256-GCM (`@dpdp/crypto`). KMS in production.                                                            | Helpers + tests done. KMS adapter pending.                                                        |
+| Session expiry, admin MFA, revocation             | Better Auth: 8 h absolute (also on /api/auth/\*), 30 min idle, TOTP per session for MFA roles + staff                                                            | Done (T03 Vitest)                                                                                 |
+| Rate limits, CSRF, CSP, XSS-safe notices          | Redis limiter, SameSite+origin checks, strict CSP, structured notice content (no raw HTML)                                                                       | Auth limits, origin check, CSP done (web e2e)                                                     |
+| Anti-replay                                       | Nonce + short-lived SDK tokens, idempotency keys                                                                                                                 | Step 8 (D2)                                                                                       |
+| Upload scanning/quarantine                        | Quarantine bucket, magic-byte detection, ClamAV                                                                                                                  | Not started (evidence/file step)                                                                  |
+| Tamper-evident consent records                    | Per-subject hash chain, append-only privileges + triggers, checkpoints                                                                                           | Done and verified (B8–B12, B17)                                                                   |
+| Audit logging                                     | Per-tenant hash-chained `audit_events`, platform chain                                                                                                           | Done and verified                                                                                 |
+| No raw PII in logs/AI                             | pino redaction, lookup hashes, audit metadata guard, policy in CLAUDE.md                                                                                         | Hashes + audit guard done. pino in Step 7.                                                        |
+| Secrets                                           | `.env` git-ignored. `setup-env.ps1` generates local secrets. GitHub secret scanning + gitleaks in CI.                                                            | CI workflow with gitleaks added.                                                                  |
+| Backups and restore                               | Managed PITR + logical backup. Restore drill before go-live (T11).                                                                                               | Runbook in Step 12                                                                                |
+| Website scanner SSRF                              | Disabled unless sandboxed. Verified domains only. Private IP ranges blocked.                                                                                     | P2                                                                                                |
 
 ---
 

@@ -709,7 +709,7 @@ describe('download and isolation', () => {
 });
 
 describe('route permissions', () => {
-  const routes = createGovernanceRoutes({ storage }).filter((r) =>
+  const routes = createGovernanceRoutes({ storage: () => storage }).filter((r) =>
     r.path.startsWith('/api/v1/evidence'),
   );
   const find = (method: string, path: string) =>

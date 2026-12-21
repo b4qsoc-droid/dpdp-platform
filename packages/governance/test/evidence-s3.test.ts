@@ -6,12 +6,11 @@
 import { randomUUID } from 'node:crypto';
 import { withTenant, type TenantContext } from '@dpdp/database';
 import { seedMembership, seedUser, type OwnerClient } from '@dpdp/database/test-support';
+import { createS3Storage, loadStorageConfig } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createDownloadUrl,
   createEvidence,
-  createS3Storage,
-  loadStorageConfig,
   recordScanResult,
   reviewEvidence,
   startUpload,

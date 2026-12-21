@@ -166,9 +166,13 @@ test.describe.serial('compliance', () => {
     await admin.getByRole('button', { name: 'Update status' }).click();
     await expect(status).toContainText('In review');
 
-    // No accepted evidence yet: the API refuses and the page says so.
+    // No accepted evidence yet: the API refuses and the page says so. The admin is the only approver
+    // and submitted the control, so verifying it needs the explicit self-verification confirmation.
     await admin.getByLabel('New status').selectOption('VERIFIED');
     await admin.getByLabel('Reason').fill('Synthetic reason: reviewed.');
+    await expect(admin.getByTestId('separation-rule')).toBeVisible();
+    await expect(admin.getByTestId('update-status')).toBeDisabled();
+    await admin.getByTestId('confirm-self-verification').check();
     await admin.getByRole('button', { name: 'Update status' }).click();
     await expect(admin.getByTestId('control-error')).toBeVisible();
     await expect(status).toContainText('In review');
@@ -198,11 +202,20 @@ test.describe.serial('compliance', () => {
     await expect(admin.getByTestId('evidence-count')).toHaveText('1');
     await admin.getByLabel('New status').selectOption('VERIFIED');
     await admin.getByLabel('Reason').fill('Synthetic reason: evidence reviewed.');
+    await admin.getByTestId('confirm-self-verification').check();
     await admin.getByRole('button', { name: 'Update status' }).click();
     await expect(admin.getByText('Status updated.')).toBeVisible();
     await expect(
       admin.locator('p', { has: admin.getByTestId('control-status') }).first(),
     ).toContainText('Verified');
+    await expect(admin.getByTestId('self-verified')).toBeVisible();
+    const verified = await owner.control.findUniqueOrThrow({ where: { id: control.id } });
+    expect(verified).toMatchObject({
+      status: 'VERIFIED',
+      reviewSubmittedById: adminId,
+      verifiedById: adminId,
+      selfVerified: true,
+    });
     await expect(admin.getByTestId('control-history')).toContainText('Gap');
     await shot('18-compliance-control');
   });

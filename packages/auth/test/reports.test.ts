@@ -141,6 +141,26 @@ describe('requesting a report', () => {
       (await request(other.admin, { type: 'READINESS', assessment_id: mine.assessmentId })).status,
     ).toBe(404);
   });
+
+  it('without an assessment_id the latest assessment is stored on the report, as requested from the UI', async () => {
+    const ws = await h.workspace(withReports);
+    // No assessment yet: nothing to pin (the job then fails with no_assessment, as before).
+    const none = await request(ws.admin, { type: 'READINESS' });
+    expect(none.status).toBe(202);
+    expect(none.body.assessment_id).toBeNull();
+
+    const mine = await seedAssessment(owner, ws.tenantId, ws.admin.userId, ['GAP']);
+    for (const type of ['READINESS', 'CONTROLS_REGISTER']) {
+      const r = await request(ws.admin, { type });
+      expect(r.status).toBe(202);
+      expect(r.body.assessment_id).toBe(mine.assessmentId);
+      const row = await owner.reportSnapshot.findUniqueOrThrow({ where: { id: r.body.id } });
+      expect(row.assessmentId).toBe(mine.assessmentId);
+    }
+    // Reports that are not about an assessment do not name one.
+    const tasks = await request(ws.admin, { type: 'TASKS' });
+    expect(tasks.body.assessment_id).toBeNull();
+  });
 });
 
 describe('who may do what', () => {

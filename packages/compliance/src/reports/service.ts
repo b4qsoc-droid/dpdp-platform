@@ -139,6 +139,10 @@ export async function requestReport(
       );
     }
     assessmentId = (await resolveAssessment(db, scope.tenantId, input.assessmentId))!.id;
+  } else if (input.kind === 'READINESS' || input.kind === 'CONTROLS_REGISTER') {
+    // The default (the latest assessment) is pinned now, so the report record always names the
+    // assessment it covers. With none yet, the job fails with no_assessment as before.
+    assessmentId = (await resolveAssessment(db, scope.tenantId, null))?.id ?? null;
   }
   await lockKey(db, `reports:${scope.tenantId}`);
   const inProgress = await db.reportSnapshot.count({

@@ -6,6 +6,7 @@ import {
   seedPlatformStaff,
   seedTenant,
   seedUser,
+  seedVerifiedControl,
   type OwnerClient,
 } from '@dpdp/database/test-support';
 import type { Queue } from 'bullmq';
@@ -175,6 +176,25 @@ export async function waitFor<T>(
   }
 }
 
+/**
+ * Waits until the job is in the failed set, then reads it. Read in this order on purpose: `getJob`
+ * returns a snapshot of the job hash, while `isFailed()` asks Redis for the current state. Checking
+ * `isFailed()` on a job fetched while it was still waiting or active can answer true for a snapshot
+ * taken before the failure, whose `failedReason` and `attemptsMade` are still empty. BullMQ moves a job
+ * to the failed set and writes its reason in one Lua script (moveToFinished), so a read made after
+ * the failed state is seen always has them.
+ */
+export async function failedJob(queue: Queue, jobId: string, timeoutMs?: number) {
+  await waitFor(
+    async () => (await queue.getJobState(jobId)) === 'failed',
+    `job ${jobId} to fail`,
+    timeoutMs,
+  );
+  const job = await queue.getJob(jobId);
+  if (!job) throw new Error(`job ${jobId} disappeared after failing`);
+  return job;
+}
+
 /** Everything the queues hold, as JSON, for "no address anywhere" checks. */
 export async function dumpQueues(queues: Queues): Promise<string> {
   const parts: string[] = [];
@@ -224,7 +244,8 @@ export async function seedAssessment(
   owner: OwnerClient,
   tenantId: string,
   userId: string,
-  statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED' | 'EXPIRED')[],
+  // Not EXPIRED: a control reaches EXPIRED only from a real verification (database guard).
+  statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED')[],
 ): Promise<SeededAssessment> {
   const s = randomBytes(3).toString('hex');
   const framework = await owner.regulatoryFramework.create({
@@ -278,10 +299,11 @@ export async function seedAssessment(
         assessmentId: assessment.id,
         controlDefinitionId: definitions[i]!,
         applicability: 'APPLICABLE',
-        status,
-        ...(status === 'VERIFIED' ? { verifiedAt: new Date() } : {}),
+        // A control cannot be created VERIFIED (database guard): it is verified below, through review.
+        status: status === 'VERIFIED' ? 'IN_REVIEW' : status,
       },
     });
+    if (status === 'VERIFIED') await seedVerifiedControl(owner, control.id, userId);
     controls.push({ id: control.id, code: `TEST-CTL-${i + 1}` });
   }
   return {

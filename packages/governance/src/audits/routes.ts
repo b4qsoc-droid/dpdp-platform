@@ -121,6 +121,7 @@ export function createAuditRoutes(): RouteDefinition[] {
     auth: 'tenant',
     permission: { action: 'read', module: MODULE },
     auditScoped: true,
+    auditIdParam: 'id',
     handler: async ({ ctx, params }) => {
       const id = idParam(params);
       try {

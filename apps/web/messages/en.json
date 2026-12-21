@@ -107,6 +107,25 @@
     "exportFormat": {
       "PDF": "PDF",
       "MARKDOWN": "Markdown"
+    },
+    "catalogueStatus": {
+      "DRAFT": "Draft",
+      "APPROVED": "Approved",
+      "RETIRED": "Retired"
+    },
+    "answerType": {
+      "BOOLEAN": "Yes / no",
+      "SINGLE_CHOICE": "One choice",
+      "MULTI_CHOICE": "Several choices",
+      "TEXT": "Free text",
+      "NUMBER": "Number"
+    },
+    "evidenceType": {
+      "FILE": "File",
+      "URL": "Link",
+      "SYSTEM_RECORD": "System record",
+      "ATTESTATION": "Attestation",
+      "SCREENSHOT": "Screenshot"
     }
   },
   "compliance": {
@@ -230,7 +249,8 @@
     "console": "Platform console",
     "nav": {
       "tenants": "Tenants",
-      "templates": "Templates"
+      "templates": "Templates",
+      "catalogues": "Catalogues"
     },
     "tenants": {
       "title": "Tenants",
@@ -340,7 +360,9 @@
     "newDocument": "New document",
     "document": "Document",
     "templates": "Templates",
-    "languages": "Languages"
+    "languages": "Languages",
+    "catalogues": "Catalogues",
+    "catalogueVersion": "Catalogue version"
   },
   "nav": {
     "home": "Home",
@@ -568,6 +590,9 @@
     "whereItStands": "Where it stands",
     "standing": "Owner: {owner} · due {due} · evidence on file: <n>{count}</n>",
     "verifiedUntil": "verified until {date}",
+    "submittedBy": "Submitted for review by {name}.",
+    "verifiedBy": "Verified by {name}",
+    "selfVerified": "self-verified (the only approver in this workspace, confirmed)",
     "gap": "Gap: {text}",
     "naRationale": "Not-applicable rationale: {text}",
     "history": "History",
@@ -583,6 +608,9 @@
     "newStatus": "New status",
     "reason": "Reason",
     "reasonHint": "Kept in the history. Verified, Failed and Expired need a privacy officer or client admin; Verified also needs accepted evidence.",
+    "separationRule": "Separation of duties: the person who submitted a control for review cannot verify it while the workspace has two or more client admins or privacy officers. With only one, they may, after confirming it; that is recorded as self-verification.",
+    "mustDifferNote": "You submitted this control for review. Another client admin or privacy officer must verify it.",
+    "confirmSelf": "I am the only approver in this workspace and I verify a control I submitted myself. This is recorded as self-verification.",
     "updateStatus": "Update status",
     "naNotTracked": "Approved as not applicable, so its status is not tracked. Withdraw the approval to track it.",
     "detailsTitle": "Owner, due date and gap",
@@ -1798,6 +1826,97 @@
         "noOwner": "No owner",
         "teamMember": "A team member"
       }
+    }
+  },
+  "catalogues": {
+    "theConsole": "the catalogue console",
+    "loadFailed": "The catalogues could not be loaded.",
+    "title": "Regulatory catalogues",
+    "intro": "Each catalogue version is imported exactly as the GRC owner supplied it. The platform writes and rewords no catalogue content. Workspaces can start an assessment only on a published (approved) version, and an approved version never changes.",
+    "importTitle": "Import a catalogue version",
+    "importHint": "Upload or paste a dpdp-catalogue/1 document (JSON or YAML, see docs/CATALOGUE_FORMAT.md). It is stored as a draft for review; a document with any problem is refused whole and nothing is stored.",
+    "readOnly": "Only a super admin can import, publish, retire or discard catalogue versions. You can review them.",
+    "none": "No catalogue versions yet",
+    "noneHint": "Import the first catalogue supplied by the GRC owner. Until one is published, workspaces see that no approved catalogue is loaded.",
+    "versionCount": "Versions: {n}",
+    "countsShort": "{questions} questions · {requirements} requirements · {controls} controls",
+    "approverUnknown": "Approver account not found",
+    "approvedBy": "{date} by {who}",
+    "col": {
+      "version": "Version",
+      "status": "Status",
+      "contents": "Contents",
+      "imported": "Imported",
+      "effective": "Effective from",
+      "approved": "Approved",
+      "key": "Key",
+      "question": "Question",
+      "answerType": "Answer type",
+      "options": "Options",
+      "reference": "Reference",
+      "requirement": "Requirement",
+      "citation": "Source citation",
+      "mandatory": "Mandatory"
+    },
+    "field": {
+      "file": "Catalogue file",
+      "fileHint": "A .json, .yaml or .yml file. It fills the text below.",
+      "format": "Format",
+      "formatYaml": "YAML",
+      "formatJson": "JSON",
+      "content": "Catalogue document",
+      "contentHint": "Or paste the document here. At most 2,000,000 characters."
+    },
+    "fileTooLarge": "That file is too large to import.",
+    "rejected": "The catalogue was refused with {n} problem(s). Nothing was stored. Fix each one in the document and import it again:",
+    "importFailed": "The catalogue could not be imported.",
+    "import": "Import as draft",
+    "importing": "Importing…",
+    "all": "All catalogues",
+    "draftNote": "Draft: not offered to workspaces. Review the content below, then publish it once the GRC owner has approved it, or discard it.",
+    "immutableNote": "Approved: workspaces can start assessments on this version. It is immutable: the database refuses any change to its questions, requirements, controls and rules. To correct it, import a new version. It can only be retired.",
+    "retiredNote": "Retired: no new assessment can use this version; assessments already on it keep working. Retirement is final.",
+    "details": "Version details",
+    "legalSourceNote": "Legal source note",
+    "count": {
+      "questions": "Questions",
+      "requirements": "Requirements",
+      "controls": "Controls",
+      "rules": "Controls with a rule",
+      "mandatory": "Mandatory controls"
+    },
+    "publishHint": "Publishing makes this version available to workspaces and freezes its content for good. The platform does not judge the content: confirm only what the GRC owner has approved.",
+    "confirmGrc": "The GRC owner has approved this catalogue content",
+    "publish": "Publish version",
+    "discard": "Discard draft",
+    "discardConfirm": "Discard this draft and all of its content? This cannot be undone.",
+    "discardYes": "Yes, discard the draft",
+    "retire": "Retire version…",
+    "retireConfirm": "Retire this version? No new assessment can use it; assessments already on it keep working. A retired version cannot be published again.",
+    "retireYes": "Yes, retire it",
+    "cancel": "Cancel",
+    "actionFailed": "That did not work. Reload the page and try again.",
+    "questions": "Applicability questions",
+    "questionsHint": "What a workspace is asked. The answers decide which controls apply.",
+    "noQuestions": "This version asks no questions: every control applies unless its rule says otherwise.",
+    "requirements": "Requirements",
+    "controls": "Controls",
+    "controlsHint": "What a workspace must be able to show, with the evidence a reviewer looks for and when the control applies.",
+    "mandatory": "Mandatory",
+    "optional": "Optional",
+    "rule6": "Rule 6 ({clause})",
+    "satisfies": "Satisfies",
+    "evidence": "Evidence criteria",
+    "reviewInterval": "Review at most every",
+    "days": "{n} days",
+    "appliesWhen": "Applies when",
+    "rule": {
+      "always": "Always applies",
+      "allOf": "All of:",
+      "anyOf": "Any of:",
+      "equals": "{question} = {value}",
+      "in": "{question} is one of: {values}",
+      "includes": "{question} includes {value}"
     }
   }
 }

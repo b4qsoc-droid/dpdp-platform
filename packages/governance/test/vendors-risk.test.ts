@@ -610,7 +610,7 @@ describe('M25 DPIA', () => {
 });
 
 describe('route permissions', () => {
-  const all = createGovernanceRoutes({ storage: createMemoryStorage() });
+  const all = createGovernanceRoutes({ storage: () => createMemoryStorage() });
   const routes = all.filter((r) => /^\/api\/v1\/(vendors|risks|dpias)/.test(r.path));
   const find = (method: string, path: string) =>
     routes.find((r) => r.method === method && r.path === path)!;
