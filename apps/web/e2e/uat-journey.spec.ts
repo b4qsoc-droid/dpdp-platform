@@ -11,7 +11,7 @@
  *
  * KNOWN GAP, NOT HIDDEN: the evidence module (D3: M29 submission, M38 review, `/evidence` is
  * `x-status: planned`) is not built, so no screen or API can upload, scan, submit or accept evidence.
- * Step 14 therefore SEEDS one accepted evidence row in the database, exactly as compliance.spec.ts does,
+ * Step 15 therefore SEEDS one accepted evidence row in the database, exactly as compliance.spec.ts does,
  * and says so. Everything around it is real: the control is submitted for review in the UI, the
  * verification is refused while there is no evidence, and a different person (the privacy officer)
  * verifies it in the UI. docs/UAT_GUIDE.md lists the gap for the product owner.
@@ -381,23 +381,67 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await admin.getByLabel('Reason').fill('Synthetic reason: submitted for review.');
       await admin.getByRole('button', { name: 'Update status' }).click();
       await expect(admin.getByText('Status updated.')).toBeVisible();
+      // The evidence criterion shows a readable type label, not the raw code (FILE).
+      await expect(admin.getByTestId('evidence-type').first()).toHaveText('(File)');
+      await expect(admin.getByTestId('review-submitted-by')).toBeVisible();
       await snap(admin, '13-control-in-review');
 
       const control = await controlOf('TEST-CTL-1');
       expect(control.status).toBe('IN_REVIEW');
+      expect(control.reviewSubmittedById).toBe(adminId);
       const event = await owner.controlStatusEvent.findFirstOrThrow({
         where: { tenantId, controlId: control.id, toStatus: 'IN_REVIEW' },
       });
       expect(event.actorId).toBe(adminId);
     });
 
-    await test.step('14 verification is refused without evidence; one accepted evidence item is SEEDED', async () => {
+    await test.step('14 the client admin, who submitted it, cannot verify it (separation of duties)', async () => {
+      // Two approvers (client admin and privacy officer): the submitter may not verify, with or without
+      // the self-verification confirmation. The page shows the rule and disables the button; the API
+      // refuses a direct request; the database would refuse a direct update (db:verify-security D7).
+      await admin.getByLabel('New status').selectOption('VERIFIED');
+      await admin.getByLabel('Reason').fill('Synthetic reason: verifying my own submission.');
+      await expect(admin.getByTestId('separation-rule')).toBeVisible();
+      await expect(admin.getByTestId('verifier-must-differ')).toBeVisible();
+      await expect(admin.getByTestId('confirm-self-verification')).toHaveCount(0);
+      await expect(admin.getByTestId('update-status')).toBeDisabled();
+      await snap(admin, '14-control-submitter-cannot-verify');
+
+      for (const confirm of [false, true]) {
+        const refused = await json<{ error: { code: string } }>(
+          await adminContext.request.patch(`/api/v1/controls/${controlIds['TEST-CTL-1']}`, {
+            headers: { origin: BASE_URL },
+            data: {
+              status: 'VERIFIED',
+              reason: 'Synthetic reason: verifying my own submission.',
+              ...(confirm ? { confirm_self_verification: true } : {}),
+            },
+          }),
+          409,
+        );
+        expect(refused.error.code).toBe('verifier_must_differ');
+      }
+      const control = await controlOf('TEST-CTL-1');
+      expect(control).toMatchObject({
+        status: 'IN_REVIEW',
+        reviewSubmittedById: adminId,
+        verifiedById: null,
+        selfVerified: false,
+      });
+      expect(
+        await owner.controlStatusEvent.count({
+          where: { tenantId, controlId: control.id, toStatus: 'VERIFIED' },
+        }),
+      ).toBe(0);
+    });
+
+    await test.step('15 verification is refused without evidence; one accepted evidence item is SEEDED', async () => {
       await officer.goto(`/compliance/controls/${controlIds['TEST-CTL-1']}`);
       await officer.getByLabel('New status').selectOption('VERIFIED');
       await officer.getByLabel('Reason').fill('Synthetic reason: reviewed.');
       await officer.getByRole('button', { name: 'Update status' }).click();
       await expect(officer.getByTestId('control-error')).toBeVisible();
-      await snap(officer, '14-control-verify-refused');
+      await snap(officer, '15-control-verify-refused');
       expect((await controlOf('TEST-CTL-1')).status).toBe('IN_REVIEW');
 
       // SEEDED, NOT A PRODUCT STEP: the evidence module (D3: M29/M38) is not built, so there is no
@@ -427,7 +471,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await expect(officer.getByTestId('evidence-count')).toHaveText('1');
     });
 
-    await test.step('15 the privacy officer (not the submitter) verifies the control', async () => {
+    await test.step('16 the privacy officer (not the submitter) verifies the control', async () => {
       await officer.getByLabel('New status').selectOption('VERIFIED');
       await officer.getByLabel('Reason').fill('Synthetic reason: evidence reviewed.');
       await officer.getByRole('button', { name: 'Update status' }).click();
@@ -435,10 +479,17 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await expect(
         officer.locator('p', { has: officer.getByTestId('control-status') }).first(),
       ).toContainText('Verified');
-      await snap(officer, '15-control-verified');
+      await expect(officer.getByTestId('verified-by')).toBeVisible();
+      await expect(officer.getByTestId('self-verified')).toHaveCount(0);
+      await snap(officer, '16-control-verified');
 
       const control = await controlOf('TEST-CTL-1');
-      expect(control.status).toBe('VERIFIED');
+      expect(control).toMatchObject({
+        status: 'VERIFIED',
+        reviewSubmittedById: adminId,
+        verifiedById: officerId,
+        selfVerified: false,
+      });
       expect(control.verifiedAt).not.toBeNull();
       const verified = await owner.controlStatusEvent.findFirstOrThrow({
         where: { tenantId, controlId: control.id, toStatus: 'VERIFIED' },
@@ -452,7 +503,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
 
     // ---- One control not applicable --------------------------------------------------------------
 
-    await test.step('16 the client admin approves TEST-CTL-3 as not applicable, with a rationale', async () => {
+    await test.step('17 the client admin approves TEST-CTL-3 as not applicable, with a rationale', async () => {
       await admin.goto('/compliance/controls');
       await expect(controlRow(admin, 'TEST-CTL-3')).toContainText('Not applicable (proposed)');
       await admin.goto(`/compliance/controls/${controlIds['TEST-CTL-3']}`);
@@ -462,7 +513,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await admin.getByRole('button', { name: 'Approve not applicable' }).click();
       await expect(admin.getByText('Marked not applicable.')).toBeVisible();
       await expect(admin.getByText('Not applicable (approved)').first()).toBeVisible();
-      await snap(admin, '16-control-not-applicable');
+      await snap(admin, '17-control-not-applicable');
 
       const control = await controlOf('TEST-CTL-3');
       expect(control.applicability).toBe('NOT_APPLICABLE_APPROVED');
@@ -473,12 +524,12 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
 
     // ---- Tasks and readiness ---------------------------------------------------------------------
 
-    await test.step('17 tasks are created for the controls still open', async () => {
+    await test.step('18 tasks are created for the controls still open', async () => {
       await admin.goto('/compliance/tasks');
       await admin.getByRole('button', { name: 'Create tasks' }).click();
       await expect(admin.getByTestId('tasks-generated')).toContainText('2 tasks created');
       await expect(admin.getByTestId('task-rows').getByRole('row')).toHaveCount(2);
-      await snap(admin, '17-tasks');
+      await snap(admin, '18-tasks');
 
       const tasks = await owner.task.findMany({ where: { tenantId } });
       expect(tasks.map((t) => t.controlId).sort()).toEqual(
@@ -487,7 +538,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       expect(tasks.every((t) => t.status === 'OPEN')).toBe(true);
     });
 
-    await test.step('18 readiness reflects the verified and the not-applicable control', async () => {
+    await test.step('19 readiness reflects the verified and the not-applicable control', async () => {
       const now = await readiness();
       expect(now.label).toBe('Readiness score, not a legal opinion');
       expect(now.catalogue.id).toBe(versionId);
@@ -505,7 +556,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       );
       await admin.getByRole('button', { name: 'Store a snapshot' }).click();
       await expect(admin.getByTestId('snapshot-rows').getByRole('row')).toHaveCount(1);
-      await snap(admin, '18-readiness');
+      await snap(admin, '19-readiness');
 
       const stored = await owner.readinessResult.findMany({ where: { tenantId, assessmentId } });
       expect(stored).toHaveLength(1);
@@ -517,7 +568,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
 
     // ---- A document from a synthetic template ------------------------------------------------------
 
-    await test.step('19 the super admin imports and approves a synthetic template', async () => {
+    await test.step('20 the super admin imports and approves a synthetic template', async () => {
       await superPage.goto('/admin/templates');
       await superPage.getByLabel('Code', { exact: true }).fill(templateCode);
       await superPage.getByLabel('Title', { exact: true }).fill(templateTitle);
@@ -546,7 +597,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await card.getByTestId('confirm-grc-approval').check();
       await card.getByTestId('approve-template').click();
       await expect(card.getByTestId('template-version-status')).toHaveText('Approved');
-      await snap(superPage, '19-template-approved');
+      await snap(superPage, '20-template-approved');
 
       const template = await owner.template.findFirstOrThrow({
         where: { code: templateCode },
@@ -557,7 +608,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       expect(template.versions[0]!).toMatchObject({ status: 'APPROVED', approvedById: superId });
     });
 
-    await test.step('20 the client admin drafts a document from it and submits it', async () => {
+    await test.step('21 the client admin drafts a document from it and submits it', async () => {
       await admin.goto('/documents');
       await admin.getByTestId('new-document').click();
       await admin
@@ -583,7 +634,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
         data: {},
       });
       expect(refused.status()).toBe(409);
-      await snap(admin, '20-document-in-review');
+      await snap(admin, '21-document-in-review');
 
       const doc = await owner.document.findFirstOrThrow({
         where: { id: documentId, tenantId },
@@ -600,7 +651,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       expect(content.draft_body).not.toContain('{{references}}');
     });
 
-    await test.step('21 the privacy officer approves; the client admin publishes', async () => {
+    await test.step('22 the privacy officer approves; the client admin publishes', async () => {
       await officer.goto(`/documents/${documentId}`);
       await officer.getByTestId('approve-document').click();
       await expect(officer.getByTestId('document-status')).toHaveText('Approved');
@@ -608,7 +659,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       await admin.getByTestId('publish-document').click();
       await expect(admin.getByTestId('document-status')).toHaveText('Published');
       await expect(admin.getByTestId('document-preview')).not.toContainText('{{');
-      await snap(admin, '21-document-published');
+      await snap(admin, '22-document-published');
 
       const doc = await owner.document.findFirstOrThrow({
         where: { id: documentId, tenantId },
@@ -623,7 +674,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       expect(doc.versions[0]!.contentHash).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    await test.step('22 the document is linked to TEST-CTL-4; the control status does not change', async () => {
+    await test.step('23 the document is linked to TEST-CTL-4; the control status does not change', async () => {
       const before = await controlOf('TEST-CTL-4');
       const eventsBefore = await owner.controlStatusEvent.count({
         where: { controlId: before.id },
@@ -632,7 +683,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       const linked = admin.getByTestId('linked-controls');
       await expect(linked).toContainText('TEST-CTL-4');
       await expect(admin.getByTestId('no-verification-note')).toContainText('not a claim');
-      await snap(admin, '22-document-linked-control');
+      await snap(admin, '23-document-linked-control');
 
       expect(
         await owner.documentControl.count({
@@ -649,14 +700,14 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
 
     // ---- Report and audit trail --------------------------------------------------------------------
 
-    await test.step('23 the client admin generates and downloads the PDF readiness report', async () => {
+    await test.step('24 the client admin generates and downloads the PDF readiness report', async () => {
       await admin.goto('/reports');
       await admin.getByLabel('Report').selectOption('READINESS');
       await admin.getByRole('button', { name: 'Request report' }).click();
       const row = admin.getByTestId('report-row').first();
       await expect(row).toContainText('Readiness report (PDF)');
       await expect(row.getByTestId('report-status')).toHaveText('Ready', { timeout: 90_000 });
-      await snap(admin, '23-readiness-report');
+      await snap(admin, '24-readiness-report');
       const [pdf] = await Promise.all([
         admin.waitForEvent('download'),
         row.getByTestId('report-download').click(),
@@ -675,9 +726,9 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
         requestedById: adminId,
       });
       expect(report.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-      // The request names no assessment (the contract defaults to the latest one), so the report row
-      // keeps assessment_id empty; the figures in the PDF are a stored readiness result tagged with the
-      // report id, computed against this assessment.
+      // The request names no assessment; the latest one is resolved at request time and stored on the
+      // report. The figures in the PDF are a stored readiness result tagged with the report id.
+      expect(report.assessmentId).toBe(assessmentId);
       const results = await owner.readinessResult.findMany({ where: { tenantId } });
       const behindPdf = results.filter(
         (r) => (r.details as { trigger_event_id?: string }).trigger_event_id === report.id,
@@ -689,7 +740,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       expect(Number(behindPdf[0]!.scorePercent)).toBeCloseTo(33.33, 2);
     });
 
-    await test.step('24 the audit trail export shows the key events of the journey', async () => {
+    await test.step('25 the audit trail export shows the key events of the journey', async () => {
       await admin.goto('/reports');
       await admin.getByLabel('Report').selectOption('AUDIT_TRAIL');
       await admin.getByLabel('From (UTC, inclusive)').fill(isoDay(-1));
@@ -698,7 +749,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
       const row = admin.getByTestId('report-row').first();
       await expect(row).toContainText('Audit trail export (CSV)');
       await expect(row.getByTestId('report-status')).toHaveText('Ready', { timeout: 60_000 });
-      await snap(admin, '24-audit-trail-export');
+      await snap(admin, '25-audit-trail-export');
       const [csv] = await Promise.all([
         admin.waitForEvent('download'),
         row.getByTestId('report-download').click(),
@@ -753,6 +804,16 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
         (l) => l.includes(',control.status_changed,') && l.includes('VERIFIED'),
       );
       expect(verifiedRow).toContain(officerId);
+      const verifiedEvent = await owner.auditEvent.findFirstOrThrow({
+        where: {
+          tenantId,
+          action: 'control.status_changed',
+          targetId: controlIds['TEST-CTL-1']!,
+          metadata: { path: ['toStatus'], equals: 'VERIFIED' },
+        },
+      });
+      expect(verifiedEvent.actorId).toBe(officerId);
+      expect(verifiedEvent.metadata).toMatchObject({ toStatus: 'VERIFIED', selfVerified: false });
     });
   } finally {
     await superContext.close();
