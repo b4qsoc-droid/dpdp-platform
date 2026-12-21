@@ -1,8 +1,8 @@
 /** Browser-side helpers shared by the governance forms. */
-import { SOURCE_LOCALE } from '@/i18n/config';
+import { SOURCE_LOCALE, type WebTranslator } from '@/i18n/config';
 import { describeError, type ClientResult } from './client-api';
 
-type Translate = Parameters<typeof describeError>[0];
+type Translate = WebTranslator;
 
 /**
  * One sentence for every refusal the API can give: 401 the session ended, 403 not allowed (or
@@ -27,7 +27,7 @@ export function governanceError(
     case 409:
       return t('governance.errors.conflict') + says;
     case 422:
-      return t('governance.errors.refused') + says;
+      return t('governance.errors.refused') + says + fieldHint(t, result.details);
     default:
       return describeError(t, result, fallback);
   }
@@ -44,3 +44,18 @@ export async function sha256Hex(file: File): Promise<string> {
 
 /** `2025-01-31` from a date input to an ISO instant at the start of that UTC day. */
 export const dateToIso = (value: string) => `${value}T00:00:00.000Z`;
+
+/** Names the fields a 422 points at (`details.errors[].field`), never the values that were submitted. */
+function fieldHint(t: Translate, details: unknown): string {
+  const errors = (details as { errors?: { field?: unknown }[] } | null)?.errors;
+  if (!Array.isArray(errors)) return '';
+  const names = [
+    ...new Set(
+      errors.flatMap((e) => (typeof e.field === 'string' ? [e.field.replace(/_/g, ' ')] : [])),
+    ),
+  ];
+  return names.length > 0 ? ` ${t('governance.errors.check', { fields: names.join(', ') })}` : '';
+}
+
+/** `2026-12-19T09:30` from a datetime-local input (read as UTC, as the screens show UTC) to an ISO instant. */
+export const utcDateTimeToIso = (value: string) => `${value}:00.000Z`;
