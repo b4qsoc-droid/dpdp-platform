@@ -10,7 +10,6 @@ import {
   type PrivacyCentreRequestContext,
   type RateLimitRule,
   type RedisRateLimiter,
-  type ResolverDeps,
 } from '@dpdp/auth';
 import { safeEqual, type EnvelopeCipher, type LookupHasher } from '@dpdp/crypto';
 import type { TenantDb } from '@dpdp/database';
@@ -25,7 +24,6 @@ export interface PrivacyRuntime {
 }
 
 const SLUG = /^[a-z0-9-]{3,40}$/;
-const resolverDeps = (rt: PrivacyRuntime) => ({ hasher: rt.hasher }) as unknown as ResolverDeps;
 
 export async function limit(rt: PrivacyRuntime, key: string, rule: RateLimitRule): Promise<void> {
   const r = await rt.limiter.consume(`privacy:${key}`, rule);
@@ -60,7 +58,7 @@ export async function publishedCentre(
   requestId: string,
 ): Promise<PrivacyCentreRequestContext> {
   const ctx = SLUG.test(slug)
-    ? await resolvePrivacyCentreContext(resolverDeps(rt), slug, request, requestId)
+    ? await resolvePrivacyCentreContext(rt, slug, request, requestId)
     : null;
   if (!ctx || !ctx.isPublished) throw notFound();
   return ctx;

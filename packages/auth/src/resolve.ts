@@ -350,7 +350,7 @@ export async function resolveSiteKeyContext(
  * tenants stay reachable: Data Principal rights are essential.
  */
 export async function resolvePrivacyCentreContext(
-  { hasher }: ResolverDeps,
+  { hasher }: Pick<ResolverDeps, 'hasher'>,
   slug: string,
   request: Request,
   requestId: string,
