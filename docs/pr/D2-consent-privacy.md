@@ -58,10 +58,14 @@ Other tenants' objects are 404. Personal data columns use `EnvelopeCipher` with 
 ## Withdrawal authorisation
 
 Site keys hold only `notices:read` and `consent:create`. `POST /consent/withdraw` accepts exactly: (1) an API key with
-`consent:write` plus `subject_ref`; (2) a site key plus a valid, unexpired `sdk_token` bound to the subject, application, tenant
-and origin; (3) the verified portal session through its own route. Withdrawal works while a tenant is SUSPENDED or its subscription
+`consent:write` plus `subject_ref`; (2) a site key plus a valid, unexpired `sdk_token` (binds application, tenant and origin) **and, since B5, an `X-Subject-Token`
+signed by the client's own backend** with a per-application subject-signing secret (`docs/integration/subject-token.md`); (3) the verified portal session through its own route. Withdrawal works while a tenant is SUSPENDED or its subscription
 lapsed (`essentialRights`); a CLOSED tenant is refused.
-**Limitation:** with (2) the page declares the subject. It prevents mix-ups, it does not prove identity. (3) is the verified path.
+**Limitation:** `POST /consent/events` with DECLINED for a subject who already has GRANTED has the same effect as a withdrawal and still needs no subject token (proposal sent to qcc, not changed). The token's 10-minute maximum lifetime is a default we chose and may become configurable. (3) is the verified path.
+
+## Follow-up (D1 review item #10): `privacy_centre` auth mode
+
+Only the `ResolverDeps` cast was removed (`resolvePrivacyCentreContext` now takes `Pick<ResolverDeps,'hasher'>`). A `privacy_centre` mode in `defineRoute` is larger than half a day: portal-session verification would move from `packages/privacy` into `packages/auth`, the rate limit must run before the slug lookup (so `ResolverDeps` needs a `limiter`), and the test servers of five packages change. Not done; tracked here.
 
 ## Identity check (M14), due dates and state machine (M15, M16)
 
