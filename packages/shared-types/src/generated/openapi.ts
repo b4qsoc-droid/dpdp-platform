@@ -1892,6 +1892,18 @@ export interface paths {
          *     application, the `Idempotency-Key` header and the purpose version, never the raw header.
          *     Retrying the whole request returns the original receipt with 200 and creates no event.
          *     The same key with a different body returns 409. A reused `nonce` with a different body returns 409.
+         *
+         *     **Declining something already granted (site key).** A `DECLINED` decision over an existing
+         *     `GRANTED` state of the same subject and purpose is a withdrawal and needs the same proof of who the
+         *     subject is as `POST /consent/withdraw`: for an anonymous `subject_ref` (exactly `anon_` plus 32
+         *     lower-case hex characters, the SDK's own random visitor id) an `sdk_token` bound to that subject
+         *     (`X-Subject-Ref` on `GET /sdk/config`), else 403 `subject_mismatch`; for any other `subject_ref`
+         *     an `X-Subject-Token` (401 `subject_token_required` without it, and nothing is written). A first
+         *     `DECLINED` (no earlier `GRANTED`) needs no token. If `X-Subject-Token` is sent it is always verified.
+         *
+         *     **Reserved prefix.** A `subject_ref` starting with `anon_` is refused with 422
+         *     `reserved_subject_ref`, except the exact anonymous form sent with a site key, so that a known id
+         *     can never pass as anonymous.
          */
         post: operations["recordConsentEvent"];
         delete?: never;
@@ -1930,13 +1942,24 @@ export interface paths {
          * Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
          * @description **Server key:** names the subject itself (`subject_ref`).
          *
-         *     **Site key (browser):** every withdrawal must carry `X-Subject-Token`, a short-lived token that
+         *     **Site key (browser), anonymous subject.** If `subject_ref` is exactly the SDK's own anonymous
+         *     form (`anon_` plus 32 lower-case hex characters: 128 random bits in a first-party cookie, so it
+         *     cannot be guessed), the request needs only an `sdk_token` bound to that same subject
+         *     (`X-Subject-Ref` on `GET /sdk/config`), else 403 `subject_mismatch`. No `X-Subject-Token` is
+         *     needed; if one is sent it is verified.
+         *
+         *     **Site key (browser), identified subject (any other `subject_ref`, or none):** the withdrawal must
+         *     carry `X-Subject-Token`, a short-lived token that
          *     the client's OWN BACKEND signs with a subject-signing secret (`POST
          *     /applications/{id}/subject-signing-secrets`). Holding the public site key is not enough to
          *     withdraw anyone's consent. The `sdk_token` is still required, but only to bind the request to
          *     the application, tenant and origin; it no longer identifies the subject.
          *
-         *     Token format (JWT-shaped, but not a JWT library: Node `crypto` only):
+         *     A `subject_ref` starting with `anon_` that is not the exact anonymous form, and any `anon_`
+         *     reference sent with a server key, is refused with 422 `reserved_subject_ref`.
+         *
+         *     Token format: the standard JWS compact serialisation with HS256, so any JWT library that supports
+         *     HS256 can sign it, as can `node:crypto`. The server accepts only `alg` = `HS256`:
          *
          *     ```
          *     base64url(JSON header) "." base64url(JSON claims) "." base64url(HMAC-SHA-256(secret, first + "." + second))
@@ -4487,7 +4510,7 @@ export interface components {
             purpose_id: string;
             /** @description Required with a site key. Binds the request to the application, tenant and origin it was issued for. It no longer identifies the subject, which is the job of the `X-Subject-Token` header. */
             sdk_token?: string;
-            /** @description Required with a server key. With a site key it must be omitted or equal the `sub` of the `X-Subject-Token`, otherwise 403 `subject_mismatch`. Hashed before storage. */
+            /** @description Required with a server key. With a site key and an `X-Subject-Token` it must be omitted or equal its `sub`, otherwise 403 `subject_mismatch`; without a token it must be the SDK's anonymous form (`anon_` + 32 hex). Hashed before storage. */
             subject_ref?: string;
         };
         /** @enum {string} */
@@ -4514,7 +4537,7 @@ export interface components {
                 /** @description 0 = the file or header. */
                 row: number;
                 /** @enum {string} */
-                code: "BAD_HEADER" | "TOO_MANY_ROWS" | "BAD_COLUMN_COUNT" | "BAD_SUBJECT_REF" | "BAD_REF_TYPE" | "UNKNOWN_PURPOSE" | "UNKNOWN_PURPOSE_VERSION" | "PURPOSE_VERSION_NOT_APPROVED" | "BAD_DECISION" | "BAD_OCCURRED_AT" | "OCCURRED_AT_IN_FUTURE" | "DUPLICATE_ROW";
+                code: "BAD_HEADER" | "TOO_MANY_ROWS" | "BAD_COLUMN_COUNT" | "BAD_SUBJECT_REF" | "RESERVED_SUBJECT_REF" | "BAD_REF_TYPE" | "UNKNOWN_PURPOSE" | "UNKNOWN_PURPOSE_VERSION" | "PURPOSE_VERSION_NOT_APPROVED" | "BAD_DECISION" | "BAD_OCCURRED_AT" | "OCCURRED_AT_IN_FUTURE" | "DUPLICATE_ROW";
             }[];
         };
         ConsentImport: {
@@ -9828,6 +9851,8 @@ export interface operations {
             header: {
                 /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Site key only. Required to decline a purpose already granted by an identified (non-anonymous) subject; see the description. */
+                "X-Subject-Token"?: string;
             };
             path?: never;
             cookie?: never;
@@ -9861,6 +9886,7 @@ export interface operations {
             402: components["responses"]["PaymentRequired"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -9898,7 +9924,7 @@ export interface operations {
             header: {
                 /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                /** @description Required with a site key (401 `subject_token_required` without it). Not used with a server key. */
+                /** @description Required with a site key unless `subject_ref` is the SDK's anonymous form (401 `subject_token_required` without it). Not used with a server key. */
                 "X-Subject-Token"?: string;
             };
             path?: never;
@@ -9933,6 +9959,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
             429: components["responses"]["TooManyRequests"];
         };
     };

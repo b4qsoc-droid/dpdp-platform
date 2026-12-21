@@ -1,7 +1,7 @@
 import { ApiError, defaultSleep, request } from './api.js';
 import { createBlocker, type Blocker } from './block.js';
 import { randomHex } from './random.js';
-import { anonymousRef, fingerprint, loadStored, saveStored } from './storage.js';
+import { ANONYMOUS_REF, anonymousRef, fingerprint, loadStored, saveStored } from './storage.js';
 import { LABELS, mountUi, type Ui } from './ui.js';
 import type {
   ConfigCategory,
@@ -22,6 +22,8 @@ export interface Sdk {
   destroy(): void;
 }
 
+/** The anon_ prefix is reserved for the SDK's own anonymous ids; the server refuses it otherwise. */
+const RESERVED_PREFIX = 'anon_';
 const EMAIL_LIKE = /^\S+@\S+\.\S+$/;
 /** Refresh the token when it has less than this long left. */
 const TOKEN_SLACK_MS = 30_000;
@@ -39,6 +41,9 @@ export function createSdk(options: SdkOptions): Sdk {
   let ui: Ui | null = null;
   let blocker: Blocker | null = null;
   let destroyed = false;
+  let tokenSource = options.subjectToken;
+  /** Purposes the page already stopped but whose withdrawal is not recorded yet (so a retry withdraws again). */
+  const unrecorded = new Set<string>();
   const listeners = new Set<(c: ConsentMap) => void>();
 
   const categories = (): ConfigCategory[] => config?.cookie_categories ?? [];
@@ -151,13 +156,46 @@ export function createSdk(options: SdkOptions): Sdk {
     const cfg = config;
     if (!cfg || !ui) return;
     ui.setBusy(true);
+    // Un-ticking something already granted is a withdrawal (its own receipt), not a new decline.
+    const granted = Object.keys(choice).filter(
+      (k) => choice[k] === 'DECLINED' && (decisions[k] === 'GRANTED' || unrecorded.has(k)),
+    );
     // A decline is always safe to apply at once; a grant waits for the receipt.
     for (const [k, v] of Object.entries(choice)) if (v === 'DECLINED') decisions[k] = 'DECLINED';
     enforce();
+    if (granted.length > 0) {
+      try {
+        checkWithdrawToken(granted.length, tokenSource);
+      } catch {
+        // Identified subject and no subjectToken configured: nothing is recorded. The decline stays in force.
+        for (const k of granted) unrecorded.add(k);
+        enforce();
+        ui.setBusy(false);
+        ui.setStatus(LABELS.needsSignIn);
+        return;
+      }
+    }
     const idempotencyKey = randomHex(win, 16);
     const nonce = randomHex(win, 16);
     const occurredAt = new Date().toISOString();
     try {
+      for (const k of granted) {
+        try {
+          await withdrawOne(k, tokenSource);
+          delete choice[k];
+        } catch (e) {
+          // 409: the server holds no grant to withdraw, so the decline is recorded as a decline below.
+          if (!(e instanceof ApiError) || e.status !== 409) throw e;
+        }
+      }
+      if (Object.keys(choice).length === 0) {
+        enforce();
+        ui.hide();
+        ui.setBusy(false);
+        ui.setStatus('');
+        emit();
+        return;
+      }
       if (!(await refreshToken())) return noticeChanged();
       const send = () =>
         request(doFetch, sleep, `${base}/consent/events`, {
@@ -215,27 +253,35 @@ export function createSdk(options: SdkOptions): Sdk {
 
   async function withdraw(
     purposeKeys: string | string[],
-    options: WithdrawOptions = {},
+    call: WithdrawOptions = {},
   ): Promise<void> {
     const keys = Array.isArray(purposeKeys) ? purposeKeys : [purposeKeys];
-    const { subjectToken } = options;
-    // The browser cannot prove who the subject is: the site's own backend signs a short-lived,
-    // single-use token (docs/integration/subject-token.md). A string works once; use a function for
-    // several purposes or to let the SDK fetch a fresh one after a lost response.
+    const subjectToken = call.subjectToken ?? tokenSource;
+    await ready;
+    checkWithdrawToken(keys.length, subjectToken);
+    for (const key of keys) await withdrawOne(key, subjectToken);
+  }
+
+  /**
+   * An identified subject needs a short-lived, single-use token signed by the site's own backend
+   * (docs/integration/subject-token.md): a string works once, a function fetches a fresh one each time.
+   * An anonymous visitor (the SDK's random id) withdraws with the sdk_token alone.
+   */
+  function checkWithdrawToken(count: number, subjectToken: WithdrawOptions['subjectToken']) {
     if (!subjectToken) {
+      if (ANONYMOUS_REF.test(ref)) return;
       throw new Error('dpdp: withdraw needs { subjectToken } signed by your backend');
     }
-    if (typeof subjectToken === 'string' && keys.length > 1) {
+    if (typeof subjectToken === 'string' && count > 1) {
       throw new Error(
         'dpdp: a subject token is single use; pass a function to withdraw several purposes',
       );
     }
-    for (const key of keys) await withdrawOne(key, subjectToken);
   }
 
   async function withdrawOne(
     purposeKey: string,
-    subjectToken: NonNullable<WithdrawOptions['subjectToken']>,
+    subjectToken: WithdrawOptions['subjectToken'],
   ): Promise<void> {
     await ready;
     const purpose = config?.purposes.find((p) => p.purpose_key === purposeKey);
@@ -243,18 +289,25 @@ export function createSdk(options: SdkOptions): Sdk {
     const previous = decisions[purposeKey];
     // Stop at once; the ledger entry follows. If it cannot be written the page stays blocked.
     decisions[purposeKey] = 'WITHDRAWN';
+    unrecorded.add(purposeKey);
     enforce();
     const idempotencyKey = randomHex(win, 16);
     let token = typeof subjectToken === 'function' ? await subjectToken() : subjectToken;
+    const tokenHeader = (): Record<string, string> => (token ? { 'x-subject-token': token } : {});
     const send = () =>
       request(doFetch, sleep, `${base}/consent/withdraw`, {
         method: 'POST',
         headers: {
           ...siteHeaders(),
           'idempotency-key': idempotencyKey,
-          'x-subject-token': token,
+          ...tokenHeader(),
         },
-        body: { purpose_id: purpose.purpose_id, sdk_token: config!.sdk_token },
+        // An anonymous visitor names itself (its random id); an identified one is named by the signed token.
+        body: {
+          purpose_id: purpose.purpose_id,
+          sdk_token: config!.sdk_token,
+          ...(token || !ANONYMOUS_REF.test(ref) ? {} : { subject_ref: ref }),
+        },
       });
     try {
       await refreshToken();
@@ -273,9 +326,11 @@ export function createSdk(options: SdkOptions): Sdk {
         res = await send();
       }
       persist((res.body as Receipt).receipt_id);
+      unrecorded.delete(purposeKey);
     } catch (e) {
       // Nothing to withdraw (never granted): restore what the page knew.
       if (e instanceof ApiError && e.status === 409) {
+        unrecorded.delete(purposeKey);
         if (previous) decisions[purposeKey] = previous;
         else delete decisions[purposeKey];
       }
@@ -322,10 +377,11 @@ export function createSdk(options: SdkOptions): Sdk {
         typeof next !== 'string' ||
         next.length < 1 ||
         next.length > 256 ||
+        next.startsWith(RESERVED_PREFIX) ||
         EMAIL_LIKE.test(next)
       ) {
         console.error(
-          'dpdp: identify() needs an opaque pseudonymous reference (not an email address)',
+          'dpdp: identify() needs an opaque pseudonymous reference (not an email address, not starting with anon_)',
         );
         return;
       }
@@ -356,6 +412,9 @@ export function createSdk(options: SdkOptions): Sdk {
     },
     getConsent: () => ({ ...decisions }),
     withdraw,
+    setSubjectToken(source) {
+      tokenSource = source;
+    },
     on(event, fn) {
       if (event !== 'change') throw new Error('dpdp: only the "change" event exists');
       listeners.add(fn);

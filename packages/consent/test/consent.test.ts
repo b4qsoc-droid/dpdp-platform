@@ -990,6 +990,137 @@ describe('denied paths', () => {
     expect((await siteWithdraw(who)).status).toBe(201);
   });
 
+  // ---- B5 follow-up: anonymous refs (the SDK's own random id) versus identified refs
+  const anonRef = () => `anon_${hex(16)}`;
+  const stateOf = (who: string) =>
+    api<Schemas['ProcessingDecision']>(serverKey, '/processing/validate', {
+      body: { application_id: app.id, subject_ref: who, purpose_id: pA.id },
+    });
+  const eventCount = async (who: string) =>
+    owner.consentEvent.count({
+      where: { subject: { refHash: hasher.hash('subject_ref', `CLIENT_REF:${who}`) } },
+    });
+  const declineA = async (who: string, sdk: string, headers: Record<string, string> = {}) =>
+    postEvents(eventBody(who, sdk, decisions([pA, 'DECLINED'])), idem(), headers);
+
+  it('anonymous ref withdraws with the sdk_token alone; another subject or no binding is refused', async () => {
+    const who = anonRef();
+    await grantA(who);
+    const noToken = { 'idempotency-key': idem() };
+    const mismatch = [
+      // sdk_token bound to another subject, then one bound to nobody (no X-Subject-Ref on /sdk/config)
+      await tokenFor(anonRef()),
+      await tokenFor(),
+    ];
+    for (const sdk_token of mismatch) {
+      const r = await site('/consent/withdraw', {
+        body: { purpose_id: pA.id, subject_ref: who, sdk_token },
+        headers: noToken,
+      });
+      expect(r.status).toBe(403);
+      expect(code(r)).toBe('subject_mismatch');
+      expect((await stateOf(who)).body).toMatchObject({ decision: 'ALLOW' });
+    }
+    // Without subject_ref the subject is unknown: the signed token is required.
+    const bare = await site('/consent/withdraw', {
+      body: { purpose_id: pA.id, sdk_token: await tokenFor(who) },
+      headers: noToken,
+    });
+    expect(code(bare)).toBe('subject_token_required');
+    const ok = await site<Schemas['ConsentReceipt']>('/consent/withdraw', {
+      body: { purpose_id: pA.id, subject_ref: who, sdk_token: await tokenFor(who) },
+      headers: { 'idempotency-key': idem() },
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body.decisions[0]?.decision).toBe('WITHDRAWN');
+    expect((await stateOf(who)).body).toMatchObject({ decision: 'DENY' });
+    // A token that is sent is still verified, even though it is not needed here.
+    await grantA(who);
+    const badToken = await siteWithdraw(who, { subject_ref: who }, 'garbage');
+    expect(code(badToken)).toBe('subject_token_invalid');
+  });
+
+  it('anonymous ref declines a granted purpose with the sdk_token alone; mismatch writes nothing', async () => {
+    const who = anonRef();
+    await grantA(who);
+    const before = await eventCount(who);
+    for (const sdk of [await tokenFor(anonRef()), await tokenFor()]) {
+      const r = await declineA(who, sdk);
+      expect(r.status).toBe(403);
+      expect(code(r)).toBe('subject_mismatch');
+    }
+    expect(await eventCount(who)).toBe(before);
+    const ok = await declineA(who, await tokenFor(who));
+    expect(ok.status).toBe(201);
+    expect((await stateOf(who)).body).toMatchObject({ decision: 'DENY' });
+    expect(await eventCount(who)).toBe(before + 1);
+  });
+
+  it('identified ref: declining after a grant needs a valid subject token; a first decline does not', async () => {
+    const who = newSubject();
+    // First-time decline: nothing granted yet, so no token.
+    expect((await declineA(who, await tokenFor(who))).status).toBe(201);
+    await grantA(who);
+    const before = await eventCount(who);
+    const sdk = await tokenFor(who);
+    const none = await declineA(who, sdk);
+    expect(none.status).toBe(401);
+    expect(code(none)).toBe('subject_token_required');
+    const [h, c] = subjectToken(who).split('.') as [string, string];
+    const bad = await declineA(who, sdk, { 'x-subject-token': `${h}.${c}.AAAA` });
+    expect(code(bad)).toBe('subject_token_bad_signature');
+    const other = await declineA(who, sdk, { 'x-subject-token': subjectToken('someone-else') });
+    expect(code(other)).toBe('subject_mismatch');
+    expect(await eventCount(who)).toBe(before); // no row for any refusal
+    expect((await stateOf(who)).body).toMatchObject({ decision: 'ALLOW' });
+
+    const good = subjectToken(who);
+    const ok = await declineA(who, sdk, { 'x-subject-token': good });
+    expect(ok.status).toBe(201);
+    expect((await stateOf(who)).body).toMatchObject({ decision: 'DENY' });
+    // Single use: after granting again the same token is a replay.
+    await grantA(who);
+    const replay = await declineA(who, await tokenFor(who), { 'x-subject-token': good });
+    expect(code(replay)).toBe('subject_token_replayed');
+    expect((await stateOf(who)).body).toMatchObject({ decision: 'ALLOW' });
+  });
+
+  it('the anon_ prefix is reserved: only the exact anonymous form, only from a site key', async () => {
+    const reserved = ['anon_abc', `anon_${hex(16).toUpperCase()}`, `anon_${hex(17)}`, 'anon_'];
+    for (const ref of reserved) {
+      const ev = await postEvents(
+        eventBody(ref, await tokenFor(), decisions([pA, 'GRANTED'])),
+        idem(),
+      );
+      expect([ev.status, code(ev)], ref).toEqual([422, 'reserved_subject_ref']);
+      const w = await site('/consent/withdraw', {
+        body: { purpose_id: pA.id, subject_ref: ref, sdk_token: await tokenFor() },
+        headers: { 'idempotency-key': idem() },
+      });
+      expect([w.status, code(w)], ref).toEqual([422, 'reserved_subject_ref']);
+    }
+    // Server keys may not use the prefix at all, not even the exact form.
+    for (const ref of [...reserved, anonRef()]) {
+      const ev = await api(serverKey, '/consent/events', {
+        body: eventBody(ref, undefined, decisions([pA, 'GRANTED'])),
+        headers: { 'idempotency-key': idem() },
+      });
+      expect([ev.status, code(ev)], ref).toEqual([422, 'reserved_subject_ref']);
+      const w = await api(serverKey, '/consent/withdraw', {
+        body: { purpose_id: pA.id, subject_ref: ref },
+        headers: { 'idempotency-key': idem() },
+      });
+      expect([w.status, code(w)], ref).toEqual([422, 'reserved_subject_ref']);
+    }
+    // The browser may send the exact anonymous form.
+    const ref = anonRef();
+    const ok = await postEvents(
+      eventBody(ref, await tokenFor(ref), decisions([pA, 'GRANTED'])),
+      idem(),
+    );
+    expect(ok.status).toBe(201);
+  });
+
   it('withdraw: a revoked secret stops working, and a rotated one works until revoked', async () => {
     const who = newSubject();
     await grantA(who);

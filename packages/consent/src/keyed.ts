@@ -37,6 +37,26 @@ export interface ConsentRuntime {
   publicBaseUrl?: string | undefined;
 }
 
+/**
+ * The SDK's own anonymous visitor id: 128 random bits in a first-party cookie, so it cannot be guessed.
+ * Only a ref of exactly this form may withdraw with the sdk_token alone (no signed subject token).
+ */
+export const ANONYMOUS_REF = /^anon_[0-9a-f]{32}$/;
+export const isAnonymousRef = (ref: string) => ANONYMOUS_REF.test(ref);
+/** The anon_ prefix is reserved, so that a known (identified) id can never pass as anonymous. */
+export const RESERVED_REF_PREFIX = 'anon_';
+
+/** Refuses a reserved ref. Only a browser (site key) may send the exact anonymous form. */
+export function assertRefNotReserved(ref: string, allowAnonymous: boolean): void {
+  if (!ref.startsWith(RESERVED_REF_PREFIX)) return;
+  if (allowAnonymous && isAnonymousRef(ref)) return;
+  throw new HttpError(
+    422,
+    'reserved_subject_ref',
+    'References starting with "anon_" are reserved for anonymous visitors',
+  );
+}
+
 /** subjects.ref_hash: HMAC(LOOKUP_HMAC_KEY, refType ":" client reference). The raw value is never stored. */
 export function subjectRefHash(hasher: LookupHasher, ref: string, refType = DEFAULT_REF_TYPE) {
   return hasher.hash('subject_ref', `${refType}:${ref}`);

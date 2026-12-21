@@ -73,6 +73,7 @@ export function parseImportCsv(text: string): string[][] {
 export type ImportErrorCode =
   | 'BAD_COLUMN_COUNT'
   | 'BAD_SUBJECT_REF'
+  | 'RESERVED_SUBJECT_REF'
   | 'BAD_REF_TYPE'
   | 'UNKNOWN_PURPOSE'
   | 'UNKNOWN_PURPOSE_VERSION'
@@ -121,6 +122,7 @@ export function validateImportRows(
       c.trim(),
     ) as [string, string, string, string, string, string];
     if (subjectRef.length < 1 || subjectRef.length > 256) return fail('BAD_SUBJECT_REF');
+    if (subjectRef.startsWith('anon_')) return fail('RESERVED_SUBJECT_REF');
     if (!REF_TYPE.test(refType)) return fail('BAD_REF_TYPE');
     const purpose = catalog.get(purposeKey);
     if (!purpose) return fail('UNKNOWN_PURPOSE');

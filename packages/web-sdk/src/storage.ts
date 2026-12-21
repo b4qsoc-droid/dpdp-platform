@@ -27,9 +27,12 @@ function getCookie(win: Win, name: string): string | null {
  * Secure, 1 year). It is pseudonymous and per browser: a new browser or a cleared cookie is a new
  * subject. If cookies are unavailable the ref lives for this page view only.
  */
+/** The SDK's own anonymous visitor id. The server treats exactly this form as anonymous. */
+export const ANONYMOUS_REF = /^anon_[0-9a-f]{32}$/;
+
 export function anonymousRef(win: Win): string {
   const existing = getCookie(win, SUBJECT_COOKIE);
-  if (existing && /^anon_[0-9a-f]{32}$/.test(existing)) return existing;
+  if (existing && ANONYMOUS_REF.test(existing)) return existing;
   const ref = `anon_${randomHex(win, 16)}`;
   const { protocol, hostname } = win.location;
   const secure = protocol === 'https:' || hostname === 'localhost' ? '; Secure' : '';

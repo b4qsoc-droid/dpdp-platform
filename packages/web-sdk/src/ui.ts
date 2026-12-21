@@ -23,6 +23,7 @@ export const LABELS = {
   unavailable: 'Not available for choice',
   saving: 'Saving your choice…',
   failed: 'Your choice could not be saved. Please try again.',
+  needsSignIn: 'To withdraw a choice you gave earlier, please sign in and try again.',
   changed: 'The privacy notice has changed. Please review your choices.',
 } as const;
 

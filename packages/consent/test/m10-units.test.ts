@@ -101,4 +101,19 @@ describe('legacy CSV', () => {
     expect(valid).toHaveLength(1);
     expect(errors).toEqual([{ row: 2, code: 'PURPOSE_VERSION_NOT_APPROVED' }]);
   });
+  it('refuses the reserved anon_ prefix on every row (a known id can never pass as anonymous)', () => {
+    const catalog = {
+      get: () => ({ id: 'pid', versions: new Map([[1, { id: 'vid', status: 'APPROVED' }]]) }),
+    };
+    const row = (ref: string) => [ref, 'X_REF', 'p', '1', 'GRANTED', '2024-01-01T00:00:00Z'];
+    const { valid, errors } = validateImportRows(
+      [row('anon_' + 'a'.repeat(32)), row('anon_x'), row('user-1')],
+      catalog,
+    );
+    expect(valid.map((v) => v.row)).toEqual([3]);
+    expect(errors).toEqual([
+      { row: 1, code: 'RESERVED_SUBJECT_REF' },
+      { row: 2, code: 'RESERVED_SUBJECT_REF' },
+    ]);
+  });
 });

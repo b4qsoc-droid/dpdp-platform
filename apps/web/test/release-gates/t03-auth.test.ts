@@ -224,6 +224,32 @@ describe('T03: public credentials cannot call workspace or admin routes', () => 
     expect(accepted).toBe(3);
   });
 
+  it('a withdrawal proves who the subject is: signed token for identified refs, bound sdk_token for anonymous ones, anon_ reserved', async () => {
+    const withdraw = (headers: Record<string, string>, body: Record<string, unknown>) =>
+      send(
+        'POST',
+        '/api/v1/consent/withdraw',
+        { purpose_id: randomUUID(), ...body },
+        {
+          'idempotency-key': `idem_${randomUUID().replaceAll('-', '')}`,
+          ...headers,
+        },
+      );
+    const site = { 'x-site-key': siteKey, origin: SITE_ORIGIN };
+    const anon = `anon_${randomUUID().replaceAll('-', '')}`;
+    // Site key, identified or unnamed subject, no signed token: 401, before anything is read.
+    for (const body of [{}, { subject_ref: 'user-42' }]) {
+      const r = await withdraw(site, body);
+      expect([r.status, r.code], JSON.stringify(body)).toEqual([401, 'subject_token_required']);
+    }
+    // Site key, anonymous ref: no sdk_token bound to it, no withdrawal.
+    const noSdk = await withdraw(site, { subject_ref: anon });
+    expect([noSdk.status, noSdk.code]).toEqual([401, 'unauthenticated']);
+    // The anon_ prefix is reserved: any other anon_ ref from a site key is refused. (API keys: consent.test.ts.)
+    const reserved = await withdraw(site, { subject_ref: 'anon_not-the-sdk-form' });
+    expect([reserved.status, reserved.code]).toEqual([422, 'reserved_subject_ref']);
+  });
+
   it('neither credential opens a Better Auth session', async () => {
     for (const headers of [
       { authorization: `Bearer ${apiKey}` },

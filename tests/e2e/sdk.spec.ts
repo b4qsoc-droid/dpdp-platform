@@ -151,6 +151,81 @@ test('nothing optional runs before consent; accept analytics loads it; withdraw 
   expect(csp).toEqual([]);
 });
 
+test('anonymous visitor: un-ticking a granted purpose and saving withdraws with one click, no token', async ({
+  page,
+  request,
+}) => {
+  await page.goto(SITE);
+  await page.getByRole('button', { name: 'Customise' }).click();
+  await page.getByRole('checkbox', { name: /^Statistics/ }).check();
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+  await expect.poll(() => flag(page, '__analyticsLoaded')).toBe(true);
+  const subject = (await page.context().cookies()).find((c) => c.name === 'dpdp_sid')!.value;
+  expect(await validate(request, seed!.purposes.site_statistics!, subject)).toMatchObject({
+    decision: 'ALLOW',
+  });
+
+  // Never sends a subject token: the page has no way to sign one.
+  const withdrawHeaders: Record<string, string>[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/consent/withdraw')) withdrawHeaders.push(r.headers());
+  });
+  await page.evaluate(() =>
+    (globalThis as unknown as { dpdp: { open(): Promise<void> } }).dpdp.open(),
+  );
+  await page.getByRole('checkbox', { name: /^Statistics/ }).uncheck();
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+  await expect
+    .poll(() => validate(request, seed!.purposes.site_statistics!, subject))
+    .toMatchObject({ decision: 'DENY', reason: 'CONSENT_WITHDRAWN' });
+  expect(withdrawHeaders).toHaveLength(1);
+  expect(withdrawHeaders[0]!['x-subject-token']).toBeUndefined();
+});
+
+test('identified subject: un-ticking needs the backend-signed token; without one nothing is recorded', async ({
+  page,
+  request,
+}) => {
+  const user = `user-${Date.now()}-e2e`;
+  await page.addInitScript((u) => {
+    const w = globalThis as unknown as { dpdpQueue?: unknown[][] };
+    w.dpdpQueue = w.dpdpQueue || [];
+    w.dpdpQueue.push(['identify', u]);
+  }, user);
+  await page.goto(SITE);
+  await page.getByRole('button', { name: 'Customise' }).click();
+  await page.getByRole('checkbox', { name: /^Statistics/ }).check();
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+  await expect.poll(() => flag(page, '__analyticsLoaded')).toBe(true);
+  expect(await validate(request, seed!.purposes.site_statistics!, user)).toMatchObject({
+    decision: 'ALLOW',
+  });
+
+  // No token source configured: the banner says so, and the ledger still holds the grant.
+  await page.evaluate(() =>
+    (globalThis as unknown as { dpdp: { open(): Promise<void> } }).dpdp.open(),
+  );
+  await page.getByRole('checkbox', { name: /^Statistics/ }).uncheck();
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+  await expect(page.getByText(/please sign in/i)).toBeVisible();
+  expect(await validate(request, seed!.purposes.site_statistics!, user)).toMatchObject({
+    decision: 'ALLOW',
+  });
+
+  // The page's own backend (the test site's /subject-token) signs the token: now it is recorded.
+  await page.evaluate((u) => {
+    (
+      globalThis as unknown as { dpdp: { setSubjectToken(f: () => Promise<string>): void } }
+    ).dpdp.setSubjectToken(() =>
+      fetch(`/subject-token?subject=${encodeURIComponent(u)}`).then((r) => r.text()),
+    );
+  }, user);
+  await page.getByRole('button', { name: 'Save my choices' }).click();
+  await expect
+    .poll(() => validate(request, seed!.purposes.site_statistics!, user))
+    .toMatchObject({ decision: 'DENY', reason: 'CONSENT_WITHDRAWN' });
+});
+
 test('reject all: nothing optional ever runs and validation denies both purposes', async ({
   page,
   request,

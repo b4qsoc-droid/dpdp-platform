@@ -1,12 +1,30 @@
 # Withdrawing consent from your website: the subject token
 
 A site key is public (it sits in your page). It can record a visitor's choices, but it cannot prove **who**
-is withdrawing. So `POST /api/v1/consent/withdraw` with a site key needs one more thing: an
-`X-Subject-Token` that **your own backend** signs for the logged-in subject.
+is withdrawing. How a withdrawal is proven depends on the **subject reference**:
+
+| subject reference                                                 | withdraw, or decline a purpose already granted                                       |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Anonymous**: exactly `anon_` + 32 lower-case hex (SDK's cookie) | the `sdk_token` bound to that subject is enough. One click, no token. Nothing to do. |
+| **Identified**: anything else (your user ids)                     | an `X-Subject-Token` that **your own backend** signs for the logged-in subject.      |
+
+The anonymous id is 128 random bits in a first-party cookie, so it cannot be guessed. Because of that, the
+prefix `anon_` is **reserved**: an identified reference that starts with `anon_` is refused (`422
+reserved_subject_ref`) by the SDK's `identify()`, by API keys and by the legacy import, so a known id can never
+pass as anonymous. A first-time decline (nothing granted before) never needs a token. If an
+`X-Subject-Token` is sent it is always verified.
+
+Un-ticking a purpose that was granted and saving is a withdrawal: the SDK sends it through `withdraw()`, so for
+identified subjects configure a token source once: `dpdp.setSubjectToken(() => fetch('/my-backend/subject-token').then(r => r.text()))`
+(or the `subjectToken` option, or `window.dpdpQueue.push(['setSubjectToken', fn])` before the script loads). Without
+one the banner tells the visitor to sign in and records nothing. A decline sent straight to
+`POST /consent/events` over an existing grant of an identified subject without a valid token is refused
+(`401 subject_token_required`) and no row is written.
 
 - The secret that signs the token never leaves your server. Never put it in a browser, a mobile app or a
   public repository. The browser SDK does not contain a signer.
 - Calls with an API key (server to server) and withdrawals from the privacy centre are unchanged.
+- The lifetime limit of 10 minutes is a default we chose and may become configurable.
 
 ## 1. Create a signing secret
 
@@ -17,6 +35,10 @@ The 64-hex-character `secret` is shown **once**. You also get a non-secret `kid`
 you revoke it with `.../revoke`; at most two are active at a time).
 
 ## 2. Token format
+
+The token is a standard JWS compact serialisation with **HS256**. Any JWT library that supports HS256 can sign
+it, as can the `node:crypto` example below. The server accepts only `alg` = `HS256` (anything else is refused;
+there is no `none` and no algorithm negotiation).
 
 ```
 base64url(header) "." base64url(claims) "." base64url(signature)

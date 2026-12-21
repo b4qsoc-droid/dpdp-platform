@@ -47,7 +47,9 @@ function validApiBase(value: string): boolean {
   // Calls queued before the script loaded: window.dpdpQueue.push(['identify', ref]).
   const run = (item: unknown[]) => {
     const [name, ...args] = item as [keyof DpdpApi & string, ...unknown[]];
-    if (name === 'identify' || name === 'open' || name === 'withdraw') {
+    if (name === 'setSubjectToken') {
+      sdk.api.setSubjectToken(args[0] as never);
+    } else if (name === 'identify' || name === 'open' || name === 'withdraw') {
       (sdk.api[name] as (...a: unknown[]) => Promise<void>)(...args).catch((e) =>
         console.error('dpdp:', e),
       );
@@ -63,7 +65,7 @@ function validApiBase(value: string): boolean {
     return items.length;
   };
   win.dpdpQueue = queue;
-  // identify first, so the first request already carries the page's subject.
-  early.filter((i) => i[0] === 'identify').forEach(run);
-  early.filter((i) => i[0] !== 'identify').forEach(run);
+  // identify and the token source first, so the first request already carries the page's subject.
+  early.filter((i) => i[0] === 'identify' || i[0] === 'setSubjectToken').forEach(run);
+  early.filter((i) => i[0] !== 'identify' && i[0] !== 'setSubjectToken').forEach(run);
 })(window as W);

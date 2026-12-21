@@ -12,13 +12,19 @@ import { EVENT_VERSIONS, type Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
 import { consentIdempotencyHash } from './idempotency.js';
 import { tenantLocaleSettings } from './locales.js';
-import { consumeSubjectTokenJti, verifySubjectToken } from './subject-token.js';
+import {
+  consumeSubjectTokenJti,
+  verifySubjectToken,
+  type SubjectTokenClaims,
+} from './subject-token.js';
 import { canWithdrawConsent } from './withdraw-auth.js';
 import {
+  assertRefNotReserved,
   applicationOf,
   claimNonce,
   defineKeyRoute,
   fingerprint,
+  isAnonymousRef,
   rateLimit,
   requireIdempotencyKey,
   retryOnRace,
@@ -110,6 +116,33 @@ function checkSiteToken(
     throw forbidden('sdk_token_mismatch', 'The sdk_token was issued for another site or origin');
   }
   return claims;
+}
+
+/**
+ * Declining or withdrawing something already GRANTED needs proof of WHO the subject is (B5):
+ *  - an anonymous ref (the SDK's own random id): an sdk_token bound to that same subject (X-Subject-Ref);
+ *  - any other ref: a valid X-Subject-Token signed by the client's backend, consumed here (single use).
+ */
+async function requireSubjectProof(
+  rt: ConsentRuntime,
+  ctx: Extract<KeyContext, { kind: 'site_key' }>,
+  s: {
+    ref: string;
+    refHash: string;
+    sdk: SdkTokenClaims | null;
+    proof: SubjectTokenClaims | null;
+  },
+): Promise<void> {
+  if (isAnonymousRef(s.ref)) {
+    if (!s.sdk?.sub || s.sdk.sub !== s.refHash) {
+      throw forbidden('subject_mismatch', 'The sdk_token is not bound to this subject');
+    }
+    return;
+  }
+  if (!s.proof) {
+    throw new HttpError(401, 'subject_token_required', 'X-Subject-Token is required');
+  }
+  await consumeSubjectTokenJti(rt.redis, ctx.tenantId, s.proof);
 }
 
 type OutboxType = 'consent.granted' | 'consent.declined' | 'consent.withdrawn';
@@ -366,11 +399,21 @@ export function captureRoutes(rt: ConsentRuntime) {
       if (occurredAt.getTime() > Date.now() + MAX_CLOCK_SKEW_MS) {
         throw new HttpError(400, 'occurred_at_in_future', 'occurred_at is in the future');
       }
+      assertRefNotReserved(body.subject_ref, ctx.kind === 'site_key');
       const refHash = subjectRefHash(hasher, body.subject_ref);
       if (token?.sub && token.sub !== refHash) {
         throw forbidden('subject_mismatch', 'subject_ref does not match the sdk_token');
       }
       await rateLimit(rt, ctx, 'events', WRITE_LIMIT);
+      // A subject token, if one is sent, is verified; it is required only to decline a granted purpose.
+      let proof: SubjectTokenClaims | null = null;
+      const tokenHeader = request.headers.get('x-subject-token');
+      if (ctx.kind === 'site_key' && tokenHeader) {
+        proof = await verifySubjectToken(rt, ctx, tokenHeader);
+        if (subjectRefHash(hasher, proof.sub) !== refHash) {
+          throw forbidden('subject_mismatch', 'subject_ref does not match the subject token');
+        }
+      }
 
       const hashes = body.decisions.map((d) =>
         consentIdempotencyHash(hasher, {
@@ -504,6 +547,30 @@ export function captureRoutes(rt: ConsentRuntime) {
 
             // --- one subject, one receipt, one event (and outbox row) per decision
             const subject = await upsertSubject(db, ctx.tenantId, refHash);
+            if (ctx.kind === 'site_key') {
+              const declined = resolved
+                .filter((r) => r.d.decision === 'DECLINED')
+                .map((r) => r.pv.purposeId);
+              const overGrant =
+                declined.length > 0 &&
+                (await db.consentState.count({
+                  where: {
+                    tenantId: ctx.tenantId,
+                    subjectId: subject.id,
+                    purposeId: { in: declined },
+                    decision: 'GRANTED',
+                  },
+                })) > 0;
+              // Throwing rolls the transaction back: no subject, receipt or event row is left behind.
+              if (overGrant) {
+                await requireSubjectProof(rt, ctx, {
+                  ref: body.subject_ref,
+                  refHash,
+                  sdk: token,
+                  proof,
+                });
+              }
+            }
             const receipt = await issueReceipt(db, ctx, {
               subjectId: subject.id,
               applicationId,
@@ -546,10 +613,19 @@ export function captureRoutes(rt: ConsentRuntime) {
     handler: async ({ ctx, body, request }) => {
       const idemKey = requireIdempotencyKey(request);
       const applicationId = applicationOf(ctx);
-      // A browser withdrawal must carry a subject token signed by the client's own backend (B5).
+      // A browser withdrawal of an identified subject carries a subject token signed by the client's own
+      // backend (B5). An anonymous visitor (the SDK's own random id) withdraws with the sdk_token alone.
       const subjectToken = request.headers.get('x-subject-token');
-      if (ctx.kind === 'site_key' && !subjectToken) {
-        throw new HttpError(401, 'subject_token_required', 'X-Subject-Token is required');
+      if (ctx.kind === 'site_key') {
+        if (body.subject_ref !== undefined) assertRefNotReserved(body.subject_ref, true);
+        if (
+          !subjectToken &&
+          !(body.subject_ref !== undefined && isAnonymousRef(body.subject_ref))
+        ) {
+          throw new HttpError(401, 'subject_token_required', 'X-Subject-Token is required');
+        }
+      } else if (body.subject_ref !== undefined) {
+        assertRefNotReserved(body.subject_ref, false);
       }
       const auth = canWithdrawConsent(hasher, ctx, { sdkToken: body.sdk_token });
       if (!auth.ok) throw auth.error;
@@ -557,15 +633,23 @@ export function captureRoutes(rt: ConsentRuntime) {
       let refHash: string;
       if (ctx.kind === 'site_key') {
         await rateLimit(rt, ctx, 'withdraw', WRITE_LIMIT);
-        const proof = await verifySubjectToken(rt, ctx, subjectToken);
-        refHash = subjectRefHash(hasher, proof.sub);
-        const named =
-          body.subject_ref === undefined ? refHash : subjectRefHash(hasher, body.subject_ref);
-        // The sdk_token may still be bound to a subject (X-Subject-Ref): it must be the same one.
-        if (named !== refHash || (token?.sub != null && token.sub !== refHash)) {
-          throw forbidden('subject_mismatch', 'subject_ref does not match the subject token');
+        if (subjectToken) {
+          const proof = await verifySubjectToken(rt, ctx, subjectToken);
+          refHash = subjectRefHash(hasher, proof.sub);
+          const named =
+            body.subject_ref === undefined ? refHash : subjectRefHash(hasher, body.subject_ref);
+          // The sdk_token may still be bound to a subject (X-Subject-Ref): it must be the same one.
+          if (named !== refHash || (token?.sub != null && token.sub !== refHash)) {
+            throw forbidden('subject_mismatch', 'subject_ref does not match the subject token');
+          }
+          await consumeSubjectTokenJti(rt.redis, ctx.tenantId, proof);
+        } else {
+          // Anonymous: the sdk_token must be bound to this very subject (X-Subject-Ref on /sdk/config).
+          refHash = subjectRefHash(hasher, body.subject_ref!);
+          if (!token?.sub || token.sub !== refHash) {
+            throw forbidden('subject_mismatch', 'The sdk_token is not bound to this subject');
+          }
         }
-        await consumeSubjectTokenJti(rt.redis, ctx.tenantId, proof);
       } else {
         if (body.subject_ref === undefined) {
           throw new HttpError(

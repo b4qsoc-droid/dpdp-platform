@@ -53,6 +53,11 @@ export interface SdkOptions {
   locale?: string;
   /** CSP nonce of the SDK's own script tag. Reused for the stylesheet fallback and activated scripts. */
   nonce?: string;
+  /**
+   * Signs a subject token for the logged-in subject (your backend, docs/integration/subject-token.md).
+   * Needed to withdraw from the banner when the subject is identified; anonymous visitors need none.
+   */
+  subjectToken?: WithdrawOptions['subjectToken'];
   win?: Window & typeof globalThis;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -68,7 +73,12 @@ export interface DpdpApi {
   identify(ref: string): Promise<void>;
   open(): Promise<void>;
   getConsent(): ConsentMap;
-  /** Needs a subject token signed by YOUR backend (docs/integration/subject-token.md). */
-  withdraw(purposeKeys: string | string[], options: WithdrawOptions): Promise<void>;
+  /**
+   * Anonymous visitors (the SDK's own random id) need no token. After identify() it needs a subject
+   * token signed by YOUR backend (docs/integration/subject-token.md), here or in the SDK options.
+   */
+  withdraw(purposeKeys: string | string[], options?: WithdrawOptions): Promise<void>;
+  /** Sets the token source used by the banner and by withdraw() calls that pass none (same as the subjectToken option). */
+  setSubjectToken(source: WithdrawOptions['subjectToken']): void;
   on(event: 'change', fn: (consent: ConsentMap) => void): () => void;
 }

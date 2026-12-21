@@ -539,14 +539,93 @@ describe('stored consent, withdraw and the public API', () => {
     );
   });
 
-  it('withdraw() refuses to start without a subject token or with one string for several purposes', async () => {
+  it('withdraw() needs no token for an anonymous visitor, but an identified subject needs one', async () => {
     const api = fakeApi();
     const sdk = await start(api);
+    buttonByText('Accept all').click();
+    await settle(() => expect(sdk.api.getConsent().analytics_use).toBe('GRANTED'));
+    await sdk.api.withdraw('analytics_use');
+    const anon = api.on('/consent/withdraw')[0]!;
+    expect(anon.headers['x-subject-token']).toBeUndefined();
+    expect(anon.headers['x-subject-ref']).toMatch(/^anon_[0-9a-f]{32}$/);
+    expect((anon.body as { subject_ref: string }).subject_ref).toBe(anon.headers['x-subject-ref']);
+
+    await sdk.api.identify('user_ref_9');
     await expect(sdk.api.withdraw('analytics_use', {})).rejects.toThrow(/subjectToken/);
     await expect(
       sdk.api.withdraw(['analytics_use', 'marketing_use'], { subjectToken: 'st-1' }),
     ).rejects.toThrow(/single use/);
+    expect(api.on('/consent/withdraw')).toHaveLength(1);
+  });
+
+  it('setSubjectToken() gives the banner and withdraw() a token source after start-up', async () => {
+    const api = fakeApi();
+    const sdk = await start(api);
+    await sdk.api.identify('user_ref_9');
+    sdk.api.setSubjectToken(() => 'st-late');
+    buttonByText('Accept all').click();
+    await settle(() => expect(sdk.api.getConsent().analytics_use).toBe('GRANTED'));
+    await sdk.api.withdraw('analytics_use');
+    expect(api.on('/consent/withdraw')[0]!.headers['x-subject-token']).toBe('st-late');
+  });
+
+  it('refuses identify() refs that start with the reserved anon_ prefix', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const api = fakeApi();
+    const sdk = await start(api);
+    await sdk.api.identify('anon_00000000000000000000000000000000');
+    await sdk.api.identify('anon_user');
+    expect(api.on('/sdk/config')).toHaveLength(1);
+    expect(err).toHaveBeenCalledTimes(2);
+  });
+
+  async function untickStatistics(sdk: Awaited<ReturnType<typeof start>>) {
+    buttonByText('Accept all').click();
+    await settle(() => expect(sdk.api.getConsent().analytics_use).toBe('GRANTED'));
+    await sdk.api.open();
+    rowBox('Statistics').click();
+    buttonByText('Save my choices').click();
+  }
+
+  it('banner untick-and-save withdraws a granted purpose; an anonymous visitor needs no token', async () => {
+    const api = fakeApi();
+    const sdk = await start(api);
+    await untickStatistics(sdk);
+    await settle(() => expect(api.on('/consent/withdraw')).toHaveLength(1));
+    const w = api.on('/consent/withdraw');
+    expect(w).toHaveLength(1);
+    expect(w[0]!.body).toEqual({
+      purpose_id: ID.analytics,
+      sdk_token: 'token-1',
+      subject_ref: w[0]!.headers['x-subject-ref'],
+    });
+    expect(w[0]!.headers['x-subject-token']).toBeUndefined();
+    // The withdrawn purpose is not also sent as a decline.
+    const declined = api
+      .on('/consent/events')
+      .flatMap((c) => (c.body as { decisions: { decision: string }[] }).decisions)
+      .filter((d) => d.decision === 'DECLINED');
+    expect(declined).toHaveLength(0);
+  });
+
+  it('banner untick-and-save for an identified subject without a subjectToken option says so and sends nothing', async () => {
+    const api = fakeApi();
+    const sdk = await start(api);
+    await sdk.api.identify('user_ref_9');
+    await untickStatistics(sdk);
+    await settle(() => expect(statusText()).toMatch(/sign in/));
     expect(api.on('/consent/withdraw')).toHaveLength(0);
+    // Nothing is sent, and the page stays blocked for that purpose.
+    expect(sdk.api.getConsent().analytics_use).toBe('DECLINED');
+  });
+
+  it('banner untick-and-save for an identified subject sends the token from the subjectToken option', async () => {
+    const api = fakeApi();
+    const sdk = await start(api, { subjectToken: () => 'st-9' });
+    await sdk.api.identify('user_ref_9');
+    await untickStatistics(sdk);
+    await settle(() => expect(api.on('/consent/withdraw')).toHaveLength(1));
+    expect(api.on('/consent/withdraw')[0]!.headers['x-subject-token']).toBe('st-9');
   });
 
   it('withdraw() with a token function asks for a fresh token per purpose and after a replay', async () => {

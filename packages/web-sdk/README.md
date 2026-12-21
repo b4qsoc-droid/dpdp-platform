@@ -74,7 +74,9 @@ Limits, stated plainly:
   (`anon_<32 hex>`) in the first-party cookie `dpdp_sid` (SameSite=Lax, Secure, 1 year). It is
   **pseudonymous and per browser**: another browser, a cleared cookie or private mode is a new subject. It is
   sent as `X-Subject-Ref` and `subject_ref`; the server stores only an HMAC. The API has no `ref_type`
-  field, so the `anon_` prefix is how anonymous refs are told apart for now.
+  field, so the `anon_` prefix is how anonymous refs are told apart. The server treats exactly
+  `anon_` + 32 lower-case hex characters as anonymous, and **refuses every other `anon_…` reference**
+  (`identify()` refuses it too, `422 reserved_subject_ref`), so a known id can never pass as anonymous.
 - **identify(ref).** Pass an opaque id you control, never an email or phone number (an email-shaped value
   is refused). Before the script loads, use the queue:
   `window.dpdpQueue = window.dpdpQueue || []; window.dpdpQueue.push(['identify', ref]);`
@@ -103,14 +105,26 @@ window.dpdp.version; // "1.0.0"
 await dpdp.identify(ref); // see above
 await dpdp.open(); // re-open the panel (also: any element with data-dpdp-open)
 dpdp.getConsent(); // { purpose_key: 'GRANTED' | 'DECLINED' | 'WITHDRAWN' }
-await dpdp.withdraw('purpose_key', { subjectToken }); // POST /consent/withdraw; blocks at once, records, rejects on failure
+await dpdp.withdraw('purpose_key'); // anonymous visitor: no token needed
+await dpdp.withdraw('purpose_key', { subjectToken }); // identified subject: token from your backend
+dpdp.setSubjectToken(() => fetch('/my-backend/subject-token').then((r) => r.text())); // used by the banner too
+// withdraw() POSTs /consent/withdraw; it blocks at once, records, and rejects on failure
 const off = dpdp.on('change', (consent) => {});
 document.addEventListener('dpdp:consent-change', (e) => e.detail.consent);
 ```
 
-## Withdrawing needs a token from your backend
+## Withdrawing: anonymous visitors versus identified subjects
 
-A site key is public, so it cannot prove who is withdrawing. `withdraw()` therefore sends an
+**Anonymous visitors** (the SDK's own random id, no `identify()`) withdraw, or untick a purpose they
+granted and save, with one click: the request carries the `sdk_token` bound to that random id, which
+nobody else can guess. No token is needed.
+
+**Identified subjects** (after `identify(ref)`) must prove who they are. Un-ticking a purpose that was
+granted, in the banner or panel, is a withdrawal and is sent through `withdraw()`. Give the SDK a token
+source (`subjectToken` option, `dpdp.setSubjectToken(fn)` or `window.dpdpQueue.push(['setSubjectToken', fn])`);
+without one the banner shows "please sign in" and records nothing (the page still stops the purpose).
+
+A site key is public, so it cannot prove who is withdrawing. For identified subjects `withdraw()` sends an
 `X-Subject-Token` that **your own backend** signs for the logged-in subject with a per-application
 subject-signing secret (created under the application in the workspace; shown once). The secret must never
 reach a browser or app, and the signing helper is **not** part of this SDK.
