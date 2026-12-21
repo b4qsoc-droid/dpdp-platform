@@ -359,7 +359,7 @@ export type PlatformAction =
  * tenants.manage: suspend / reactivate. plans.manage: manual subscriptions and entitlement overrides.
  * support.request: ask a tenant for time-bound access (any staff role; the tenant still has to approve).
  * audit.verify: recompute the platform ledger's hash chain.
- * catalogue.read: see catalogue versions (metadata and counts). catalogue.manage: import, publish, retire and
+ * catalogue.read: see catalogue versions and their content (read-only). catalogue.manage: import, publish, retire and
  * delete draft catalogue versions. Publishing needs the GRC owner's approval first; only SUPER_ADMIN may do it.
  */
 const PLATFORM_GRANTS: Readonly<Record<PlatformRole, readonly PlatformAction[]>> = {

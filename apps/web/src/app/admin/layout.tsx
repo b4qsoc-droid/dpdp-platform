@@ -29,6 +29,12 @@ export default async function AdminLayout({ children }: { children: ReactNode })
               >
                 {t('admin.nav.templates')}
               </Link>
+              <Link
+                href="/admin/catalogues"
+                className="rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                {t('admin.nav.catalogues')}
+              </Link>
             </nav>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

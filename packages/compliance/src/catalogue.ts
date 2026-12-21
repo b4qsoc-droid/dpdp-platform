@@ -73,6 +73,130 @@ export async function getCatalogueVersion(
   return catalogueSummary(row);
 }
 
+/** Who published each version (staff views only): one users lookup for the whole list. */
+async function approversOf(
+  db: PlatformDb,
+  ids: Array<string | null>,
+): Promise<Map<string, string | null>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const users = await db.user.findMany({
+    where: { id: { in: wanted } },
+    select: { id: true, email: true },
+  });
+  const email = new Map(users.map((u) => [u.id, u.email]));
+  return new Map(wanted.map((id) => [id, email.get(id) ?? null]));
+}
+
+const ADMIN_SELECT = {
+  ...SUMMARY_SELECT,
+  approvedById: true,
+} satisfies Prisma.CatalogueVersionSelect;
+type AdminRow = Prisma.CatalogueVersionGetPayload<{ select: typeof ADMIN_SELECT }>;
+
+function adminVersion(
+  row: AdminRow,
+  approvers: Map<string, string | null>,
+): Schemas['AdminCatalogueVersion'] {
+  return {
+    ...catalogueSummary(row),
+    approved_by: row.approvedById
+      ? { id: row.approvedById, email: approvers.get(row.approvedById) ?? null }
+      : null,
+  };
+}
+
+/** Every version, any status, with who published it: the platform console's list. */
+export async function listAdminCatalogueVersions(
+  db: PlatformDb,
+): Promise<Schemas['AdminCatalogueVersionList']> {
+  const rows = await db.catalogueVersion.findMany({
+    select: ADMIN_SELECT,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 200,
+  });
+  const approvers = await approversOf(
+    db,
+    rows.map((r) => r.approvedById),
+  );
+  return { data: rows.map((r) => adminVersion(r, approvers)) };
+}
+
+export async function getAdminCatalogueVersion(
+  db: PlatformDb,
+  id: string,
+): Promise<Schemas['AdminCatalogueVersion']> {
+  const row = await db.catalogueVersion.findUnique({ where: { id }, select: ADMIN_SELECT });
+  if (!row) throw notFound();
+  return adminVersion(row, await approversOf(db, [row.approvedById]));
+}
+
+type Content = Schemas['CatalogueVersionContent'];
+
+/**
+ * Everything a version holds, in import order and with the document's own keys, for review in the
+ * console. Read-only; the text is returned exactly as stored.
+ */
+export async function getCatalogueContent(db: PlatformDb, id: string): Promise<Content> {
+  const version = await getAdminCatalogueVersion(db, id);
+  // One transaction, so one query at a time.
+  const questions = await db.applicabilityQuestion.findMany({
+    where: { catalogueVersionId: id },
+    orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }],
+  });
+  const requirements = await db.requirement.findMany({
+    where: { catalogueVersionId: id },
+    orderBy: [{ sortOrder: 'asc' }, { reference: 'asc' }],
+  });
+  const controls = await db.controlDefinition.findMany({
+    where: { catalogueVersionId: id },
+    orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+    include: {
+      requirementLinks: {
+        select: { requirement: { select: { reference: true, sortOrder: true } } },
+      },
+    },
+  });
+  return {
+    version,
+    questions: questions.map((q) => ({
+      key: q.key,
+      text: q.text,
+      help_text: q.helpText,
+      answer_type: q.answerType,
+      options: (q.options as Content['questions'][number]['options']) ?? null,
+    })),
+    requirements: requirements.map((r) => ({
+      reference: r.reference,
+      title: r.title,
+      summary: r.summary,
+      source_citation: r.sourceCitation,
+      effective_at: iso(r.effectiveAt),
+      is_mandatory: r.isMandatory,
+    })),
+    controls: controls.map((c) => ({
+      code: c.code,
+      title: c.title,
+      description: c.description,
+      category: c.category,
+      is_mandatory: c.isMandatory,
+      requirements: c.requirementLinks
+        .map((l) => l.requirement)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((r) => r.reference),
+      evidence_criteria: (
+        c.evidenceCriteria as Array<{
+          criterion: string;
+          evidenceType: Content['controls'][number]['evidence_criteria'][number]['evidence_type'];
+        }>
+      ).map((e) => ({ criterion: e.criterion, evidence_type: e.evidenceType })),
+      rule6_clause: (c.rule6Clause as Content['controls'][number]['rule6_clause']) ?? null,
+      review_interval_days: c.reviewIntervalDays,
+      applies_when: (c.applicabilityRule as Content['controls'][number]['applies_when']) ?? null,
+    })),
+  };
+}
+
 /** Stores a validated document as a DRAFT version. All or nothing (the caller's transaction). */
 export async function importCatalogue(
   db: PlatformDb,

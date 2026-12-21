@@ -4,6 +4,8 @@
  * still run the suite.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createS3Storage, loadStorageConfig, type ObjectStorage } from '../src/index.js';
 
@@ -72,6 +74,33 @@ describe.skipIf(!live)('S3 adapter (local object store)', () => {
       expect((await fetch(url.split('?')[0]!)).status).toBe(403);
     } finally {
       await storage.delete(ref);
+    }
+  });
+
+  it('the object store refuses a signed link once its lifetime has passed (T02 / T11)', async () => {
+    // The adapter signs with the configured lifetime (asserted above). This proves the other half: the
+    // store enforces it. A link signed 10 minutes ago with a 5-minute lifetime, same key and credentials.
+    const config = loadStorageConfig();
+    const client = new S3Client({
+      region: config.region,
+      ...(config.endpoint ? { endpoint: config.endpoint } : {}),
+      forcePathStyle: config.forcePathStyle,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    });
+    const ref = { bucket: storage.buckets.reports, key };
+    await storage.put(ref, Buffer.from('expiring'), { contentType: 'text/plain' });
+    try {
+      const sign = (signingDate: Date) =>
+        getSignedUrl(client, new GetObjectCommand({ Bucket: ref.bucket, Key: ref.key }), {
+          expiresIn: config.signedUrlTtlSeconds,
+          signingDate,
+        });
+      expect((await fetch(await sign(new Date()))).status).toBe(200);
+      const lapsed = new Date(Date.now() - (config.signedUrlTtlSeconds + 300) * 1000);
+      expect((await fetch(await sign(lapsed))).status).toBe(403);
+    } finally {
+      await storage.delete(ref);
+      client.destroy();
     }
   });
 });

@@ -123,10 +123,12 @@ answer, and **nothing is stored** when there is any: an import is all or nothing
 
 ## Lifecycle and immutability
 
+The Super Admin console (`/admin/catalogues`) does each step below in the browser; other staff see it read-only.
+
 | Step    | Who                          | What                                                                                                                                                                                                                                     |
 | ------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Import  | platform staff (SUPER_ADMIN) | `POST /api/v1/admin/catalogue/versions` with `{ format: "json" \| "yaml", content }`. Stored as `DRAFT`. A second import of the same framework and version is `409 version_exists`.                                                      |
-| Review  | any platform staff           | `GET /api/v1/admin/catalogue/versions` and `/{id}`. A draft is never offered to workspaces.                                                                                                                                              |
+| Review  | any platform staff           | `GET /api/v1/admin/catalogue/versions` and `/{id}` (metadata, counts, approver), `/{id}/content` (questions, requirements, controls and rules as imported). A draft is never offered to workspaces.                                      |
 | Discard | SUPER_ADMIN                  | `DELETE /api/v1/admin/catalogue/versions/{id}`: a `DRAFT` only, with its content.                                                                                                                                                        |
 | Publish | SUPER_ADMIN                  | `POST /api/v1/admin/catalogue/versions/{id}/publish` with `{ confirm_grc_approval: true }`. Status `APPROVED`, with approver and time. The confirmation records that the GRC owner approved the content; the platform does not judge it. |
 | Retire  | SUPER_ADMIN                  | `POST .../retire`. Existing assessments keep working; no new assessment can pin it.                                                                                                                                                      |
