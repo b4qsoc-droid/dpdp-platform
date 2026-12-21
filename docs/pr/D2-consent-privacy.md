@@ -110,7 +110,7 @@ lapsed (`essentialRights`); a CLOSED tenant is refused.
 
 ## Needs D1 review (one list)
 
-1. **Schema migrations** `20261222090000_portal_verifications` (new table + enum `PortalPurpose`, hashes only, RLS) and
+1. **Schema migrations** `20261222130000_portal_verifications` (new table + enum `PortalPurpose`, hashes only, RLS) and
    `20261223090000_rights_grievances_support` (`rights_response_days`, `email_enc`, one-ACTIVE-nomination partial unique index,
    `app_case_due_candidates`). Prefer a nullable `identity_verifications.request_id` over the new table?
 2. **Worker job** `apps/worker/src/case-deadlines.ts` (+ `@dpdp/crypto` in the worker, `CASE_DEADLINE_CRON`, `PUBLIC_BASE_URL`), and the

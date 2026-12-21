@@ -18,6 +18,7 @@ CREATE TABLE "portal_verifications" (
     "expires_at" TIMESTAMP(3) NOT NULL,
     "verified_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "portal_verifications_pkey" PRIMARY KEY ("id")
 );
 -- CreateIndex
