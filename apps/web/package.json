@@ -18,6 +18,7 @@
     "@dpdp/auth": "workspace:*",
     "@dpdp/consent": "workspace:*",
     "@dpdp/crypto": "workspace:*",
+    "@dpdp/governance": "workspace:*",
     "@dpdp/privacy": "workspace:*",
     "@dpdp/webhooks": "workspace:*",
     "@dpdp/i18n": "workspace:*",

@@ -1,6 +1,8 @@
 import type { AuthServerOptions } from '@dpdp/auth';
 import { createConsentRoutes, type DomainVerifier } from '@dpdp/consent';
+import { createGovernanceRoutes } from '@dpdp/governance/routes';
 import { createPrivacyRoutes } from '@dpdp/privacy';
+import { createS3Storage, loadStorageConfig, type ObjectStorage } from '@dpdp/storage';
 import { createWebhookRoutes, type Resolver } from '@dpdp/webhooks';
 
 /** Test seams for the two lookups that need the public internet. Production passes nothing. */
@@ -9,7 +11,12 @@ export interface ComposeSeams {
   verifier?: DomainVerifier;
   /** DNS resolver of the webhook SSRF guard. */
   resolver?: Resolver;
+  /** Object storage of the governance routes (production: S3, created on first use). */
+  storage?: () => ObjectStorage;
 }
+
+let s3: ObjectStorage | undefined;
+const lazyStorage = () => (s3 ??= createS3Storage(loadStorageConfig()));
 
 type ExtraRoutes = NonNullable<AuthServerOptions['extraRoutes']>;
 
@@ -30,4 +37,5 @@ export const composeRoutes = (
   }),
   ...createPrivacyRoutes({ hasher, mailer, redis }),
   ...createWebhookRoutes(seams.resolver ? { resolver: seams.resolver } : {}),
+  ...createGovernanceRoutes({ storage: seams.storage ?? lazyStorage }),
 ];

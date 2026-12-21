@@ -1121,6 +1121,64 @@ describe('denied paths', () => {
     expect(ok.status).toBe(201);
   });
 
+  it('ledger: lookup by reference finds the subject, and the chain check detects a tampered event', async () => {
+    const who = newSubject();
+    await grantA(who);
+    const found = await call<Schemas['ConsentSubjectLookup']>(
+      officerA,
+      'POST',
+      '/consent/subjects/lookup',
+      { subject_ref: who },
+    );
+    expect(found.status).toBe(200);
+    expect(found.body.ref_type).toBe('CLIENT_REF');
+    const events = await owner.consentEvent.findMany({
+      where: { subjectId: found.body.subject_id },
+      orderBy: { seq: 'asc' },
+    });
+    expect(events.length).toBeGreaterThan(0);
+    // Unknown reference, and the same reference in another workspace: the same 404.
+    expect(
+      (await call(officerA, 'POST', '/consent/subjects/lookup', { subject_ref: 'nobody-here' }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await call(adminB, 'POST', '/consent/subjects/lookup', { subject_ref: who })).status,
+    ).toBe(404);
+    // A tenant id in the body is not accepted.
+    expect(
+      (
+        await call(officerA, 'POST', '/consent/subjects/lookup', {
+          subject_ref: who,
+          tenant_id: tenantB,
+        })
+      ).status,
+    ).toBe(400);
+
+    const chain = (actor: Actor, id: string) =>
+      call<Schemas['ConsentChainVerification']>(actor, 'GET', `/consent/subjects/${id}/chain`);
+    const ok = await chain(officerA, found.body.subject_id);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ ok: true, checked: events.length, first_bad_seq: null });
+    expect((await chain(adminB, found.body.subject_id)).status).toBe(404);
+
+    // Tamper with the first event the way only a database owner could, then put it back.
+    const first = events[0]!;
+    const forge = (decision: string) =>
+      owner.$transaction([
+        owner.$executeRaw`SET LOCAL session_replication_role = replica`,
+        owner.$executeRaw`UPDATE consent_events SET decision = ${decision}::"ConsentDecision" WHERE id = ${first.id}::uuid`,
+      ]);
+    await forge(first.decision === 'GRANTED' ? 'DECLINED' : 'GRANTED');
+    try {
+      const bad = await chain(officerA, found.body.subject_id);
+      expect(bad.body).toMatchObject({ ok: false, first_bad_seq: first.seq.toString() });
+    } finally {
+      await forge(first.decision);
+    }
+    expect((await chain(officerA, found.body.subject_id)).body.ok).toBe(true);
+  });
+
   it('withdraw: a revoked secret stops working, and a rotated one works until revoked', async () => {
     const who = newSubject();
     await grantA(who);

@@ -108,8 +108,12 @@ components:
         tenant administration still work; other changes are refused. Data Principal routes are never blocked.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
     Unprocessable:
-      description: Well-formed request that is refused on its content (for example an agreement version that is not current).
-      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+      description: >
+        Well-formed request that is refused on its content: a referenced record does not exist in this
+        workspace, a business rule was broken, or a version is not current (for example an agreement version).
+        `details` names fields and rule codes only, never submitted values.
+      content:
+        { application/json: { schema: { $ref: '#/components/schemas/UnprocessableEnvelope' } } }
     TooManyRequests:
       description: Rate limited. See `Retry-After`.
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
@@ -992,10 +996,22 @@ components:
         method: { type: string, enum: [EMAIL_OTP, PHONE_OTP], default: EMAIL_OTP }
     PortalVerifyStartResponse:
       type: object
-      required: [verification_id, expires_in_seconds]
+      required: [verification_id, expires_in_seconds, expires_at, attempts_remaining]
       properties:
         verification_id: { type: string, format: uuid }
         expires_in_seconds: { type: integer }
+        expires_at:
+          {
+            type: string,
+            format: date-time,
+            description: When the code stops working (10 minutes after it was sent).,
+          }
+        attempts_remaining:
+          {
+            type: integer,
+            minimum: 0,
+            description: Wrong codes allowed before this verification fails for good (5 at the start).,
+          }
     PortalVerifyCompleteRequest:
       type: object
       additionalProperties: false
@@ -1359,13 +1375,6 @@ components:
           required: [data]
           properties:
             data: { type: array, items: { $ref: '#/components/schemas/DataElement' } }
-    LawfulGround:
-      type: string
-      enum: [CONSENT, LEGITIMATE_USE]
-    LegitimateUseClause:
-      type: string
-      description: Clause of Section 7. The legal owner confirms the clause for each purpose; the platform does not decide applicability.
-      enum: [S7_A, S7_B, S7_C, S7_D, S7_E, S7_F, S7_G, S7_H, S7_I]
     PurposeVersionStatus:
       type: string
       enum: [DRAFT, PENDING_APPROVAL, APPROVED, RETIRED]
@@ -1942,6 +1951,31 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/ConsentLedgerEvent' } }
         next_cursor: { type: [string, 'null'] }
+    ConsentSubjectLookupRequest:
+      type: object
+      additionalProperties: false
+      required: [subject_ref]
+      properties:
+        subject_ref: { type: string, minLength: 1, maxLength: 256 }
+        ref_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,31}$', default: CLIENT_REF }
+    ConsentSubjectLookup:
+      type: object
+      required: [subject_id, ref_type]
+      properties:
+        subject_id: { type: string, format: uuid }
+        ref_type: { type: string }
+    ConsentChainVerification:
+      type: object
+      required: [subject_id, ok, checked, first_bad_seq]
+      properties:
+        subject_id: { type: string, format: uuid }
+        ok: { type: boolean }
+        checked: { type: integer, minimum: 0, description: Number of events verified. }
+        first_bad_seq:
+          {
+            type: [string, 'null'],
+            description: Sequence number (as a string) of the first event that does not verify.,
+          }
     ConsentReceiptDetail:
       allOf:
         - $ref: '#/components/schemas/ConsentReceipt'
@@ -2334,7 +2368,7 @@ components:
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/PrivacyRequestSummary' } }
         next_cursor: { type: [string, 'null'] }
-    CaseEvent:
+    PrivacyCaseEvent:
       type: object
       required: [id, event_type, from_status, to_status, actor_type, actor_id, note, occurred_at]
       properties:
@@ -2383,7 +2417,7 @@ components:
             responded_at: { type: [string, 'null'], format: date-time }
             closed_at: { type: [string, 'null'], format: date-time }
             refusal_reason: { type: [string, 'null'] }
-            events: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+            events: { type: array, items: { $ref: '#/components/schemas/PrivacyCaseEvent' } }
             actions:
               type: array
               items:
@@ -2533,7 +2567,7 @@ components:
             privacy_request_id: { type: [string, 'null'], format: uuid }
             resolved_at: { type: [string, 'null'], format: date-time }
             closed_at: { type: [string, 'null'], format: date-time }
-            events: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+            events: { type: array, items: { $ref: '#/components/schemas/PrivacyCaseEvent' } }
             communications:
               { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
     GrievanceUpdate:
@@ -2996,6 +3030,1804 @@ components:
             type: { type: string, const: support_access.revoked }
             data: { $ref: '#/components/schemas/SupportAccessGrantRefData' }
 
+    UnprocessableEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              {
+                type: string,
+                description: 'invalid_reference, validation_failed or import_rejected.',
+              }
+            message: { type: string }
+            request_id: { type: string, format: uuid }
+            details:
+              type: object
+              description: 'e.g. { field } for a bad reference or { errors: [{ field, code }] } for a broken rule.'
+              additionalProperties: true
+    # ---- M30 audits and findings, M21 data mapping (D3).
+    Audit:
+      type: object
+      required:
+        [
+          id,
+          title,
+          audit_type,
+          status,
+          scope_description,
+          starts_at,
+          ends_at,
+          finding_counts,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        audit_type: { type: string, enum: [INTERNAL, EXTERNAL, SDF_INDEPENDENT] }
+        status: { type: string, enum: [PLANNED, FIELDWORK, REPORTING, CLOSED] }
+        scope_description: { type: [string, 'null'] }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+        finding_counts:
+          {
+            type: object,
+            description: Number of findings per status.,
+            additionalProperties: { type: integer },
+          }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AuditCreate:
+      type: object
+      additionalProperties: false
+      required: [title, audit_type]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        audit_type: { type: string, enum: [INTERNAL, EXTERNAL] }
+        scope_description: { type: [string, 'null'], maxLength: 2000 }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+    AuditUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        audit_type: { type: string, enum: [INTERNAL, EXTERNAL] }
+        scope_description: { type: [string, 'null'], maxLength: 2000 }
+        starts_at: { type: [string, 'null'], format: date-time }
+        ends_at: { type: [string, 'null'], format: date-time }
+    AuditTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { type: string, enum: [PLANNED, FIELDWORK, REPORTING, CLOSED] }
+    AuditPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Audit' } }
+        next_cursor: { type: [string, 'null'] }
+    Finding:
+      type: object
+      required:
+        [
+          id,
+          audit_id,
+          assessment_id,
+          control_id,
+          title,
+          description,
+          severity,
+          status,
+          remediation_plan,
+          owner_user_id,
+          due_at,
+          retested_at,
+          retest_result,
+          closed_by_id,
+          closed_at,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        audit_id: { type: [string, 'null'], format: uuid }
+        assessment_id: { type: [string, 'null'], format: uuid }
+        control_id: { type: [string, 'null'], format: uuid }
+        title: { type: string }
+        description: { type: string }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        status: { type: string, enum: [OPEN, REMEDIATION, RETEST, CLOSED, RISK_ACCEPTED] }
+        remediation_plan: { type: [string, 'null'] }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        retested_at: { type: [string, 'null'], format: date-time }
+        retest_result: { type: [string, 'null'], enum: [PASSED, FAILED, null] }
+        closed_by_id: { type: [string, 'null'], format: uuid }
+        closed_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    FindingCreate:
+      type: object
+      additionalProperties: false
+      required: [title, description, severity]
+      description: At least one of audit_id, assessment_id or control_id is required.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        remediation_plan: { type: [string, 'null'], maxLength: 2000 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        audit_id: { type: [string, 'null'], format: uuid }
+        assessment_id: { type: [string, 'null'], format: uuid }
+        control_id: { type: [string, 'null'], format: uuid }
+    FindingUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        remediation_plan: { type: [string, 'null'], maxLength: 2000 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+    FindingTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { type: string, enum: [OPEN, REMEDIATION, RETEST, CLOSED, RISK_ACCEPTED] }
+    FindingRetest:
+      type: object
+      additionalProperties: false
+      required: [result]
+      properties:
+        result: { type: string, enum: [PASSED, FAILED] }
+    FindingPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Finding' } }
+        next_cursor: { type: [string, 'null'] }
+    DataFlow:
+      type: object
+      required:
+        [
+          id,
+          source_asset_id,
+          destination_asset_id,
+          recipient_id,
+          processing_activity_id,
+          data_description,
+          transfer_method,
+          frequency,
+          is_cross_border,
+          destination_country_code,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        source_asset_id: { type: string, format: uuid }
+        destination_asset_id: { type: [string, 'null'], format: uuid }
+        recipient_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_description: { type: string }
+        transfer_method: { type: [string, 'null'] }
+        frequency: { type: [string, 'null'] }
+        is_cross_border: { type: boolean }
+        destination_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DataFlowCreate:
+      type: object
+      additionalProperties: false
+      required: [source_asset_id, data_description]
+      description: Exactly one of destination_asset_id or recipient_id. destination_country_code is required when is_cross_border is true and not allowed otherwise.
+      properties:
+        source_asset_id: { type: string, format: uuid }
+        destination_asset_id: { type: [string, 'null'], format: uuid }
+        recipient_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_description:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 500,
+            description: What moves,
+            in words. No personal data.,
+          }
+        transfer_method: { type: [string, 'null'], maxLength: 200 }
+        frequency: { type: [string, 'null'], maxLength: 100 }
+        is_cross_border: { type: boolean }
+        destination_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+    DataFlowUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        source_asset_id: { type: string, format: uuid }
+        destination_asset_id: { type: [string, 'null'], format: uuid }
+        recipient_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_description: { type: string, minLength: 1, maxLength: 500 }
+        transfer_method: { type: [string, 'null'], maxLength: 200 }
+        frequency: { type: [string, 'null'], maxLength: 100 }
+        is_cross_border: { type: boolean }
+        destination_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+    DataFlowPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/DataFlow' } }
+        next_cursor: { type: [string, 'null'] }
+    DataFlowDeleted:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: boolean, const: true }
+
+    # ---- M23 erasure and M26 breach (D3).
+    ErasureTask:
+      type: object
+      required:
+        [
+          id,
+          source,
+          status,
+          retention_rule_id,
+          privacy_request_id,
+          subject_id,
+          data_asset_id,
+          vendor_id,
+          parent_task_id,
+          scope_description,
+          due_at,
+          requires_advance_notice,
+          advance_notice_sent_at,
+          earliest_execution_at,
+          hold_checked_at,
+          blocked_by_hold_id,
+          approved_by_id,
+          approved_at,
+          executed_by_id,
+          executed_at,
+          confirmation_evidence_id,
+          notes,
+          subtasks,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        source:
+          { type: string, enum: [RETENTION_REVIEW, PRIVACY_REQUEST, CONSENT_WITHDRAWAL, MANUAL] }
+        status:
+          {
+            type: string,
+            enum:
+              [
+                PENDING_REVIEW,
+                BLOCKED_BY_HOLD,
+                AWAITING_ADVANCE_NOTICE,
+                APPROVED,
+                IN_PROGRESS,
+                COMPLETED,
+                FAILED,
+                CANCELLED,
+              ],
+          }
+        retention_rule_id: { type: [string, 'null'], format: uuid }
+        privacy_request_id: { type: [string, 'null'], format: uuid }
+        subject_id: { type: [string, 'null'], format: uuid }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        parent_task_id: { type: [string, 'null'], format: uuid }
+        scope_description: { type: string }
+        due_at: { type: [string, 'null'], format: date-time }
+        requires_advance_notice: { type: boolean }
+        advance_notice_sent_at: { type: [string, 'null'], format: date-time }
+        earliest_execution_at:
+          {
+            type: [string, 'null'],
+            format: date-time,
+            description: When the rule's own waiting period ends.,
+          }
+        hold_checked_at: { type: [string, 'null'], format: date-time }
+        blocked_by_hold_id: { type: [string, 'null'], format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        executed_by_id: { type: [string, 'null'], format: uuid }
+        executed_at: { type: [string, 'null'], format: date-time }
+        confirmation_evidence_id: { type: [string, 'null'], format: uuid }
+        notes: { type: [string, 'null'] }
+        subtasks:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id: { type: string, format: uuid }
+              status: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ErasureCreate:
+      type: object
+      additionalProperties: false
+      required: [source, scope_description]
+      description: PRIVACY_REQUEST needs privacy_request_id and RETENTION_REVIEW needs retention_rule_id.
+      properties:
+        source:
+          { type: string, enum: [RETENTION_REVIEW, PRIVACY_REQUEST, CONSENT_WITHDRAWAL, MANUAL] }
+        scope_description:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 1000,
+            description: Describe what is deleted and where. No personal data.,
+          }
+        retention_rule_id: { type: [string, 'null'], format: uuid }
+        privacy_request_id: { type: [string, 'null'], format: uuid }
+        subject_id:
+          { type: [string, 'null'], format: uuid, description: Pseudonymous data principal id. }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+    ErasureComplete:
+      type: object
+      additionalProperties: false
+      required: [records_deleted, confirmation_evidence_id]
+      properties:
+        records_deleted:
+          { type: integer, minimum: 0, description: Confirmed by the system that held the data. }
+        confirmation_evidence_id: { type: string, format: uuid }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    ErasureReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    ErasureProcessorTasks:
+      type: object
+      additionalProperties: false
+      required: [vendor_ids]
+      properties:
+        vendor_ids:
+          { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
+    ErasurePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ErasureTask' } }
+        next_cursor: { type: [string, 'null'] }
+    Incident:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          title,
+          description,
+          status,
+          severity,
+          occurred_at,
+          detected_at,
+          aware_at,
+          contained_at,
+          closed_at,
+          is_personal_data_breach,
+          affected_principals_estimate,
+          affected_principal_categories,
+          detailed_report_due_at,
+          board_extension_until,
+          board_extension_reference,
+          effective_report_due_at,
+          cert_in_applicable,
+          cert_in_assessment_notes,
+          root_cause,
+          remediation,
+          lead_user_id,
+          data_element_ids,
+          tasks,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        status:
+          {
+            type: string,
+            enum: [REPORTED, TRIAGE, CONFIRMED_BREACH, NOT_A_BREACH, CONTAINED, NOTIFYING, CLOSED],
+          }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        occurred_at: { type: [string, 'null'], format: date-time }
+        detected_at: { type: string, format: date-time }
+        aware_at: { type: string, format: date-time }
+        contained_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+        is_personal_data_breach: { type: [boolean, 'null'] }
+        affected_principals_estimate: { type: [integer, 'null'] }
+        affected_principal_categories: { type: array, items: { type: string } }
+        detailed_report_due_at:
+          { type: string, format: date-time, description: aware_at + 72 h. Never changes. }
+        board_extension_until: { type: [string, 'null'], format: date-time }
+        board_extension_reference: { type: [string, 'null'] }
+        effective_report_due_at:
+          { type: string, format: date-time, description: The deadline that applies now. }
+        cert_in_applicable: { type: [boolean, 'null'] }
+        cert_in_assessment_notes: { type: [string, 'null'] }
+        root_cause: { type: [string, 'null'] }
+        remediation: { type: [string, 'null'] }
+        lead_user_id: { type: [string, 'null'], format: uuid }
+        data_element_ids: { type: array, items: { type: string, format: uuid } }
+        tasks:
+          type: array
+          items:
+            type: object
+            required: [id, title, status, due_at]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              status: { type: string }
+              due_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    IncidentCreate:
+      type: object
+      additionalProperties: false
+      required: [title, severity, detected_at, aware_at]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        occurred_at: { type: [string, 'null'], format: date-time }
+        detected_at: { type: string, format: date-time }
+        aware_at:
+          {
+            type: string,
+            format: date-time,
+            description: When the organisation became aware. Starts the clock. Cannot be edited.,
+          }
+        lead_user_id: { type: [string, 'null'], format: uuid }
+        affected_principals_estimate: { type: [integer, 'null'], minimum: 0 }
+        affected_principal_categories:
+          { type: array, maxItems: 20, items: { type: string, maxLength: 100 } }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    IncidentUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        severity: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        occurred_at: { type: [string, 'null'], format: date-time }
+        lead_user_id: { type: [string, 'null'], format: uuid }
+        affected_principals_estimate: { type: [integer, 'null'], minimum: 0 }
+        affected_principal_categories:
+          { type: array, maxItems: 20, items: { type: string, maxLength: 100 } }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+        cert_in_applicable: { type: [boolean, 'null'] }
+        cert_in_assessment_notes: { type: [string, 'null'], maxLength: 2000 }
+        root_cause: { type: [string, 'null'], maxLength: 2000 }
+        remediation: { type: [string, 'null'], maxLength: 2000 }
+    IncidentTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status:
+          {
+            type: string,
+            enum: [REPORTED, TRIAGE, CONFIRMED_BREACH, NOT_A_BREACH, CONTAINED, NOTIFYING, CLOSED],
+          }
+        reason:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 1000,
+            description: Required to rule out a breach.,
+          }
+    IncidentExtension:
+      type: object
+      additionalProperties: false
+      required: [board_extension_until, board_extension_reference, reason]
+      properties:
+        board_extension_until: { type: string, format: date-time }
+        board_extension_reference:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 200,
+            description: The Board's reference. Required.,
+          }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    IncidentPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+        next_cursor: { type: [string, 'null'] }
+    IncidentAction:
+      type: object
+      required: [id, incident_id, action_type, description, actor_id, occurred_at, evidence_id]
+      properties:
+        id: { type: string, format: uuid }
+        incident_id: { type: string, format: uuid }
+        action_type:
+          {
+            type: string,
+            description: 'CONTAINMENT, INVESTIGATION, REMEDIATION, NOTE, or one written by the system (DETERMINATION, EXTENSION_GRANTED).',
+          }
+        description: { type: string }
+        actor_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        evidence_id: { type: [string, 'null'], format: uuid }
+    IncidentActionCreate:
+      type: object
+      additionalProperties: false
+      required: [action_type, description]
+      properties:
+        action_type: { type: string, enum: [CONTAINMENT, INVESTIGATION, REMEDIATION, NOTE] }
+        description: { type: string, minLength: 1, maxLength: 1000 }
+        evidence_id: { type: [string, 'null'], format: uuid }
+    IncidentActionList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/IncidentAction' } }
+    IncidentNotification:
+      type: object
+      required:
+        [
+          id,
+          incident_id,
+          audience,
+          kind,
+          status,
+          channel,
+          recipient_description,
+          content_draft,
+          due_at,
+          approved_by_id,
+          approved_at,
+          sent_by_id,
+          sent_at,
+          delivery_reference,
+          delivery_evidence_id,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        incident_id: { type: string, format: uuid }
+        audience:
+          {
+            type: string,
+            enum:
+              [
+                DATA_PRINCIPALS,
+                DATA_PROTECTION_BOARD,
+                CERT_IN,
+                OTHER_AUTHORITY,
+                DATA_FIDUCIARY_CLIENT,
+              ],
+          }
+        kind: { type: string, enum: [INTIMATION, DETAILED_REPORT, UPDATE] }
+        status: { type: string, enum: [DRAFT, APPROVED, SENT, FAILED] }
+        channel: { type: [string, 'null'] }
+        recipient_description: { type: [string, 'null'] }
+        content_draft: { type: [string, 'null'] }
+        due_at: { type: [string, 'null'], format: date-time }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        sent_by_id: { type: [string, 'null'], format: uuid }
+        sent_at: { type: [string, 'null'], format: date-time }
+        delivery_reference: { type: [string, 'null'] }
+        delivery_evidence_id: { type: [string, 'null'], format: uuid }
+    IncidentNotificationCreate:
+      type: object
+      additionalProperties: false
+      required: [audience, kind]
+      properties:
+        audience:
+          {
+            type: string,
+            enum:
+              [
+                DATA_PRINCIPALS,
+                DATA_PROTECTION_BOARD,
+                CERT_IN,
+                OTHER_AUTHORITY,
+                DATA_FIDUCIARY_CLIENT,
+              ],
+          }
+        kind: { type: string, enum: [INTIMATION, DETAILED_REPORT, UPDATE] }
+        channel: { type: [string, 'null'], maxLength: 100 }
+        recipient_description:
+          {
+            type: [string, 'null'],
+            maxLength: 500,
+            description: Describe the recipients. No names or contact details.,
+          }
+        content_draft: { type: [string, 'null'], maxLength: 5000 }
+        due_at: { type: [string, 'null'], format: date-time }
+    IncidentNotificationTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { type: string, enum: [APPROVED, SENT, FAILED] }
+        sent_at: { type: string, format: date-time }
+        delivery_reference: { type: string, minLength: 1, maxLength: 200 }
+        delivery_evidence_id: { type: string, format: uuid }
+    IncidentNotificationList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/IncidentNotification' } }
+
+    # ---- M24 vendors and M25 risk / DPIA (D3).
+    VendorStatus:
+      type: string
+      enum: [PROPOSED, ACTIVE, UNDER_REVIEW, OFFBOARDED]
+    DueDiligenceStatus:
+      type: string
+      enum: [NOT_STARTED, IN_PROGRESS, SATISFACTORY, CONCERNS, UNSATISFACTORY]
+    Vendor:
+      type: object
+      required:
+        [
+          id,
+          name,
+          role,
+          status,
+          services,
+          country_code,
+          processing_country_codes,
+          owner_user_id,
+          due_diligence_status,
+          last_reviewed_at,
+          next_review_at,
+          dpa_on_file,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string, enum: [DATA_PROCESSOR, DATA_FIDUCIARY, NO_PERSONAL_DATA] }
+        status: { $ref: '#/components/schemas/VendorStatus' }
+        services: { type: [string, 'null'] }
+        country_code: { type: [string, 'null'] }
+        processing_country_codes: { type: array, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        due_diligence_status: { $ref: '#/components/schemas/DueDiligenceStatus' }
+        last_reviewed_at: { type: [string, 'null'], format: date-time }
+        next_review_at: { type: [string, 'null'], format: date-time }
+        dpa_on_file:
+          {
+            type: boolean,
+            description: True if a processing agreement is recorded and not expired. A fact,
+            not a legal opinion.,
+          }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    VendorCreate:
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        role: { type: string, enum: [DATA_PROCESSOR, DATA_FIDUCIARY, NO_PERSONAL_DATA] }
+        services: { type: [string, 'null'], maxLength: 1000 }
+        country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        processing_country_codes:
+          { type: array, maxItems: 50, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        next_review_at: { type: [string, 'null'], format: date-time }
+    VendorUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Any subset of the create fields. Status changes use /vendors/{id}/transitions; due diligence uses /assessments.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        role: { type: string, enum: [DATA_PROCESSOR, DATA_FIDUCIARY, NO_PERSONAL_DATA] }
+        services: { type: [string, 'null'], maxLength: 1000 }
+        country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        processing_country_codes:
+          { type: array, maxItems: 50, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        next_review_at: { type: [string, 'null'], format: date-time }
+    VendorTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { $ref: '#/components/schemas/VendorStatus' }
+    VendorPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Vendor' } }
+        next_cursor: { type: [string, 'null'] }
+    VendorContract:
+      type: object
+      required:
+        [
+          id,
+          vendor_id,
+          contract_type,
+          title,
+          evidence_id,
+          signed_at,
+          effective_at,
+          expires_at,
+          has_security_safeguards_clause,
+          has_breach_notification_clause,
+          has_deletion_return_clause,
+          has_subprocessing_clause,
+          reviewed_by_id,
+          reviewed_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        vendor_id: { type: string, format: uuid }
+        contract_type:
+          {
+            type: string,
+            enum:
+              [
+                DATA_PROCESSING_AGREEMENT,
+                MASTER_SERVICES_AGREEMENT,
+                STATEMENT_OF_WORK,
+                NON_DISCLOSURE_AGREEMENT,
+                OTHER,
+              ],
+          }
+        title: { type: string }
+        evidence_id: { type: [string, 'null'], format: uuid }
+        signed_at: { type: [string, 'null'], format: date-time }
+        effective_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        has_security_safeguards_clause: { type: [boolean, 'null'] }
+        has_breach_notification_clause: { type: [boolean, 'null'] }
+        has_deletion_return_clause: { type: [boolean, 'null'] }
+        has_subprocessing_clause: { type: [boolean, 'null'] }
+        reviewed_by_id: { type: [string, 'null'], format: uuid }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+    VendorContractCreate:
+      type: object
+      additionalProperties: false
+      required: [contract_type, title]
+      properties:
+        contract_type:
+          {
+            type: string,
+            enum:
+              [
+                DATA_PROCESSING_AGREEMENT,
+                MASTER_SERVICES_AGREEMENT,
+                STATEMENT_OF_WORK,
+                NON_DISCLOSURE_AGREEMENT,
+                OTHER,
+              ],
+          }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        evidence_id: { type: [string, 'null'], format: uuid }
+        signed_at: { type: [string, 'null'], format: date-time }
+        effective_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        has_security_safeguards_clause: { type: [boolean, 'null'] }
+        has_breach_notification_clause: { type: [boolean, 'null'] }
+        has_deletion_return_clause: { type: [boolean, 'null'] }
+        has_subprocessing_clause: { type: [boolean, 'null'] }
+    VendorContractList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/VendorContract' } }
+    VendorAssessment:
+      type: object
+      required:
+        [
+          id,
+          vendor_id,
+          questionnaire,
+          result,
+          risk_rating,
+          notes,
+          assessed_by_id,
+          assessed_at,
+          next_review_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        vendor_id: { type: string, format: uuid }
+        questionnaire:
+          { type: object, additionalProperties: { oneOf: [{ type: boolean }, { type: string }] } }
+        result: { $ref: '#/components/schemas/DueDiligenceStatus' }
+        risk_rating: { type: [string, 'null'], enum: [LOW, MEDIUM, HIGH, CRITICAL, null] }
+        notes: { type: [string, 'null'] }
+        assessed_by_id: { type: string, format: uuid }
+        assessed_at: { type: string, format: date-time }
+        next_review_at: { type: [string, 'null'], format: date-time }
+    VendorAssessmentCreate:
+      type: object
+      additionalProperties: false
+      required: [result]
+      properties:
+        questionnaire:
+          {
+            type: object,
+            description: 'Flat answers: short snake_case keys, boolean or short text. No personal data.',
+            additionalProperties: { oneOf: [{ type: boolean }, { type: string, maxLength: 200 }] },
+          }
+        result: { $ref: '#/components/schemas/DueDiligenceStatus' }
+        risk_rating: { type: [string, 'null'], enum: [LOW, MEDIUM, HIGH, CRITICAL, null] }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+        next_review_at: { type: [string, 'null'], format: date-time }
+    VendorAssessmentList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/VendorAssessment' } }
+    RiskStatus:
+      type: string
+      enum: [IDENTIFIED, ASSESSED, TREATING, ACCEPTED, CLOSED]
+    Risk:
+      type: object
+      required:
+        [
+          id,
+          title,
+          description,
+          category,
+          likelihood,
+          impact,
+          inherent_score,
+          treatment,
+          treatment_plan,
+          residual_likelihood,
+          residual_impact,
+          residual_score,
+          status,
+          owner_user_id,
+          processing_activity_id,
+          data_asset_id,
+          vendor_id,
+          dpia_id,
+          approved_by_id,
+          approved_at,
+          due_at,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        category: { type: [string, 'null'] }
+        likelihood: { type: integer, minimum: 1, maximum: 5 }
+        impact: { type: integer, minimum: 1, maximum: 5 }
+        inherent_score:
+          {
+            type: integer,
+            minimum: 1,
+            maximum: 25,
+            description: likelihood x impact,
+            computed by the server.,
+          }
+        treatment: { type: [string, 'null'], enum: [MITIGATE, ACCEPT, TRANSFER, AVOID, null] }
+        treatment_plan: { type: [string, 'null'] }
+        residual_likelihood: { type: [integer, 'null'] }
+        residual_impact: { type: [integer, 'null'] }
+        residual_score: { type: [integer, 'null'] }
+        status: { $ref: '#/components/schemas/RiskStatus' }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        dpia_id: { type: [string, 'null'], format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        due_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RiskCreate:
+      type: object
+      additionalProperties: false
+      required: [title, likelihood, impact]
+      description: Scores are never accepted from the client. Residual likelihood and impact come as a pair and cannot give a score above the inherent one.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        category: { type: [string, 'null'], maxLength: 100 }
+        likelihood: { type: integer, minimum: 1, maximum: 5 }
+        impact: { type: integer, minimum: 1, maximum: 5 }
+        treatment: { type: [string, 'null'], enum: [MITIGATE, ACCEPT, TRANSFER, AVOID, null] }
+        treatment_plan: { type: [string, 'null'], maxLength: 2000 }
+        residual_likelihood: { type: [integer, 'null'], minimum: 1, maximum: 5 }
+        residual_impact: { type: [integer, 'null'], minimum: 1, maximum: 5 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        dpia_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+    RiskUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Any subset of the create fields. Status changes use /risks/{id}/transitions.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        category: { type: [string, 'null'], maxLength: 100 }
+        likelihood: { type: integer, minimum: 1, maximum: 5 }
+        impact: { type: integer, minimum: 1, maximum: 5 }
+        treatment: { type: [string, 'null'], enum: [MITIGATE, ACCEPT, TRANSFER, AVOID, null] }
+        treatment_plan: { type: [string, 'null'], maxLength: 2000 }
+        residual_likelihood: { type: [integer, 'null'], minimum: 1, maximum: 5 }
+        residual_impact: { type: [integer, 'null'], minimum: 1, maximum: 5 }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        dpia_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+    RiskTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { $ref: '#/components/schemas/RiskStatus' }
+    RiskPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Risk' } }
+        next_cursor: { type: [string, 'null'] }
+    DpiaStatus:
+      type: string
+      enum: [SCHEDULED, IN_PROGRESS, IN_REVIEW, APPROVED, REJECTED]
+    Dpia:
+      type: object
+      required:
+        [
+          id,
+          title,
+          processing_activity_id,
+          status,
+          is_sdf_periodic,
+          scheduled_for,
+          conducted_at,
+          is_independent_assessor,
+          summary,
+          outcome,
+          report_evidence_id,
+          approved_by_id,
+          approved_at,
+          next_due_at,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/DpiaStatus' }
+        is_sdf_periodic:
+          {
+            type: boolean,
+            description: Read-only. Set only once the compliance engine has an approved SDF applicability result.,
+          }
+        scheduled_for: { type: [string, 'null'], format: date-time }
+        conducted_at: { type: [string, 'null'], format: date-time }
+        is_independent_assessor: { type: boolean }
+        summary: { type: [string, 'null'] }
+        outcome: { type: [string, 'null'] }
+        report_evidence_id: { type: [string, 'null'], format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        next_due_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DpiaCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        scheduled_for: { type: [string, 'null'], format: date-time }
+        is_independent_assessor: { type: boolean }
+    DpiaUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        scheduled_for: { type: [string, 'null'], format: date-time }
+        conducted_at: { type: [string, 'null'], format: date-time }
+        is_independent_assessor: { type: boolean }
+        summary: { type: [string, 'null'], maxLength: 4000 }
+        outcome: { type: [string, 'null'], maxLength: 2000 }
+        report_evidence_id: { type: [string, 'null'], format: uuid }
+        next_due_at: { type: [string, 'null'], format: date-time }
+    DpiaTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { $ref: '#/components/schemas/DpiaStatus' }
+    DpiaPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Dpia' } }
+        next_cursor: { type: [string, 'null'] }
+
+    # ---- M22 retention and legal holds (D3).
+    RetentionTrigger:
+      type: string
+      enum:
+        [
+          FROM_COLLECTION,
+          PURPOSE_COMPLETION,
+          LAST_INTERACTION,
+          CONTRACT_END,
+          CONSENT_WITHDRAWAL,
+          STATUTORY_PERIOD,
+          MANUAL_REVIEW,
+        ]
+    RetentionRule:
+      type: object
+      required:
+        [
+          id,
+          name,
+          description,
+          trigger,
+          retention_period_days,
+          legal_basis,
+          minimum_retention_note,
+          requires_advance_notice,
+          advance_notice_hours,
+          review_interval_days,
+          is_active,
+          approved_by_id,
+          approved_at,
+          last_reviewed_at,
+          next_review_due_at,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        trigger: { $ref: '#/components/schemas/RetentionTrigger' }
+        retention_period_days: { type: [integer, 'null'], minimum: 1, maximum: 36500 }
+        legal_basis:
+          { type: string, description: The statute, contract or policy that justifies the period. }
+        minimum_retention_note: { type: [string, 'null'] }
+        requires_advance_notice:
+          {
+            type: boolean,
+            description: 'True only where Rule 8(2) advance erasure intimation applies.',
+          }
+        advance_notice_hours: { type: [integer, 'null'] }
+        review_interval_days: { type: [integer, 'null'] }
+        is_active: { type: boolean }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        last_reviewed_at: { type: [string, 'null'], format: date-time }
+        next_review_due_at:
+          {
+            type: [string, 'null'],
+            format: date-time,
+            description: Null unless approved,
+            active and a review interval is set.,
+          }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RetentionRuleCreate:
+      type: object
+      additionalProperties: false
+      required: [name, trigger, legal_basis]
+      description: >
+        At least one of retention_period_days or review_interval_days is required.
+        advance_notice_hours is required when requires_advance_notice is true and not allowed otherwise.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        trigger: { $ref: '#/components/schemas/RetentionTrigger' }
+        retention_period_days: { type: [integer, 'null'], minimum: 1, maximum: 36500 }
+        legal_basis: { type: string, minLength: 1, maxLength: 1000 }
+        minimum_retention_note: { type: [string, 'null'], maxLength: 1000 }
+        requires_advance_notice: { type: boolean }
+        advance_notice_hours: { type: [integer, 'null'], minimum: 1, maximum: 8760 }
+        review_interval_days: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+    RetentionRuleUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Any subset of the create fields, plus is_active. Changing the content of an approved rule clears its approval.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        trigger: { $ref: '#/components/schemas/RetentionTrigger' }
+        retention_period_days: { type: [integer, 'null'], minimum: 1, maximum: 36500 }
+        legal_basis: { type: string, minLength: 1, maxLength: 1000 }
+        minimum_retention_note: { type: [string, 'null'], maxLength: 1000 }
+        requires_advance_notice: { type: boolean }
+        advance_notice_hours: { type: [integer, 'null'], minimum: 1, maximum: 8760 }
+        review_interval_days: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        is_active: { type: boolean }
+    RetentionRulePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/RetentionRule' } }
+        next_cursor: { type: [string, 'null'] }
+    LegalHold:
+      type: object
+      required:
+        [
+          id,
+          name,
+          reason,
+          status,
+          subject_id,
+          data_asset_id,
+          processing_activity_id,
+          scope_description,
+          starts_at,
+          released_at,
+          created_by_id,
+          released_by_id,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        reason: { type: string }
+        status: { type: string, enum: [ACTIVE, RELEASED] }
+        subject_id: { type: [string, 'null'], format: uuid }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        scope_description: { type: [string, 'null'] }
+        starts_at: { type: string, format: date-time }
+        released_at: { type: [string, 'null'], format: date-time }
+        created_by_id: { type: string, format: uuid }
+        released_by_id: { type: [string, 'null'], format: uuid }
+    LegalHoldCreate:
+      type: object
+      additionalProperties: false
+      required: [name, reason]
+      description: A hold needs a scope - a subject, a data asset, a processing activity or a written description. A hold with no target covers the whole workspace.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        reason: { type: string, minLength: 1, maxLength: 1000, description: No personal data. }
+        subject_id:
+          { type: [string, 'null'], format: uuid, description: Pseudonymous data principal id. }
+        data_asset_id: { type: [string, 'null'], format: uuid }
+        processing_activity_id: { type: [string, 'null'], format: uuid }
+        scope_description: { type: [string, 'null'], maxLength: 1000 }
+    LegalHoldPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/LegalHold' } }
+        next_cursor: { type: [string, 'null'] }
+
+    # ---- M29 evidence and M38 review (D3).
+    EvidenceType:
+      type: string
+      enum: [FILE, URL, SYSTEM_RECORD, ATTESTATION, SCREENSHOT]
+    EvidenceStatus:
+      type: string
+      enum: [SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, EXPIRED, SUPERSEDED]
+    UploadStart:
+      type: object
+      additionalProperties: false
+      required: [file_name, size_bytes, sha256]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        size_bytes: { type: integer, minimum: 1, maximum: 26214400 }
+        sha256:
+          {
+            type: string,
+            pattern: '^[a-f0-9]{64}$',
+            description: SHA-256 of the file,
+            lower-case hex. Verified on the server.,
+          }
+    UploadStarted:
+      type: object
+      required: [file_object_id, upload, expires_in]
+      properties:
+        file_object_id: { type: string, format: uuid }
+        upload:
+          type: object
+          required: [method, url, headers]
+          properties:
+            method: { type: string, const: PUT }
+            url: { type: string, format: uri }
+            headers: { type: object, additionalProperties: { type: string } }
+        expires_in: { type: integer, description: Seconds the signed URL stays valid. }
+    EvidenceLinkTarget:
+      type: object
+      additionalProperties: false
+      description: Exactly one of control_id, task_id or finding_id.
+      properties:
+        control_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        finding_id: { type: string, format: uuid }
+    EvidenceCreate:
+      type: object
+      additionalProperties: false
+      required: [title, evidence_type, source, collected_at]
+      description: >
+        FILE and SCREENSHOT need file_object_id (your own upload, used once). URL needs an http(s) url.
+        SYSTEM_RECORD and ATTESTATION need neither.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        evidence_type: { $ref: '#/components/schemas/EvidenceType' }
+        file_object_id: { type: string, format: uuid }
+        url: { type: string, format: uri, maxLength: 2048 }
+        source: { type: string, minLength: 1, maxLength: 200 }
+        collected_at: { type: string, format: date-time }
+        scope_description: { type: [string, 'null'], maxLength: 1000 }
+        expires_at: { type: [string, 'null'], format: date-time }
+        links:
+          { type: array, maxItems: 50, items: { $ref: '#/components/schemas/EvidenceLinkTarget' } }
+    Evidence:
+      type: object
+      required:
+        [
+          id,
+          title,
+          description,
+          evidence_type,
+          file_object_id,
+          url,
+          source,
+          collected_at,
+          scope_description,
+          sha256,
+          status,
+          submitted_by_id,
+          submitted_at,
+          expires_at,
+          file,
+          links,
+          latest_review,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        evidence_type: { $ref: '#/components/schemas/EvidenceType' }
+        file_object_id: { type: [string, 'null'], format: uuid }
+        url: { type: [string, 'null'] }
+        source: { type: string }
+        collected_at: { type: string, format: date-time }
+        scope_description: { type: [string, 'null'] }
+        sha256: { type: string }
+        status: { $ref: '#/components/schemas/EvidenceStatus' }
+        submitted_by_id: { type: string, format: uuid }
+        submitted_at: { type: string, format: date-time }
+        expires_at: { type: [string, 'null'], format: date-time }
+        file:
+          type: [object, 'null']
+          required: [display_name, mime_type, size_bytes, scan_status]
+          properties:
+            display_name: { type: string }
+            mime_type: { type: string }
+            size_bytes: { type: integer }
+            scan_status: { type: string, enum: [PENDING, CLEAN, INFECTED, ERROR] }
+        links:
+          type: array
+          items:
+            type: object
+            required: [id, control_id, task_id, finding_id]
+            properties:
+              id: { type: string, format: uuid }
+              control_id: { type: [string, 'null'], format: uuid }
+              task_id: { type: [string, 'null'], format: uuid }
+              finding_id: { type: [string, 'null'], format: uuid }
+        latest_review:
+          type: [object, 'null']
+          required: [decision, rationale, reviewer_user_id, valid_until, reviewed_at]
+          properties:
+            decision: { type: string, enum: [APPROVED, REJECTED] }
+            rationale: { type: string }
+            reviewer_user_id: { type: string, format: uuid }
+            valid_until: { type: [string, 'null'], format: date-time }
+            reviewed_at: { type: string, format: date-time }
+    EvidencePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Evidence' } }
+        next_cursor: { type: [string, 'null'] }
+    EvidenceReviewInput:
+      type: object
+      additionalProperties: false
+      required: [decision, rationale]
+      properties:
+        decision: { type: string, enum: [APPROVED, REJECTED] }
+        rationale: { type: string, minLength: 1, maxLength: 1000 }
+        valid_until:
+          {
+            type: [string, 'null'],
+            format: date-time,
+            description: Approval only. The evidence expires on this date.,
+          }
+    EvidenceDownload:
+      type: object
+      required: [url, expires_in]
+      properties:
+        url: { type: string, format: uri }
+        expires_in: { type: integer }
+
+    # ---- M17 data inventory (D3). Entries describe systems, never individuals: no personal data.
+    DataAssetType:
+      type: string
+      enum: [APPLICATION, DATABASE, FILE_STORE, SAAS_SERVICE, DEVICE, PAPER_RECORDS, OTHER]
+    DataAsset:
+      type: object
+      required:
+        - id
+        - name
+        - asset_type
+        - description
+        - source
+        - department_id
+        - owner_user_id
+        - classification_id
+        - hosting_vendor_id
+        - storage_location
+        - hosting_country_code
+        - safeguards
+        - status
+        - data_element_ids
+        - created_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 200 }
+        asset_type: { $ref: '#/components/schemas/DataAssetType' }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        source:
+          {
+            type: [string, 'null'],
+            maxLength: 200,
+            description: 'Where the data originates, e.g. a signup form.',
+          }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        classification_id: { type: [string, 'null'], format: uuid }
+        hosting_vendor_id: { type: [string, 'null'], format: uuid }
+        storage_location: { type: [string, 'null'], maxLength: 200 }
+        hosting_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        safeguards: { type: [string, 'null'], maxLength: 2000 }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+        data_element_ids: { type: array, items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DataAssetCreate:
+      type: object
+      additionalProperties: false
+      required: [name, asset_type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        asset_type: { $ref: '#/components/schemas/DataAssetType' }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        source: { type: [string, 'null'], maxLength: 200 }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id:
+          { type: [string, 'null'], format: uuid, description: An ACTIVE member of this workspace. }
+        classification_id: { type: [string, 'null'], format: uuid }
+        hosting_vendor_id: { type: [string, 'null'], format: uuid }
+        storage_location: { type: [string, 'null'], maxLength: 200 }
+        hosting_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        safeguards: { type: [string, 'null'], maxLength: 2000 }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    DataAssetUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Any subset of the create fields, plus `status`. `data_element_ids` replaces the whole list.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        asset_type: { $ref: '#/components/schemas/DataAssetType' }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        source: { type: [string, 'null'], maxLength: 200 }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        classification_id: { type: [string, 'null'], format: uuid }
+        hosting_vendor_id: { type: [string, 'null'], format: uuid }
+        storage_location: { type: [string, 'null'], maxLength: 200 }
+        hosting_country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        safeguards: { type: [string, 'null'], maxLength: 2000 }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+    DataAssetPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/DataAsset' } }
+        next_cursor: { type: [string, 'null'] }
+    DataAssetImport:
+      type: object
+      additionalProperties: false
+      required: [csv]
+      properties:
+        csv: { type: string, minLength: 1, maxLength: 1000000, description: The CSV text (UTF-8). }
+    DataAssetImportResult:
+      type: object
+      required: [imported]
+      properties:
+        imported: { type: integer, minimum: 0 }
+    ImportRejected:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id, details]
+          properties:
+            code: { type: string, const: import_rejected }
+            message: { type: string }
+            request_id: { type: string, format: uuid }
+            details:
+              type: object
+              required: [errors]
+              properties:
+                errors:
+                  type: array
+                  items:
+                    type: object
+                    required: [row, column, code]
+                    properties:
+                      row:
+                        type: integer
+                        minimum: 0
+                        description: 'File line number. The header is line 1. 0 = the file as a whole.'
+                      column: { type: [string, 'null'] }
+                      code:
+                        type: string
+                        description: 'e.g. required, invalid_value, duplicate_name, name_exists, unknown_department, unknown_owner.'
+
+    # ---- M19 classification and M20 RoPA (D3).
+    Classification:
+      type: object
+      required: [id, name, description, risk_level, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        risk_level: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ClassificationCreate:
+      type: object
+      additionalProperties: false
+      required: [name, risk_level]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        risk_level: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+    ClassificationUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: [string, 'null'], maxLength: 1000 }
+        risk_level: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+    ClassificationPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Classification' } }
+        next_cursor: { type: [string, 'null'] }
+    RopaStatus:
+      type: string
+      enum: [DRAFT, IN_REVIEW, APPROVED, ARCHIVED]
+    LawfulGround:
+      type: string
+      enum: [CONSENT, LEGITIMATE_USE]
+    LegitimateUseClause:
+      type: string
+      description: Section 7 clause. The legal owner confirms which one applies; the platform does not decide.
+      enum: [S7_A, S7_B, S7_C, S7_D, S7_E, S7_F, S7_G, S7_H, S7_I]
+    Ropa:
+      type: object
+      required:
+        [
+          id,
+          name,
+          description,
+          purpose_id,
+          lawful_ground,
+          legitimate_use_clause,
+          ground_rationale,
+          data_principal_categories,
+          involves_children_data,
+          involves_cross_border,
+          cross_border_country_codes,
+          department_id,
+          owner_user_id,
+          retention_rule_id,
+          status,
+          approved_by_id,
+          approved_at,
+          next_review_at,
+          data_asset_ids,
+          data_element_ids,
+          recipient_ids,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 200 }
+        description: { type: [string, 'null'] }
+        purpose_id: { type: [string, 'null'], format: uuid }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause:
+          oneOf: [{ $ref: '#/components/schemas/LegitimateUseClause' }, { type: 'null' }]
+        ground_rationale: { type: [string, 'null'] }
+        data_principal_categories: { type: array, items: { type: string } }
+        involves_children_data: { type: boolean }
+        involves_cross_border: { type: boolean }
+        cross_border_country_codes: { type: array, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        retention_rule_id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/RopaStatus' }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+        next_review_at: { type: [string, 'null'], format: date-time }
+        data_asset_ids: { type: array, items: { type: string, format: uuid } }
+        data_element_ids: { type: array, items: { type: string, format: uuid } }
+        recipient_ids: { type: array, items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RopaCreate:
+      type: object
+      additionalProperties: false
+      required: [name, purpose_id, lawful_ground, data_asset_ids]
+      description: >
+        LEGITIMATE_USE needs legitimate_use_clause; CONSENT must not carry one. cross_border_country_codes
+        is required when involves_cross_border is true and must be empty otherwise.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        purpose_id:
+          { type: string, format: uuid, description: An ACTIVE purpose of this workspace (D2). }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause:
+          oneOf: [{ $ref: '#/components/schemas/LegitimateUseClause' }, { type: 'null' }]
+        ground_rationale: { type: [string, 'null'], maxLength: 2000 }
+        data_principal_categories:
+          { type: array, maxItems: 50, items: { type: string, maxLength: 100 } }
+        involves_children_data: { type: boolean }
+        involves_cross_border: { type: boolean }
+        cross_border_country_codes:
+          { type: array, maxItems: 50, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        retention_rule_id: { type: [string, 'null'], format: uuid }
+        next_review_at: { type: [string, 'null'], format: date-time }
+        data_asset_ids:
+          { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+        recipient_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    RopaUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Any subset of the create fields. Link lists replace the whole list. The status is changed through /ropa/{id}/transitions.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        purpose_id: { type: string, format: uuid }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause:
+          oneOf: [{ $ref: '#/components/schemas/LegitimateUseClause' }, { type: 'null' }]
+        ground_rationale: { type: [string, 'null'], maxLength: 2000 }
+        data_principal_categories:
+          { type: array, maxItems: 50, items: { type: string, maxLength: 100 } }
+        involves_children_data: { type: boolean }
+        involves_cross_border: { type: boolean }
+        cross_border_country_codes:
+          { type: array, maxItems: 50, items: { type: string, pattern: '^[A-Z]{2}$' } }
+        department_id: { type: [string, 'null'], format: uuid }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        retention_rule_id: { type: [string, 'null'], format: uuid }
+        next_review_at: { type: [string, 'null'], format: date-time }
+        data_asset_ids:
+          { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+        data_element_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+        recipient_ids: { type: array, maxItems: 200, items: { type: string, format: uuid } }
+    RopaTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { $ref: '#/components/schemas/RopaStatus' }
+    RopaPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Ropa' } }
+        next_cursor: { type: [string, 'null'] }
+    RopaExport:
+      type: object
+      required: [file_name, content_type, csv, row_count]
+      properties:
+        file_name: { type: string }
+        content_type: { type: string }
+        csv:
+          {
+            type: string,
+            description: 'CSV text. Cells that could run as spreadsheet formulas are prefixed with an apostrophe.',
+          }
+        row_count: { type: integer, minimum: 0 }
+    Recipient:
+      type: object
+      required: [id, name, recipient_type, vendor_id, country_code, description]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        recipient_type:
+          {
+            type: string,
+            enum: [DATA_PROCESSOR, DATA_FIDUCIARY, GOVERNMENT_AUTHORITY, INTERNAL_TEAM, OTHER],
+          }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        description: { type: [string, 'null'] }
+    RecipientCreate:
+      type: object
+      additionalProperties: false
+      required: [name, recipient_type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        recipient_type:
+          {
+            type: string,
+            enum: [DATA_PROCESSOR, DATA_FIDUCIARY, GOVERNMENT_AUTHORITY, INTERNAL_TEAM, OTHER],
+          }
+        vendor_id: { type: [string, 'null'], format: uuid }
+        country_code: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
+        description: { type: [string, 'null'], maxLength: 1000 }
+    RecipientPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Recipient' } }
+        next_cursor: { type: [string, 'null'] }
+
+    # ---- Case engine (D3). Contract proposal: persistence needs D1 review, see
+    # docs/proposals/D3-case-engine-schema.md. Rights and grievance cases are created by D2's
+    # endpoints and read here; POST /cases creates only the D3 case types.
+    CaseType:
+      type: string
+      enum: [retention_review, erasure, breach, rights, grievance, register_review]
+    CaseCreatableType:
+      type: string
+      enum: [retention_review, erasure, breach, register_review]
+    CaseEventKind:
+      type: string
+      enum: [created, transition, reopen, escalate]
+    Case:
+      type: object
+      required:
+        [
+          id,
+          case_type,
+          status,
+          title,
+          assignee_user_id,
+          due_at,
+          reopen_count,
+          escalation_level,
+          source_type,
+          source_id,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        case_type: { $ref: '#/components/schemas/CaseType' }
+        status:
+          type: string
+          description: Workflow state. The allowed values depend on `case_type`.
+        title: { type: string, maxLength: 200, description: Short label. No personal data. }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        reopen_count: { type: integer, minimum: 0 }
+        escalation_level: { type: integer, minimum: 0 }
+        source_type: { type: [string, 'null'], description: 'e.g. retention_rule, incident.' }
+        source_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CaseCreate:
+      type: object
+      additionalProperties: false
+      required: [case_type, title]
+      properties:
+        case_type: { $ref: '#/components/schemas/CaseCreatableType' }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        due_at: { type: [string, 'null'], format: date-time }
+        source_type: { type: [string, 'null'], maxLength: 64 }
+        source_id: { type: [string, 'null'], format: uuid }
+    CaseTransition:
+      type: object
+      additionalProperties: false
+      required: [to_status]
+      properties:
+        to_status: { type: string }
+        reason:
+          type: string
+          maxLength: 1000
+          description: Required for refusals, rejections, failures and cancellations.
+        assignee_user_id: { type: string, format: uuid, description: Required when assigning. }
+        approver_user_id:
+          { type: string, format: uuid, description: Required to approve an erasure. }
+        blocking_hold_id:
+          { type: string, format: uuid, description: Required to block an erasure by a legal hold. }
+        confirmation_evidence_id:
+          { type: string, format: uuid, description: Required to complete an erasure. }
+    CaseReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        assignee_user_id: { type: string, format: uuid, description: New owner when escalating. }
+    GovernanceCaseEvent:
+      type: object
+      required: [id, case_id, kind, from_status, to_status, actor_user_id, reason, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        case_id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/CaseEventKind' }
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        actor_user_id: { type: string, format: uuid }
+        reason: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+    CasePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Case' } }
+        next_cursor: { type: [string, 'null'] }
+    CaseEventPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/GovernanceCaseEvent' } }
+        next_cursor: { type: [string, 'null'] }
+
     # ---- Compliance (M27 assessment, M36 Rule 6 structure, M37 tasks, M40 readiness) ----------
     ControlStatus:
       type: string
@@ -3368,6 +5200,9 @@ components:
         - na_rationale
         - na_approved_at
         - verified_at
+        - review_submitted_by_id
+        - verified_by_id
+        - self_verified
         - expires_at
         - last_reviewed_at
         - updated_at
@@ -3392,6 +5227,21 @@ components:
         na_rationale: { type: [string, 'null'] }
         na_approved_at: { type: [string, 'null'], format: date-time }
         verified_at: { type: [string, 'null'], format: date-time }
+        review_submitted_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: >
+            The person who last submitted the control for review (moved it to IN_REVIEW). Recorded by the
+            database from the session; null when nobody has, or before this was recorded.
+        verified_by_id:
+          type: [string, 'null']
+          format: uuid
+          description: The person who verified it. Set while VERIFIED or EXPIRED, recorded by the database.
+        self_verified:
+          type: boolean
+          description: >
+            True when the person who submitted it also verified it, which is allowed only in a workspace
+            with one active CLIENT_ADMIN / PRIVACY_OFFICER and only with `confirm_self_verification`.
         expires_at: { type: [string, 'null'], format: date-time }
         last_reviewed_at: { type: [string, 'null'], format: date-time }
         updated_at: { type: string, format: date-time }
@@ -3442,6 +5292,7 @@ components:
               tasks,
               status_events,
               allowed_status_changes,
+              approver_count,
             ]
           properties:
             description: { type: string }
@@ -3487,6 +5338,13 @@ components:
               type: array
               description: 'Statuses the state machine allows next. Presentation only: the API enforces it.'
               items: { $ref: '#/components/schemas/ControlStatus' }
+            approver_count:
+              type: integer
+              minimum: 0
+              description: >
+                Active CLIENT_ADMIN and PRIVACY_OFFICER members of the workspace. With two or more, the person
+                who submitted the control for review may not verify it. Presentation only: the API and the
+                database enforce it.
     UpdateControlRequest:
       type: object
       additionalProperties: false
@@ -3501,6 +5359,12 @@ components:
         owner_user_id: { type: [string, 'null'], format: uuid }
         gap_description: { type: [string, 'null'], maxLength: 2000 }
         due_at: { type: [string, 'null'], format: date-time }
+        confirm_self_verification:
+          type: boolean
+          description: >
+            With `status: VERIFIED` only, from the person who submitted the control for review, in a
+            workspace with one approver: confirms that they verify their own submission. Recorded as
+            `self_verified`.
     NotApplicableRequest:
       type: object
       additionalProperties: false
@@ -3676,7 +5540,10 @@ components:
         assessment_id:
           type: string
           format: uuid
-          description: READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment.
+          description: >
+            READINESS and CONTROLS_REGISTER only. Defaults to the latest assessment at the time of the
+            request, which is then stored on the report (`assessment_id`), so the report always names the
+            assessment it covers.
     DashboardUnavailableReason:
       type: string
       enum: [NOT_PERMITTED, NOT_IN_PLAN, NO_ASSESSMENT]
@@ -6357,6 +8224,34 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
+  /evidence/uploads:
+    post:
+      operationId: startEvidenceUpload
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: evidence }
+      summary: Register a file in quarantine and get a signed PUT URL.
+      description: >
+        Allowed types: pdf, png, jpg, docx, xlsx, pptx, csv, txt. Maximum 25 MB. Send the headers returned, unchanged, with the PUT. The file stays in quarantine until it is attached and scanned CLEAN.
+      security: [{ session: [] }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/UploadStart' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/UploadStarted' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
   /assessments/{id}:
     get:
       operationId: getAssessment
@@ -6546,7 +8441,7 @@ paths:
       x-permission: { action: update, module: compliance }
       summary: Change a control status (with a reason), owner, due date or gap description.
       description: >
-        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`).
+        Status moves follow the state machine; every move is appended to the control's status events with the actor and the reason. VERIFIED, FAILED and EXPIRED need the `approve` action; VERIFIED also needs accepted, unexpired evidence (409 `evidence_required`). Separation of duties: the person who submitted the control for review (`review_submitted_by_id`) may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER members (409 `verifier_must_differ`); in a one-approver workspace they may, but only with `confirm_self_verification: true` (otherwise 409 `self_verification_unconfirmed`), and the control records `self_verified: true`. The database enforces the same rule. `confirm_self_verification` is accepted only with `status: VERIFIED` (400 otherwise) and is ignored when someone other than the submitter verifies.
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7821,6 +9716,68 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /consent/subjects/lookup:
+    post:
+      operationId: lookupConsentSubject
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: Finds the pseudonymous subject of a client reference, to open its ledger.
+      description: |
+        The reference is hashed with the workspace lookup key exactly as when consent was recorded; the
+        server never stores or logs it. `ref_type` defaults to `CLIENT_REF` (what the API and the SDK record);
+        legacy imports may name another type. An unknown reference is 404, the same answer as for a
+        reference of another workspace. The workspace comes from the session, never from the request.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/ConsentSubjectLookupRequest' } },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/ConsentSubjectLookup' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /consent/subjects/{subject_id}/chain:
+    get:
+      operationId: verifyConsentSubjectChain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: Re-computes the hash chain of one subject's ledger and reports whether it is intact.
+      description: |
+        Runs the database verifier (`app_verify_consent_chain`) as the caller, so row-level security applies.
+        `ok` is false if any event was altered, removed or re-ordered; `first_bad_seq` is then the first
+        sequence number that does not verify. This is a check of the stored chain, not a legal attestation.
+      security: [{ session: [] }]
+      parameters:
+        - { name: subject_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ConsentChainVerification' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /consent/receipts/{id}:
     get:
       operationId: getConsentReceipt
@@ -8058,6 +10015,10 @@ paths:
       summary: 'Exchange the code for a 30 minute portal session.'
       description: |
         Sets an HttpOnly, Secure, SameSite=Strict cookie `dpdp_portal`. State-changing calls need `X-CSRF-Token`.
+
+        A **wrong code** is 401 `verification_failed` with two extra top-level fields, `attempts_remaining` and
+        `expires_at`, so the page can show the real numbers. Every other refusal (unknown id, expired, already used,
+        no attempts left) is the same 401 without them.
       security: []
       parameters:
         - {
@@ -8548,137 +10509,2018 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   # ------------------------------------------------------------------ planned (blueprint section 15)
   /data-assets:
+    get:
+      operationId: listDataAssets
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: inventory }
+      summary: List inventory entries (M17). Retired entries are included unless filtered.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [ACTIVE, RETIRED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/DataAssetPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createDataAsset
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
-      summary: Create a data asset in the inventory.
+      x-permission: { action: create, module: inventory }
+      summary: Create an inventory entry (M17).
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataAssetCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataAsset' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /data-assets/import:
+    post:
+      operationId: importDataAssets
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: inventory }
+      summary: Import inventory entries from CSV, all or nothing (M17).
+      description: >
+        The whole file is validated first. If any row is invalid nothing is written and the
+        response is 422 with a row-level report (row, column, code; never cell values).
+        Columns: name, asset_type (required); description, source, department, owner_email,
+        category, hosting_vendor, storage_location, hosting_country_code, safeguards,
+        data_elements (semicolon-separated). Limits: 1000 rows, 20 columns, 1 MB. Department,
+        category, vendor and data elements are matched by name within the workspace.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataAssetImport' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Imported,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/DataAssetImportResult' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          {
+            description: Rejected,
+            nothing written.,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ImportRejected' } } },
+          }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /data-assets/{id}:
+    get:
+      operationId: getDataAsset
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: inventory }
+      summary: Read one inventory entry.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataAsset' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateDataAsset
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: inventory }
+      summary: Update or retire an inventory entry. Entries are retired, never deleted.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataAssetUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataAsset' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /classifications:
+    get:
+      operationId: listClassifications
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: List classification categories (M19).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ClassificationPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createClassification
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: ropa }
+      summary: Create a category. A person defines it; nothing is classified automatically.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ClassificationCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/Classification' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /classifications/{id}:
+    get:
+      operationId: getClassification
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: Read one category.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/Classification' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateClassification
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: ropa }
+      summary: Update a category. Categories are not deleted.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ClassificationUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/Classification' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /ropa:
+    get:
+      operationId: listRopa
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: List records of processing activity (M20).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [DRAFT, IN_REVIEW, APPROVED, ARCHIVED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/RopaPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createRopaEntry
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
-      summary: Create a record of processing activity.
+      x-permission: { action: create, module: ropa }
+      summary: Create a record. Needs a lawful ground, a purpose and at least one data asset.
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content: { application/json: { schema: { $ref: '#/components/schemas/RopaCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+            content: { application/json: { schema: { $ref: '#/components/schemas/Ropa' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /ropa/export:
+    get:
+      operationId: exportRopa
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: export, module: ropa }
+      summary: Export the register as CSV text (names only, formula-safe).
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/RopaExport' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' } # more than 5000 records: details.code export_too_large; nothing is cut off
+  /ropa/{id}:
+    get:
+      operationId: getRopa
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: Read one record.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Ropa' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateRopa
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: ropa }
+      summary: Edit a record. Editing an APPROVED record returns it to DRAFT.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/RopaUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Ropa' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /ropa/{id}/transitions:
+    post:
+      operationId: transitionRopa
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: ropa }
+      summary: Move a record to another status. APPROVED needs the approve permission.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/RopaTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Ropa' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /recipients:
+    get:
+      operationId: listRecipients
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: List recipients and processors named in the RoPA.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RecipientPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createRecipient
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: ropa }
+      summary: Create a recipient.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/RecipientCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Recipient' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /retention:
+    get:
+      operationId: listRetentionRules
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: List retention rules (M22).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: active, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRulePage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createRetentionRule
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
-      summary: Create a retention rule.
+      x-permission: { action: update, module: retention }
+      summary: Create a retention rule. It needs its own legal basis; no period is built in.
+      description: >
+        Declares the update action so a department owner (who can only create at module level) cannot add legal-owner records.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/RetentionRuleCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRule' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /retention/{id}:
+    get:
+      operationId: getRetentionRule
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: Read one rule, with its last review and next due date.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRule' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateRetentionRule
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Edit or switch off a rule. Editing an approved rule clears the approval.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/RetentionRuleUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRule' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /retention/{id}/approve:
+    post:
+      operationId: approveRetentionRule
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: approve, module: retention }
+      summary: Approve a rule (the legal owner).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRule' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /retention/{id}/review:
+    post:
+      operationId: reviewRetentionRule
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Record that the rule was reviewed. The next review is due one interval later.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/RetentionRule' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /legal-holds:
+    get:
+      operationId: listLegalHolds
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: List legal holds.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [ACTIVE, RELEASED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/LegalHoldPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createLegalHold
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Place a legal hold. While active it blocks deletion within its scope.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/LegalHoldCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/LegalHold' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /legal-holds/{id}:
+    get:
+      operationId: getLegalHold
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: Read one hold.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/LegalHold' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /legal-holds/{id}/release:
+    post:
+      operationId: releaseLegalHold
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: approve, module: retention }
+      summary: Release a hold. Needs the approve permission; history is kept.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/LegalHold' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /vendors:
+    get:
+      operationId: listVendors
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: vendors }
+      summary: List vendors and processors (M24).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [PROPOSED, ACTIVE, UNDER_REVIEW, OFFBOARDED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/VendorPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createVendor
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
-      summary: Register a processor/vendor.
+      x-permission: { action: create, module: vendors }
+      summary: Register a vendor or processor.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content: { application/json: { schema: { $ref: '#/components/schemas/VendorCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Vendor' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /vendors/{id}:
+    get:
+      operationId: getVendor
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: vendors }
+      summary: Read one vendor.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Vendor' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateVendor
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: vendors }
+      summary: Edit a vendor. The contact e-mail is not stored (plain-text column).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/VendorUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Vendor' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /vendors/{id}/transitions:
+    post:
+      operationId: transitionVendor
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: vendors }
+      summary: Change the vendor status. ACTIVE needs the approve permission.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/VendorTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Vendor' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /vendors/{id}/contracts:
+    get:
+      operationId: listVendorContracts
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: vendors }
+      summary: List contracts of a vendor.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/VendorContractList' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: addVendorContract
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: vendors }
+      summary: Record a contract. The clause checklist is ticked by a reviewer.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/VendorContractCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/VendorContract' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /vendors/{id}/assessments:
+    get:
+      operationId: listVendorAssessments
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: vendors }
+      summary: List due-diligence assessments.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/VendorAssessmentList' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: addVendorAssessment
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: vendors }
+      summary: Record a due-diligence review. Updates the vendor status and review dates.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/VendorAssessmentCreate' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/VendorAssessment' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /risks:
+    get:
+      operationId: listRisks
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: risk }
+      summary: List privacy risks (M25).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [IDENTIFIED, ASSESSED, TREATING, ACCEPTED, CLOSED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/RiskPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createRisk
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: risk }
+      summary: Record a risk. The score is likelihood x impact, computed by the server.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/RiskCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Risk' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /risks/{id}:
+    get:
+      operationId: getRisk
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: risk }
+      summary: Read one risk.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Risk' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateRisk
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: risk }
+      summary: Edit a risk. Changing the assessment of an accepted risk sends it back to ASSESSED.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/RiskUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Risk' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /risks/{id}/transitions:
+    post:
+      operationId: transitionRisk
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: risk }
+      summary: Move a risk through its workflow. ACCEPTED needs the approve permission and records the approver.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/RiskTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Risk' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /dpias:
+    get:
+      operationId: listDpias
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: dpia }
+      summary: List privacy impact assessments.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [SCHEDULED, IN_PROGRESS, IN_REVIEW, APPROVED, REJECTED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DpiaPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createDpia
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: dpia }
+      summary: Schedule a DPIA.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/DpiaCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Dpia' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /dpias/{id}:
+    get:
+      operationId: getDpia
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: dpia }
+      summary: Read one DPIA.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Dpia' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateDpia
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: dpia }
+      summary: Edit a DPIA. An approved DPIA is final.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/DpiaUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Dpia' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /dpias/{id}/transitions:
+    post:
+      operationId: transitionDpia
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: dpia }
+      summary: Move a DPIA through its workflow. APPROVED needs the approve permission, a summary and an outcome.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DpiaTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Dpia' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure:
+    get:
+      operationId: listErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: List erasure tasks (M23).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema:
+              {
+                type: string,
+                enum:
+                  [
+                    PENDING_REVIEW,
+                    BLOCKED_BY_HOLD,
+                    AWAITING_ADVANCE_NOTICE,
+                    APPROVED,
+                    IN_PROGRESS,
+                    COMPLETED,
+                    FAILED,
+                    CANCELLED,
+                  ],
+              },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasurePage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Open an erasure task. Legal holds are checked at once.
+      description: >
+        Erasure is manual and approval-gated. The platform deletes nothing itself: a person deletes the data and records it here. Declares update so a department owner cannot open one.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErasureCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}:
+    get:
+      operationId: getErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: retention }
+      summary: Read one erasure task with its processor tasks.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /erasure/{id}/recheck-holds:
+    post:
+      operationId: recheckErasureHolds
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Re-check legal holds on a blocked task.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/advance-notice:
+    post:
+      operationId: recordErasureAdvanceNotice
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Record that the advance erasure intimation was sent. Starts the rule's waiting period.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/approve:
+    post:
+      operationId: approveErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: approve, module: retention }
+      summary: 'Approve the erasure. Holds are checked again: a task a hold now covers is BLOCKED_BY_HOLD, not approved.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/start:
+    post:
+      operationId: startErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Start executing. Refused (409 blocked_by_hold) while a legal hold applies, and until the rule's waiting period has ended.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/complete:
+    post:
+      operationId: completeErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Record the completed deletion with evidence. Needs no active hold and every processor task completed. Emits deletion_task.completed.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ErasureComplete' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/fail:
+    post:
+      operationId: failErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Record a failed attempt, with a reason.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReason' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/cancel:
+    post:
+      operationId: cancelErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Cancel the task, with a reason.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReason' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/reopen:
+    post:
+      operationId: reopenErasure
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Reopen a failed task for another attempt. A completed or cancelled task is final.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErasureReason' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /erasure/{id}/processor-tasks:
+    post:
+      operationId: createErasureProcessorTasks
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: retention }
+      summary: Create one task per processor. The parent cannot complete until each has.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/ErasureProcessorTasks' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/ErasureTask' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /incidents:
+    get:
+      operationId: listIncidents
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: incidents }
+      summary: List incidents (M26).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema:
+              {
+                type: string,
+                enum:
+                  [REPORTED, TRIAGE, CONFIRMED_BREACH, NOT_A_BREACH, CONTAINED, NOTIFYING, CLOSED],
+              },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/IncidentPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createIncident
       tags: [governance]
-      x-status: planned
+      x-status: implemented
       x-owner: D3
-      summary: Open a personal data breach / incident record.
+      x-permission: { action: create, module: incidents }
+      summary: Open an incident. Starts the awareness clock and creates the notice, report and CERT-In tasks.
+      description: >
+        aware_at starts the clock and cannot be edited later. In one transaction: the incident, an immediate-notice task due at once, a detailed-report reminder task due at aware_at + 72 h, a CERT-In assessment task, and the incident.created event.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}:
+    get:
+      operationId: getIncident
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: incidents }
+      summary: Read one incident with its tasks and effective report deadline.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateIncident
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: incidents }
+      summary: Edit an incident. aware_at and detected_at cannot be edited. Recording the CERT-In assessment completes its task.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}/transitions:
+    post:
+      operationId: transitionIncident
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: incidents }
+      summary: Move through the breach workflow. Ruling on a breach and closing need the approve permission.
+      description: >
+        Closing a confirmed breach needs: every notification sent with delivery proof, the Board detailed report sent, and the CERT-In assessment recorded. These are product gates for the legal owner to validate.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}/extension:
+    post:
+      operationId: recordIncidentExtension
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: approve, module: incidents }
+      summary: Record a Board extension of the detailed-report deadline. Needs a reason and the Board reference; audited.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentExtension' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}/actions:
+    get:
+      operationId: listIncidentActions
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: incidents }
+      summary: List the incident action log.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/IncidentActionList' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: addIncidentAction
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: incidents }
+      summary: Log a containment, investigation or remediation action.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/IncidentActionCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/IncidentAction' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}/notifications:
+    get:
+      operationId: listIncidentNotifications
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: incidents }
+      summary: List notifications and their delivery proof.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/IncidentNotificationList' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: draftIncidentNotification
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: incidents }
+      summary: Draft a notification. A draft is not a submission.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/IncidentNotificationCreate' } },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/IncidentNotification' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /incidents/{id}/notifications/{notificationId}/transitions:
+    post:
+      operationId: transitionIncidentNotification
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: incidents }
+      summary: Approve, mark sent (with delivery proof) or mark failed.
+      description: >
+        APPROVED needs the approve permission and a draft text. SENT needs a send time and a delivery reference or delivery evidence.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: notificationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/IncidentNotificationTransition' } },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/IncidentNotification' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
   /evidence:
+    get:
+      operationId: listEvidence
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: evidence }
+      summary: List evidence.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema:
+              {
+                type: string,
+                enum: [SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, EXPIRED, SUPERSEDED],
+              },
+          }
+        - { name: control_id, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/EvidencePage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       operationId: createEvidence
-      tags: [compliance]
-      x-status: planned
-      x-owner: D1/D3
-      summary: Register evidence and obtain a signed upload URL; a separate reviewer reviews it.
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: evidence }
+      summary: Submit evidence. A file is verified (size, content type, SHA-256) when attached.
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         {
           required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/GenericCreate' } } },
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/EvidenceCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+            content: { application/json: { schema: { $ref: '#/components/schemas/Evidence' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
         '402': { $ref: '#/components/responses/PaymentRequired' }
+  /evidence/{id}:
+    get:
+      operationId: getEvidence
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: evidence }
+      summary: Read one evidence item.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Evidence' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /evidence/{id}/links:
+    post:
+      operationId: linkEvidence
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: evidence }
+      summary: Link evidence to a control, task or finding.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/EvidenceLinkTarget' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Evidence' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /evidence/{id}/review:
+    post:
+      operationId: reviewEvidence
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: approve, module: evidence }
+      summary: Approve or reject (M38). The reviewer must differ from the submitter.
+      description: >
+        Approval needs a file that was scanned CLEAN and sets the expiry from valid_until. Rejecting an accepted item revokes it.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/EvidenceReviewInput' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Evidence' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /evidence/{id}/download:
+    get:
+      operationId: downloadEvidence
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: evidence }
+      summary: Get a 5-minute signed download URL (CLEAN files only).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/EvidenceDownload' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /reports:
     get:
       operationId: listReports
@@ -8935,6 +12777,618 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  # ------------------------------------------------------------------ D3 case engine (planned)
+  /cases:
+    get:
+      operationId: listCases
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: List cases in the selected workspace.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: case_type,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/CaseType' },
+          }
+        - { name: status, in: query, required: false, schema: { type: string, maxLength: 40 } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/CasePage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createCase
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Open a retention review, erasure, breach or register review case.
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/CaseCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /cases/{id}:
+    get:
+      operationId: getCase
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Read one case.
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cases/{id}/events:
+    get:
+      operationId: listCaseEvents
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Append-only history of a case.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/CaseEventPage' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cases/{id}/transitions:
+    post:
+      operationId: transitionCase
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Move a case to another state. Guarded; an illegal move returns 409.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CaseTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /cases/{id}/reopen:
+    post:
+      operationId: reopenCase
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Reopen a closed case with a reason (history is kept).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/CaseReason' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /cases/{id}/escalate:
+    post:
+      operationId: escalateCase
+      tags: [governance]
+      x-status: planned
+      x-owner: D3
+      summary: Escalate an open case with a reason (history is kept).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/CaseReason' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+
+  /audits:
+    get:
+      operationId: listAudits
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: audits }
+      summary: 'List audit engagements (M30). An auditor sees only the audits in their scope.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [PLANNED, FIELDWORK, REPORTING, CLOSED] },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/AuditPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createAudit
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: audits }
+      summary: 'Plan an audit engagement.'
+      description: 'Only INTERNAL and EXTERNAL types can be set. SDF_INDEPENDENT needs an approved SDF applicability result and is not settable yet.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Audit' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /audits/{id}:
+    get:
+      operationId: getAudit
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: audits }
+      summary: 'Read one audit with its finding counts.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Audit' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateAudit
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: audits }
+      summary: 'Edit an audit. A closed audit is final.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuditUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Audit' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /audits/{id}/transitions:
+    post:
+      operationId: transitionAudit
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: audits }
+      summary: 'Move an audit through PLANNED, FIELDWORK, REPORTING, CLOSED. Closing needs the approve permission.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/AuditTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Audit' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /findings:
+    get:
+      operationId: listFindings
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: audits }
+      summary: 'List findings. An auditor sees only findings of the audits in their scope.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [OPEN, REMEDIATION, RETEST, CLOSED, RISK_ACCEPTED] },
+          }
+        - { name: audit_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: control_id, in: query, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/FindingPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createFinding
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: audits }
+      summary: 'Record a finding against an audit, an assessment or a control.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/FindingCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /findings/{id}:
+    get:
+      operationId: getFinding
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: audits }
+      summary: 'Read one finding.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateFinding
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: audits }
+      summary: 'Edit a finding (plan, owner, due date). A closed or risk-accepted finding is final.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/FindingUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /findings/{id}/transitions:
+    post:
+      operationId: transitionFinding
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: audits }
+      summary: 'Move a finding through OPEN, REMEDIATION, RETEST, CLOSED. Closing needs a passed retest; accepting the risk needs the approve permission and a written plan.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/FindingTransition' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /findings/{id}/retest:
+    post:
+      operationId: retestFinding
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: audits }
+      summary: 'Record the retest result. A failed retest sends the finding back to REMEDIATION.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/FindingRetest' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Finding' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /data-flows:
+    get:
+      operationId: listDataFlows
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: 'List data flows (M21).'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: asset_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: recipient_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: cross_border, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/DataFlowPage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createDataFlow
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: create, module: ropa }
+      summary: 'Record where data goes: from a system to another system or to a recipient.'
+      description: 'A table, not a graph. Exactly one destination (a system or a recipient). A cross-border flow needs a destination country.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataFlowCreate' } } },
+        }
+      responses:
+        '201':
+          {
+            description: Created,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataFlow' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /data-flows/export:
+    get:
+      operationId: exportDataFlows
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: export, module: ropa }
+      summary: 'Export the mapping as CSV text (names only, formula-safe).'
+      security: [{ session: [] }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/RopaExport' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' } # more than 5000 flows: details.code export_too_large; nothing is cut off
+  /data-flows/{id}:
+    get:
+      operationId: getDataFlow
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: read, module: ropa }
+      summary: 'Read one flow.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataFlow' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateDataFlow
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: update, module: ropa }
+      summary: 'Edit a flow.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        {
+          required: true,
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataFlowUpdate' } } },
+        }
+      responses:
+        '200':
+          {
+            description: OK,
+            content: { application/json: { schema: { $ref: '#/components/schemas/DataFlow' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+    delete:
+      operationId: deleteDataFlow
+      tags: [governance]
+      x-status: implemented
+      x-owner: D3
+      x-permission: { action: delete, module: ropa }
+      summary: 'Remove a flow. A mapping line is configuration, not a legal record. Audited.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/DataFlowDeleted' } } },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
 
 # Outbound events delivered to subscribed webhook endpoints (signed; see docs/events.md).
 webhooks:

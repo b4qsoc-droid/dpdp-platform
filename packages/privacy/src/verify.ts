@@ -83,6 +83,7 @@ export function verifyRoutes(rt: PrivacyRuntime) {
 
       const id = randomUUID();
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
       const { sub, refs } = emailSubjectRefs(rt.hasher, email);
       // Requests and grievances must be answerable, so those verifications keep the address, encrypted.
       // Consent management does not: it needs only the hashes.
@@ -101,7 +102,7 @@ export function verifyRoutes(rt: PrivacyRuntime) {
             lookupRefs: refs.map((r) => ({ ref_type: r.t, ref_hash: r.h })),
             challengeHash: challengeHash(rt.hasher, code, id),
             ...(emailEnc ? { emailEnc } : {}),
-            expiresAt: new Date(Date.now() + OTP_TTL_SECONDS * 1000),
+            expiresAt,
           },
           select: { id: true },
         }),
@@ -122,6 +123,8 @@ export function verifyRoutes(rt: PrivacyRuntime) {
       const out: Schemas['PortalVerifyStartResponse'] = {
         verification_id: id,
         expires_in_seconds: OTP_TTL_SECONDS,
+        expires_at: expiresAt.toISOString(),
+        attempts_remaining: MAX_ATTEMPTS,
       };
       return { status: 202, body: out };
     },
@@ -169,7 +172,12 @@ export function verifyRoutes(rt: PrivacyRuntime) {
               data: { status: 'FAILED' },
             });
           }
-          return { ok: false as const };
+          // Only the holder of this verification id gets here; the count is theirs to know.
+          return {
+            ok: false as const,
+            left: MAX_ATTEMPTS - attempts,
+            expiresAt: row.expiresAt,
+          };
         }
         // Single use: only one request can flip PENDING to VERIFIED.
         const used = await db.portalVerification.updateMany({
@@ -178,7 +186,19 @@ export function verifyRoutes(rt: PrivacyRuntime) {
         });
         return used.count === 1 ? { ok: true as const, row } : { ok: false as const };
       });
-      if (!outcome.ok) throw invalid();
+      if (!outcome.ok) {
+        // A wrong code says how many tries remain and until when; every other refusal says nothing more.
+        if ('left' in outcome && outcome.left !== undefined) {
+          throw new HttpError(
+            401,
+            'verification_failed',
+            'The code is invalid or has expired',
+            undefined,
+            { attempts_remaining: outcome.left, expires_at: outcome.expiresAt!.toISOString() },
+          );
+        }
+        throw invalid();
+      }
 
       const { row } = outcome;
       const refs = (row.lookupRefs as { ref_type: string; ref_hash: string }[]).map((r) => ({

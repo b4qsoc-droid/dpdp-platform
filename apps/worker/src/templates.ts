@@ -106,6 +106,40 @@ export const TEMPLATES = {
     body: 'A webhook endpoint failed repeatedly and was disabled, so it no longer receives events. Check the receiver, then enable the endpoint again. Details:\n{link}\n',
     path: '/consent/webhooks',
   },
+  // ---- D3 governance reminders. Their registers have no screen yet (P1), so they link to the
+  // workspace home: a link to a page that does not exist would be worse. Repoint when the screens land.
+  //  Category and link only: no incident, vendor, rule or finding name,
+  // no person, no count. Deadlines mentioned are the task due dates the workspace set, not statute.
+  breach_initial_notice: {
+    title: 'A breach notice task is still open',
+    body: 'An incident in your workspace has an immediate notice task that is still open. Review it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
+  breach_report_due_24h: {
+    title: 'A breach report task is due within a day',
+    body: 'A detailed breach report task in your workspace is due within about 24 hours. Review it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
+  breach_report_due_6h: {
+    title: 'A breach report task is due within hours',
+    body: 'A detailed breach report task in your workspace is due within about 6 hours. Review it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
+  retention_review_due: {
+    title: 'A retention review is due',
+    body: 'A retention rule in your workspace is due for review. Open it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
+  vendor_review_due: {
+    title: 'A vendor review is due',
+    body: 'A vendor in your workspace is due for review. Open it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
+  finding_remediation_overdue: {
+    title: 'A finding remediation is overdue',
+    body: 'An audit finding in your workspace is past its remediation due date. Review it here:\n{link}\n',
+    path: '/workspace', // TODO: repoint to the register when its screen exists
+  },
   document_review_due: {
     title: 'A document is due for review',
     body: 'A document you are responsible for in your workspace has reached, or will soon reach, its review date. Open your documents here:\n{link}\n',

@@ -49,8 +49,10 @@ export interface AuthServerOptions {
   /** Clock for the compliance module (tests). */
   now?: () => Date;
   /**
-   * Routes owned by packages that depend on @dpdp/auth (@dpdp/consent, @dpdp/privacy) and so cannot
-   * be imported here. apps/web passes them in; they share this server's Redis, mailer and hasher.
+   * Routes owned by packages that depend on @dpdp/auth (@dpdp/consent, @dpdp/privacy, @dpdp/governance,
+   * @dpdp/webhooks) and so cannot be imported here. apps/web passes them in; they share this server's Redis,
+   * mailer and hasher. They go through the same router: session, tenant, MFA, entitlement and permission
+   * checks apply to them unchanged.
    */
   extraRoutes?: (deps: {
     env: AuthEnv;
@@ -85,8 +87,8 @@ export function createAuthServer(options: AuthServerOptions = {}): AuthServer {
       now,
       storage: () => (storage ??= createS3Storage(loadStorageConfig())),
     }),
-    ...(options.extraRoutes?.({ env, mailer, hasher, redis }) ?? []),
     ...createDashboardRoute({ evidence, now }),
+    ...(options.extraRoutes?.({ env, mailer, hasher, redis }) ?? []),
     ...createDocumentRoutes({
       evidence,
       now,

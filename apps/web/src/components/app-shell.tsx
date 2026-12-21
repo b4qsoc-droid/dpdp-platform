@@ -5,21 +5,29 @@ import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { getT } from '@/i18n/server';
 import { roleLabel } from '@/lib/format';
-import { roleMay } from '@/lib/role-hints';
+import { governanceReadable, roleMay } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
-/** `module`: shown only to roles the API grants it to (cosmetic: every page still asks the API). */
-const NAV: {
+/**
+ * `module`: shown only to roles the API grants it to; `show`: a custom rule. Cosmetic: every page still
+ * asks the API.
+ */
+type NavItem = {
   href: string;
   key: string;
   module?: [Parameters<typeof roleMay>[1], Parameters<typeof roleMay>[2]];
-}[] = [
+  show?: (role: Workspace['membership']['role']) => boolean;
+};
+
+const NAV: NavItem[] = [
   { href: '/workspace', key: 'nav.home' },
   { href: '/compliance', key: 'nav.compliance' },
+  { href: '/governance', key: 'nav.governance', show: governanceReadable },
   { href: '/documents', key: 'nav.documents' },
   { href: '/consent/applications', key: 'nav.applications', module: ['manage', 'tenant_admin'] },
   { href: '/consent/purposes', key: 'nav.purposes', module: ['read', 'consent'] },
   { href: '/consent/notices', key: 'nav.notices', module: ['read', 'notices'] },
+  { href: '/consent/ledger', key: 'nav.ledger', module: ['read', 'consent'] },
   { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'tenant_admin'] },
   { href: '/privacy/requests', key: 'nav.requests', module: ['read', 'privacy_requests'] },
   { href: '/privacy/grievances', key: 'nav.grievances', module: ['read', 'grievances'] },
@@ -65,17 +73,19 @@ export async function AppShell({
           aria-label={t('shell.navLabel')}
           className="mx-auto flex max-w-5xl flex-wrap gap-1 px-4 pb-1 text-sm"
         >
-          {NAV.filter((item) => !item.module || roleMay(membership.role, ...item.module)).map(
-            (item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                {t(item.key)}
-              </Link>
-            ),
-          )}
+          {NAV.filter(
+            (item) =>
+              (!item.module || roleMay(membership.role, ...item.module)) &&
+              (item.show?.(membership.role) ?? true),
+          ).map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {t(item.key)}
+            </Link>
+          ))}
         </nav>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>

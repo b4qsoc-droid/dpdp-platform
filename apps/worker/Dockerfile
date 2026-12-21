@@ -62,6 +62,7 @@ COPY --from=build --chown=node:node /repo/packages/auth ./packages/auth
 COPY --from=build --chown=node:node /repo/packages/compliance ./packages/compliance
 COPY --from=build --chown=node:node /repo/packages/crypto ./packages/crypto
 COPY --from=build --chown=node:node /repo/packages/database ./packages/database
+COPY --from=build --chown=node:node /repo/packages/governance ./packages/governance
 COPY --from=build --chown=node:node /repo/packages/i18n ./packages/i18n
 COPY --from=build --chown=node:node /repo/packages/logging ./packages/logging
 COPY --from=build --chown=node:node /repo/packages/shared-types ./packages/shared-types

@@ -24,7 +24,7 @@
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Prisma, type TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
-import { iso, lockKey, pageOf, type PageArgs, type Scope } from '../common.js';
+import { activeApproverCount, iso, lockKey, pageOf, type PageArgs, type Scope } from '../common.js';
 import { ComplianceError, conflict, invalid, notFound, unprocessable } from '../errors.js';
 import { parseMarkdown, type Block } from './markdown.js';
 import {
@@ -39,9 +39,6 @@ import { latestApprovedVersion, templateContentOf } from './templates.js';
 
 export type DocumentStatus = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'PUBLISHED' | 'ARCHIVED';
 export type VersionState = 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'PUBLISHED' | 'SUPERSEDED';
-
-/** Roles whose members can approve documents; their active count decides whether self-approval is allowed. */
-export const APPROVER_ROLES = ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] as const;
 
 /** Uploads the platform accepts (type is checked again from the bytes when the upload completes). */
 export const UPLOAD_TYPES = {
@@ -277,12 +274,6 @@ export function renderedBody(
   return fillPlaceholders(c.draft_body, recordValues(v.version, v.effectiveAt, reviewDueAt, null));
 }
 
-async function approverCount(db: TenantDb, tenantId: string): Promise<number> {
-  return db.membership.count({
-    where: { tenantId, status: 'ACTIVE', role: { in: [...APPROVER_ROLES] } },
-  });
-}
-
 export async function getDocument(
   db: TenantDb,
   scope: Scope,
@@ -366,7 +357,7 @@ export async function getDocument(
     controls: linked,
     suggested_controls: suggested,
     exports: exports.map(exportView),
-    approver_count: await approverCount(db, scope.tenantId),
+    approver_count: await activeApproverCount(db, scope.tenantId),
   };
 }
 
@@ -991,7 +982,7 @@ export async function approveDocument(
   }
   const self = v.submittedById === scope.userId;
   if (self) {
-    const approvers = await approverCount(db, scope.tenantId);
+    const approvers = await activeApproverCount(db, scope.tenantId);
     if (approvers > 1) {
       throw conflict(
         'approver_must_differ',

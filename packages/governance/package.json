@@ -1,0 +1,29 @@
+{
+  "name": "@dpdp/governance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Data inventory, RoPA, evidence, retention, erasure, vendors, risk, breach and the shared case engine. Owner: Developer 3.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./routes": "./src/routes.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dpdp/auth": "workspace:*",
+    "@dpdp/database": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "@dpdp/storage": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

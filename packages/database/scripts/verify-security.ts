@@ -318,6 +318,60 @@ async function structuralChecks(owner: pg.Client): Promise<void> {
     Number(reportGuard.rows[0]?.n) === 1,
   );
 
+  // D3 governance jobs: cross-tenant discovery for the nightly jobs and the reminder scan. Each is a
+  // SECURITY DEFINER function with a fixed search_path, executable by dpdp_app only (never PUBLIC, never the
+  // auth or platform roles), and it may return ids, text kinds and timestamps only: nothing from a tenant's
+  // own data such as a title or a name.
+  const definerChecks: { id: string; fn: string }[] = [
+    { id: 'S16', fn: 'app_active_tenant_ids' },
+    { id: 'S17', fn: 'app_governance_reminder_candidates' },
+  ];
+  for (const { id, fn } of definerChecks) {
+    const q = await owner.query<{
+      n: string;
+      app: boolean;
+      auth: boolean;
+      platform: boolean;
+      pub: boolean;
+      definer: boolean;
+      search_path: string | null;
+      result_types: string[];
+    }>(
+      `SELECT count(*) OVER () AS n,
+              has_function_privilege('dpdp_app', p.oid, 'EXECUTE') AS app,
+              has_function_privilege('dpdp_auth', p.oid, 'EXECUTE') AS auth,
+              has_function_privilege('dpdp_platform', p.oid, 'EXECUTE') AS platform,
+              has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
+              p.prosecdef AS definer,
+              (SELECT substr(c, length('search_path=') + 1) FROM unnest(p.proconfig) c
+                WHERE c LIKE 'search_path=%') AS search_path,
+              coalesce((SELECT array_agg(format_type(t.type_oid, NULL))
+                 FROM unnest(p.proallargtypes, p.proargmodes) AS t(type_oid, mode)
+                WHERE t.mode = 't'), ARRAY[]::text[]) AS result_types
+         FROM pg_proc p
+        WHERE p.proname = $1 AND p.pronamespace = 'public'::regnamespace`,
+      [fn],
+    );
+    const r = q.rows[0];
+    const typesOk =
+      r !== undefined &&
+      r.result_types.length > 0 &&
+      r.result_types.every((t) => ['uuid', 'text', 'timestamp without time zone'].includes(t));
+    check(
+      `${id} ${fn}() is SECURITY DEFINER with a fixed search_path, executable by dpdp_app only (never PUBLIC) and returns only uuid, text and timestamp columns`,
+      r !== undefined &&
+        Number(r.n) === 1 &&
+        r.definer &&
+        r.search_path === 'public, pg_temp' &&
+        r.app &&
+        !r.auth &&
+        !r.platform &&
+        !r.pub &&
+        typesOk,
+      JSON.stringify(r),
+    );
+  }
+
   // Migration 0005: "own rows" policies must not widen a tenant context.
   const userScope = await owner.query<{ policyname: string; qual: string }>(
     `SELECT policyname, qual FROM pg_policies
@@ -927,6 +981,74 @@ async function catalogueChecks(owner: pg.Client): Promise<void> {
       'D5 an assessment can pin an approved catalogue version but not a draft one',
       (await expectError(owner, () => insertAssessment(draft.rows[0]!.id))) !== null &&
         (await expectError(owner, () => insertAssessment(versionId))) === null,
+    );
+
+    // Control separation of duties (trg_controls_review_guard). The trigger reads the session user
+    // (app.user_id), which is set here as withTenant sets it, inside this rolled-back transaction.
+    const tenantId = tenant.rows[0]!.id;
+    const adminId = user.rows[0]!.id;
+    const officer = await owner.query<{ id: string }>(
+      `INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
+       VALUES (uuidv7(), 'Synthetic', $1, true, now(), now()) RETURNING id`,
+      [`verify-officer-${randomBytes(4).toString('hex')}@example.invalid`],
+    );
+    const officerId = officer.rows[0]!.id;
+    for (const [userId, role] of [
+      [adminId, 'CLIENT_ADMIN'],
+      [officerId, 'PRIVACY_OFFICER'],
+    ]) {
+      await owner.query(
+        `INSERT INTO memberships (id, tenant_id, user_id, role, status, updated_at)
+         VALUES (uuidv7(), $1, $2, $3, 'ACTIVE', now())`,
+        [tenantId, userId, role],
+      );
+    }
+    const assessment = await owner.query<{ id: string }>(
+      `SELECT id FROM assessments WHERE tenant_id = $1 AND catalogue_version_id = $2`,
+      [tenantId, versionId],
+    );
+    const definition = await owner.query<{ id: string }>(
+      `SELECT id FROM control_definitions WHERE catalogue_version_id = $1 AND code = 'TEST-CTL-1'`,
+      [versionId],
+    );
+    const insertControl = (status: string) =>
+      owner.query<{ id: string }>(
+        `INSERT INTO controls (id, tenant_id, assessment_id, control_definition_id, applicability, status, verified_at, updated_at)
+         VALUES (uuidv7(), $1, $2, $3, 'APPLICABLE', $4::text::"ControlStatus", CASE WHEN $4::text = 'VERIFIED' THEN now() END, now())
+         RETURNING id`,
+        [tenantId, assessment.rows[0]!.id, definition.rows[0]!.id, status],
+      );
+    const asUser = (userId: string) =>
+      owner.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+    const setStatus = (id: string, status: string) =>
+      owner.query(
+        `UPDATE controls SET status = $2::text::"ControlStatus", verified_at = CASE WHEN $2::text = 'VERIFIED' THEN now() END WHERE id = $1`,
+        [id, status],
+      );
+    check(
+      'D6 a control cannot be created VERIFIED: it is verified only through review',
+      (await expectError(owner, () => insertControl('VERIFIED'))) !== null,
+    );
+    const control = (await insertControl('UNKNOWN')).rows[0]!.id;
+    await asUser(adminId);
+    await setStatus(control, 'IN_REVIEW');
+    check(
+      'D7 with two approvers the person who submitted a control cannot verify it (direct UPDATE)',
+      (await expectError(owner, () => setStatus(control, 'VERIFIED'))) !== null,
+    );
+    await asUser(officerId);
+    const verifiedByOther =
+      (await expectError(owner, () => setStatus(control, 'VERIFIED'))) === null;
+    const recorded = await owner.query<{ s: string; v: string; self: boolean }>(
+      `SELECT review_submitted_by_id AS s, verified_by_id AS v, self_verified AS self FROM controls WHERE id = $1`,
+      [control],
+    );
+    check(
+      'D8 another approver verifies it; the database records who submitted and who verified',
+      verifiedByOther &&
+        recorded.rows[0]?.s === adminId &&
+        recorded.rows[0]?.v === officerId &&
+        recorded.rows[0]?.self === false,
     );
   } finally {
     await owner.query('ROLLBACK');

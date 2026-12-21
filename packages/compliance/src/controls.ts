@@ -5,12 +5,26 @@
  * Every status or applicability change is appended to control_status_events (append-only for dpdp_app)
  * with the actor and the reason, in the same transaction as the change. A VERIFIED control needs
  * accepted, unexpired evidence from the EvidencePort; completing a task never verifies anything.
+ *
+ * Separation of duties (product owner decision, 21 Dec 2026): the person who submitted a control for
+ * review may not verify it while the workspace has two or more active CLIENT_ADMIN / PRIVACY_OFFICER
+ * members. In a one-approver workspace they may, but only by confirming it (`confirmSelfVerification`),
+ * and the control records `self_verified`. The database guard trg_controls_review_guard enforces the
+ * same rule and records who submitted and who verified from the session user.
  */
 import type { Prisma, TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { deriveApplicability, type ApplicabilityRule, type JsonValue } from './applicability.js';
 import { assertWritable, resolveAssessment } from './assessments.js';
-import { DAY_MS, iso, lockKey, pageOf, type PageArgs, type Scope } from './common.js';
+import {
+  DAY_MS,
+  activeApproverCount,
+  iso,
+  lockKey,
+  pageOf,
+  type PageArgs,
+  type Scope,
+} from './common.js';
 import { conflict, forbiddenError, invalid, notFound, unprocessable } from './errors.js';
 import {
   CONTROL_TRANSITIONS,
@@ -31,6 +45,9 @@ const CONTROL_SELECT = {
   naApprovedAt: true,
   dueAt: true,
   verifiedAt: true,
+  reviewSubmittedById: true,
+  verifiedById: true,
+  selfVerified: true,
   expiresAt: true,
   lastReviewedAt: true,
   updatedAt: true,
@@ -94,6 +111,9 @@ export function controlView(
     na_rationale: c.naRationale,
     na_approved_at: iso(c.naApprovedAt),
     verified_at: iso(c.verifiedAt),
+    review_submitted_by_id: c.reviewSubmittedById,
+    verified_by_id: c.verifiedById,
+    self_verified: c.selfVerified,
     expires_at: iso(c.expiresAt),
     last_reviewed_at: iso(c.lastReviewedAt),
     updated_at: c.updatedAt.toISOString(),
@@ -197,7 +217,7 @@ export async function getControlDetail(
     },
   });
   if (!row) throw notFound();
-  const [events, evidence, lapsed] = await Promise.all([
+  const [events, evidence, lapsed, approverCount] = await Promise.all([
     db.controlStatusEvent.findMany({
       where: { tenantId: scope.tenantId, controlId: id },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
@@ -205,6 +225,7 @@ export async function getControlDetail(
     }),
     scope.evidence.validEvidence(db, scope.tenantId, [id], scope.now),
     lapsedVerified(db, scope, [row]),
+    activeApproverCount(db, scope.tenantId),
   ]);
   const base = controlView(row, lapsed);
   const criteria = (row.controlDefinition.evidenceCriteria ?? []) as Array<{
@@ -246,6 +267,7 @@ export async function getControlDetail(
     })),
     allowed_status_changes:
       base.applicability === 'NOT_APPLICABLE_APPROVED' ? [] : [...CONTROL_TRANSITIONS[base.status]],
+    approver_count: approverCount,
   };
 }
 
@@ -267,6 +289,8 @@ export interface ControlPatch {
   ownerUserId?: string | null | undefined;
   gapDescription?: string | null | undefined;
   dueAt?: Date | null | undefined;
+  /** With status VERIFIED: the submitter, as the only approver, confirms verifying their own submission. */
+  confirmSelfVerification?: boolean | undefined;
 }
 
 export async function updateControl(
@@ -291,6 +315,7 @@ export async function updateControl(
       applicability: true,
       expiresAt: true,
       ownerUserId: true,
+      reviewSubmittedById: true,
       controlDefinition: { select: { reviewIntervalDays: true } },
       assessment: { select: { status: true } },
     },
@@ -315,6 +340,7 @@ export async function updateControl(
 
   let eventNote: string | null = null;
   let toStatus: ControlStatusValue | null = null;
+  let selfVerified = false;
   if (patch.status !== undefined && patch.status !== control.status) {
     toStatus = patch.status;
     if (!patch.reason) throw invalid('reason_required', 'A status change needs a reason');
@@ -337,6 +363,14 @@ export async function updateControl(
         `Only an approver can set a control to ${toStatus}`,
       );
     }
+    const ownSubmission = toStatus === 'VERIFIED' && control.reviewSubmittedById === scope.userId;
+    // Who may verify is decided first; it does not depend on what is on file.
+    if (ownSubmission && (await activeApproverCount(db, tenantId)) > 1) {
+      throw conflict(
+        'verifier_must_differ',
+        'You submitted this control for review: another client admin or privacy officer must verify it',
+      );
+    }
     if (toStatus === 'VERIFIED') {
       if (control.applicability === 'UNDETERMINED') {
         throw conflict(
@@ -352,10 +386,20 @@ export async function updateControl(
           'A control needs accepted, unexpired evidence to be verified',
         );
       }
+      // Asked last, once everything else would let the verification through.
+      if (ownSubmission && !patch.confirmSelfVerification) {
+        throw conflict(
+          'self_verification_unconfirmed',
+          'You are the only approver in this workspace: confirm that you verify a control you submitted yourself',
+        );
+      }
+      selfVerified = ownSubmission;
       const limits = valid.flatMap((e) => (e.expiresAt ? [e.expiresAt.getTime()] : []));
       const days = control.controlDefinition.reviewIntervalDays;
       if (days) limits.push(scope.now.getTime() + days * DAY_MS);
       data.status = 'VERIFIED';
+      // The verifier and the submitter are recorded by the database from the session user.
+      data.selfVerified = selfVerified;
       data.verifiedAt = scope.now;
       data.expiresAt = limits.length ? new Date(Math.min(...limits)) : null;
       data.lastReviewedAt = scope.now;
@@ -393,7 +437,11 @@ export async function updateControl(
       action: 'control.status_changed',
       targetType: 'control',
       targetId: id,
-      metadata: { fromStatus: control.status, toStatus },
+      metadata: {
+        fromStatus: control.status,
+        toStatus,
+        ...(toStatus === 'VERIFIED' ? { selfVerified } : {}),
+      },
     });
     await scope.effects.emit(db, {
       type: 'control.status_changed',

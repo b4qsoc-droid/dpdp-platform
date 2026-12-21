@@ -79,6 +79,13 @@ const schema = z.object({
   CASE_DEADLINE_CRON: z.string().min(9).default('0 * * * *'),
   /** Origin of the public privacy centre. Links to Data Principals use it; defaults to APP_BASE_URL. */
   PUBLIC_BASE_URL: z.url().optional(),
+  /** Hourly scan for time-critical governance deadlines (breach report 24 h and 6 h left), UTC. */
+  GOVERNANCE_DEADLINE_CRON: z.string().min(9).default('5 * * * *'),
+  /** Nightly governance jobs (evidence expiry, retention review, vendor review), UTC (default 01:30). */
+  GOVERNANCE_CRON: z.string().min(9).default('30 1 * * *'),
+  /** BullMQ attempts (with exponential backoff) for each per-tenant governance job. */
+  GOVERNANCE_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(4),
+  GOVERNANCE_BACKOFF_MS: z.coerce.number().int().min(1).default(30_000),
 });
 
 export type WorkerEnv = z.infer<typeof schema>;

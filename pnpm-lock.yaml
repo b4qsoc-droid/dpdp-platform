@@ -225,6 +225,9 @@ importers:
       '@dpdp/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -328,6 +331,9 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -555,6 +561,40 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/governance:
+    dependencies:
+      '@dpdp/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@dpdp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@dpdp/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      '@dpdp/storage':
+        specifier: workspace:*
+        version: link:../storage
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/i18n:
     devDependencies:
@@ -3398,8 +3438,8 @@ packages:
     resolution: {integrity: sha512-r6lPcBGxZXlIcymEu7InxDMhdW0KDxpLgoFLcguasxCaJ/SOIZwINatK9KY/tf+ZrlywOKU0UDj3ATXUBfxJXA==}
     engines: {node: '>=8'}
 
-  ws@8.23.3:
-    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -5161,7 +5201,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.23.3
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -5846,7 +5886,7 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-  ws@8.23.3: {}
+  ws@8.23.4: {}
 
   xtend@4.0.2: {}
 

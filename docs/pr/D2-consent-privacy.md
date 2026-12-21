@@ -115,7 +115,7 @@ Only the `ResolverDeps` cast was removed (`resolvePrivacyCentreContext` now take
 ## Needs D1 review (one list)
 
 1. **Schema migrations** `20261222130000_portal_verifications` (new table + enum `PortalPurpose`, hashes only, RLS) and
-   `20261223090000_rights_grievances_support` (`rights_response_days`, `email_enc`, one-ACTIVE-nomination partial unique index,
+   `20261223100000_rights_grievances_support` (`rights_response_days`, `email_enc`, one-ACTIVE-nomination partial unique index,
    `app_case_due_candidates`). Prefer a nullable `identity_verifications.request_id` over the new table?
 2. **Worker job** `apps/worker/src/case-deadlines.ts` (+ `@dpdp/crypto` in the worker, `CASE_DEADLINE_CRON`, `PUBLIC_BASE_URL`), and the
    template path change above.
@@ -221,8 +221,8 @@ verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshot
   every route that encrypts (rights requests, grievances, and verification for those purposes) fails in a production build until the KMS
   adapter exists. The e2e server sets `ALLOW_LOCAL_MASTER_KEY=true` (test environment only, `e2e/env.ts`). D1's 29 tests never reach those
   routes, so this was not visible before. **Needs D1: KMS adapter, or an explicit decision for staging.**
-- **Verification attempts left** are counted on the page (the API does not return a count): "used N of 5" is an estimate that ignores
-  attempts made elsewhere. The expiry time comes from `expires_in_seconds`.
+- **Verification attempts left** now come from the API (21 Dec): `attempts_remaining` and `expires_at` on the start response, and on every
+  wrong-code 401 (see the 21 Dec section).
 - **No screen sets the privacy contact or the grievance period** (tenant profile, D1); publishing the centre needs the contact (`privacy_contact_required`).
 - **Applications list is readable by PRIVACY_OFFICER at the API** (`tenant_admin:read`), including key prefixes. The screen requires `manage`
   so that role sees no API key screen, as the brief asks; the data itself is not secret (no key material). Worth a decision: make the API match.
@@ -241,5 +241,67 @@ verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshot
    `tsconfig.json` includes. 4. `client-api.ts` `send()` gained an optional headers argument (used for `X-CSRF-Token`). 5. `e2e/env.ts`
    `ALLOW_LOCAL_MASTER_KEY` and `e2e/helpers.ts` `waitForPortalCode`; `playwright.config.ts` adds the spec to the screenshots project.
 2. App shell navigation. 7. The KMS point above.
+
+## 21 Dec: B5 follow-ups, merge of develop, consent ledger lookup (D2)
+
+### Anonymous versus identified withdrawal (qcc decision, 21 Dec)
+
+- 5f6fff2 required `X-Subject-Token` for every site-key withdrawal, so an anonymous visitor could not withdraw from the banner at all.
+  Now it depends on the **subject ref**: exactly `anon_` + 32 lower-case hex (the SDK's own 128-bit cookie id) withdraws, or declines a
+  purpose it granted, with an `sdk_token` bound to that subject (`X-Subject-Ref` on `GET /sdk/config`). Any other ref needs the signed
+  `X-Subject-Token`; a decline over a grant without it is `401 subject_token_required` and writes no row. A first decline needs no token.
+  A token that is sent is always verified.
+- The `anon_` prefix is reserved: any other `anon_...` ref is `422 reserved_subject_ref` from a site key (and `identify()`); API keys
+  may not use the prefix at all; a legacy import row with it fails with row code `RESERVED_SUBJECT_REF`.
+- SDK: un-ticking a granted purpose in the banner or panel is sent through `withdraw()` (its own receipt). New `subjectToken` option,
+  `dpdp.setSubjectToken(fn)` and queue command `setSubjectToken`, so a script-tag install can give the banner a token source. Without one an
+  identified visitor sees "please sign in" and nothing is recorded (the page still blocks the purpose). A retry after that still withdraws.
+- Found by the browser test, not the unit tests: the SDK did not send `subject_ref` in the anonymous withdraw body.
+- Tests: consent 133 -> 139 (anonymous withdraw/decline, mismatched or unbound sdk_token, identified decline with no token, a bad token and
+  a good one, replay, reserved prefix on every path), SDK 44 -> 49, two new browser tests in `tests/e2e/sdk.spec.ts`, one T03 gate case.
+- `docs/integration/subject-token.md` says the token is a standard JWS HS256 compact token (any JWT library may sign it; the server accepts only
+  `alg` = `HS256`) and that 10 minutes is a default. The openapi descriptions are updated.
+
+### Consent ledger (Part C, first part)
+
+- `POST /consent/subjects/lookup` (hash of a client reference -> subject id; 404 when unknown, and the same 404 for another workspace's subject)
+  and `GET /consent/subjects/{subject_id}/chain` (runs `app_verify_consent_chain` as the caller, so RLS applies; `ok`, `checked`,
+  `first_bad_seq`). Screen `/consent/ledger` with the lookup, the events and a "Verify chain" button. Both operations are in the T02/T03
+  sweeps (`route-cases.ts`). Test: "ledger: lookup by reference finds the subject, and the chain check detects a tampered event" (tampers
+  with an event as the database owner would, sees `ok: false` at the right `seq`, restores it) and a browser test.
+- Limitation: lookup takes `ref_type` (default `CLIENT_REF`) but the screen only searches `CLIENT_REF`.
+
+### Portal verification (prompt 12, Part 0)
+
+- Start response now has `expires_at` and `attempts_remaining`; a wrong code is `401 verification_failed` with `attempts_remaining` and
+  `expires_at` as extra top-level fields; every other refusal is the same bare 401. The page shows the real numbers.
+  Needs D1: `client-api.ts` `send()` now also returns the parsed body (`raw`) so the page can read those fields.
+
+### Merge of develop (D3 #8 and D1 #13 were merged)
+
+- 17 files conflicted; resolved as unions. One `extraRoutes` (function form) in `packages/auth/src/server.ts`; `composeRoutes()` in
+  `apps/web/src/lib/compose-routes.ts` now includes governance next to consent, privacy and webhooks (new `storage` seam, S3 by default).
+  D3's cases are in `apps/web/test/release-gates/route-cases.ts` and its T02 seeding in `t02-isolation.test.ts` (D3's own `purpose` row is
+  replaced by D2's, which D3's RoPA now uses). B1 done: `LawfulGround`/`LegitimateUseClause` come from one place, `CaseEvent` is now
+  `PrivacyCaseEvent`.
+- Migration `20261223090000_rights_grievances_support` was renamed to `20261223100000_...` because D1's
+  `20261223090000_control_separation_of_duties` has the same timestamp. Nobody but D2's own dev database had applied it. Fresh
+  `db:deploy`, `db:drift` ("No difference detected") and `db:verify-security` (**51/51**) pass.
+- **develop itself is red** (not caused by this branch): D1's trigger "a control is verified only through review" (migration
+  `20261223090000`) refuses `seedVerifiedControl` in `packages/governance/test/support/fixtures.ts`, so 3 tests in
+  `packages/governance/test/evidence.test.ts` fail on `origin/develop` too. Needs D1 and D3.
+
+### Other
+
+- `.gitattributes` already has `* text=auto eol=lf`; the CRLF files that `pnpm format:check` lists on Windows come from `core.autocrlf=true`
+  checkouts. No repository change is needed (`git config core.autocrlf input`, then `git add --renormalize .` locally).
+- `docs/RELEASE_GATES.md`: T11.6 is now PARTIAL (API keys and subject-signing secrets have routes and tests; there is still no route to rotate or
+  disable a site key). New pointer section for T04 to T07, whose table is `docs/release/D2-acceptance.md` (needs D1 review).
+
+### Not done in this round (cut list, in the agreed order)
+
+Developer centre page, cookie categories and trackers screen, manual intake screen for requests and grievances, and the legacy import screen
+(their APIs exist and are tested). The prompt 12 file (`d2-prompt-12-ui-part2-and-release-tests.md`) was not on this machine, so Part 0's
+other items and Part C's details were taken from the summary in prompt 17 only. See `docs/release/D2-acceptance.md`, "Known limitations".
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

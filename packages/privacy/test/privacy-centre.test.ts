@@ -531,17 +531,28 @@ describe('email OTP identity verification', () => {
     const b = new Browser(server);
     const s = await start(b, email);
     const otp = otpOf(email);
+    expect(s.body.attempts_remaining).toBe(5);
+    expect(Date.parse(s.body.expires_at)).toBeGreaterThan(Date.now());
+    expect(Date.parse(s.body.expires_at) - Date.now()).toBeLessThanOrEqual(10 * 60 * 1000);
     for (let i = 1; i <= 5; i++) {
       const r = await complete(b, s.body.verification_id, wrong(otp));
       expect(r.status).toBe(401);
       expect(code(r)).toBe('verification_failed');
+      // A wrong code says how many tries are left and until when.
+      expect(r.body).toMatchObject({ attempts_remaining: 5 - i, expires_at: s.body.expires_at });
     }
     const row = await owner.portalVerification.findUniqueOrThrow({
       where: { id: s.body.verification_id },
     });
     expect(row).toMatchObject({ attempts: 5, status: 'FAILED' });
-    // Even the right code is refused now.
-    expect((await complete(b, s.body.verification_id, otp)).status).toBe(401);
+    // Even the right code is refused now, and says nothing more than that.
+    const refused = await complete(b, s.body.verification_id, otp);
+    expect(refused.status).toBe(401);
+    expect(refused.body).not.toHaveProperty('attempts_remaining');
+    // An unknown verification id gets the same bare refusal.
+    const unknown = await complete(b, randomUUID(), otp);
+    expect(unknown.status).toBe(401);
+    expect(unknown.body).not.toHaveProperty('attempts_remaining');
   });
 
   it('a code works once (replay refused) and not after it expires', async () => {

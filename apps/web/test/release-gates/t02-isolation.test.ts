@@ -17,7 +17,8 @@
  *
  * Role changes and revocation take effect on the very next request (no re-login). Synthetic data only.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { withTenantJob } from '@dpdp/database';
 import { signSubjectToken } from '../../../../packages/consent/test/support/subject-token.js';
 import {
   seedMembership,
@@ -25,10 +26,19 @@ import {
   seedUser,
   type OwnerClient,
 } from '@dpdp/database/test-support';
+import { recordScanResult } from '@dpdp/governance';
+import { createGovernanceRoutes } from '@dpdp/governance/routes';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { composeRoutes } from '@/lib/compose-routes';
-import { createAuthServer, loadAuthEnv, type AuthServer } from '@dpdp/auth';
+import {
+  ROLE_GRANTS,
+  createAuthServer,
+  loadAuthEnv,
+  type Action,
+  type AuthServer,
+  type ModuleKey,
+} from '@dpdp/auth';
 import {
   Browser,
   extractUrl,
@@ -161,6 +171,111 @@ async function approvedUpload(ws: Workspace): Promise<string> {
 /** What seedD2 returns besides ids: the verified origin and the portal sessions, by tenant. */
 const d2Extras = new Map<string, Pick<D2Ids, 'origin' | 'portalEmail' | 'portal' | 'signing'>>();
 
+/** One governance object of each kind, made through the API (the evidence is a scanned file). */
+async function governanceObjects(ws: Workspace, control: string, purposeId: string) {
+  const post = async (path: string, body: unknown): Promise<any> => {
+    const res = await call(ws.admin, 'POST', `/api/v1/${path}`, body, {
+      'idempotency-key': `gate-${randomUUID()}`,
+    });
+    expect([200, 201], `${path} ${JSON.stringify(res.body)}`).toContain(res.status);
+    return res.body;
+  };
+  const made = async (path: string, body: unknown): Promise<string> => (await post(path, body)).id;
+  const name = () => `TEST ${ws.tenantId.slice(0, 8)} ${randomUUID().slice(0, 8)}`;
+  const now = new Date().toISOString();
+
+  const classification = await made('classifications', { name: name(), risk_level: 'LOW' });
+  const dataAsset = await made('data-assets', { name: name(), asset_type: 'APPLICATION' });
+  const vendor = await made('vendors', { name: name(), role: 'DATA_PROCESSOR' });
+  const recipient = await made('recipients', { name: name(), recipient_type: 'DATA_PROCESSOR' });
+  const ropa = await made('ropa', {
+    name: name(),
+    purpose_id: purposeId,
+    lawful_ground: 'CONSENT',
+    data_asset_ids: [dataAsset],
+  });
+  const retentionRule = await made('retention', {
+    name: name(),
+    trigger: 'FROM_COLLECTION',
+    retention_period_days: 30,
+    legal_basis: 'TEST basis',
+  });
+  const legalHold = await made('legal-holds', {
+    name: name(),
+    reason: 'TEST reason',
+    data_asset_id: dataAsset,
+  });
+  const risk = await made('risks', { title: name(), likelihood: 1, impact: 1 });
+  const dpia = await made('dpias', { title: name() });
+  const erasure = await made('erasure', {
+    source: 'RETENTION_REVIEW',
+    scope_description: 'TEST scope',
+    retention_rule_id: retentionRule,
+  });
+  const incident = await made('incidents', {
+    title: name(),
+    severity: 'LOW',
+    detected_at: now,
+    aware_at: now,
+  });
+  const incidentNotification = await made(`incidents/${incident}/notifications`, {
+    audience: 'DATA_PRINCIPALS',
+    kind: 'INTIMATION',
+  });
+  const audit = await made('audits', { title: name(), audit_type: 'INTERNAL' });
+  const finding = await made('findings', {
+    title: name(),
+    description: 'TEST',
+    severity: 'LOW',
+    audit_id: audit,
+  });
+  const dataFlow = await made('data-flows', {
+    source_asset_id: dataAsset,
+    recipient_id: recipient,
+    data_description: 'TEST data',
+  });
+
+  const upload = await post('evidence/uploads', {
+    file_name: 'gate.pdf',
+    size_bytes: PDF.byteLength,
+    sha256: createHash('sha256').update(PDF).digest('hex'),
+  });
+  const file = await owner.fileObject.findUniqueOrThrow({ where: { id: upload.file_object_id } });
+  storage.seed({ bucket: file.bucket, key: file.objectKey }, PDF);
+  const evidence = await made('evidence', {
+    title: name(),
+    evidence_type: 'FILE',
+    file_object_id: file.id,
+    source: 'TEST',
+    collected_at: now,
+    links: [{ control_id: control }],
+  });
+  // The scanner's verdict, recorded as the worker records it, so the file can be downloaded.
+  await withTenantJob(
+    { tenantId: ws.tenantId, requestId: randomUUID(), triggeredBy: null },
+    (db, ctx) => recordScanResult(db, ctx, storage, file.id, 'CLEAN'),
+  );
+
+  return {
+    classification,
+    dataAsset,
+    vendor,
+    recipient,
+    ropa,
+    retentionRule,
+    legalHold,
+    risk,
+    dpia,
+    erasure,
+    incident,
+    incidentNotification,
+    audit,
+    finding,
+    dataFlow,
+    evidence,
+  };
+}
+
 /** Real objects of every kind the contract's paths, queries and bodies can name. */
 async function objectsOf(ws: Workspace): Promise<Ids> {
   const member = await seedUser(owner);
@@ -233,6 +348,7 @@ async function objectsOf(ws: Workspace): Promise<Ids> {
     documentExport: exported.exportId,
     fileDocument,
     report: report.body.id,
+    ...(await governanceObjects(ws, seeded.controls[0]!, d2Ids.purpose)),
     // (kept for the invitation-token check below)
     ...({ inviteEmail } as object),
   } as Ids & { inviteEmail: string };
@@ -313,8 +429,35 @@ async function stateOf(tenantId: string) {
       owner.webhookDelivery.findMany({ where, orderBy: { id: 'asc' } }),
     ]),
   ]);
+  const governance = await Promise.all(
+    [
+      owner.dataAsset.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.classification.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.processingActivity.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.recipient.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.dataFlow.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.retentionRule.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.legalHold.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.deletionTask.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.vendor.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.vendorContract.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.vendorAssessment.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.risk.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.dpia.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.incident.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.incidentAction.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.incidentNotification.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.evidence.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.evidenceLink.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.evidenceReview.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.audit.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.finding.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.purpose.findMany({ where, orderBy: { id: 'asc' } }),
+    ].map((q) => q as Promise<unknown[]>),
+  );
   return JSON.stringify(
     {
+      governance,
       tenant,
       memberships,
       invitations,
@@ -373,6 +516,7 @@ beforeAll(async () => {
       composeRoutes(deps, {
         verifier: domains,
         resolver: async () => [{ address: '93.184.216.34', family: 4 }],
+        storage: () => storage,
       }),
   });
   const planId = (await h.plan(h.allModules())).id;
@@ -436,9 +580,21 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
     const swept: string[] = [];
     for (const op of withPathIds()) {
       const crossReq = REQUESTS[op.key]!(idsA);
-      const cross = await call(b.admin, op.method, urlFor(op, crossReq), crossReq.body);
+      const cross = await call(
+        b.admin,
+        op.method,
+        urlFor(op, crossReq),
+        crossReq.body,
+        crossReq.headers,
+      );
       const randomReq = REQUESTS[op.key]!(randomIds());
-      const random = await call(b.admin, op.method, urlFor(op, randomReq), randomReq.body);
+      const random = await call(
+        b.admin,
+        op.method,
+        urlFor(op, randomReq),
+        randomReq.body,
+        randomReq.headers,
+      );
       expect([cross.status, cross.body?.error?.code], op.key).toEqual([404, 'not_found']);
       expect([random.status, random.body?.error?.code], op.key).toEqual([404, 'not_found']);
       swept.push(op.key);
@@ -469,6 +625,17 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
       '/privacy-requests/',
       '/grievances/',
       '/webhooks/',
+      '/data-assets/',
+      '/ropa/',
+      '/retention/',
+      '/vendors/',
+      '/risks/',
+      '/erasure/',
+      '/incidents/',
+      '/evidence/',
+      '/audits/',
+      '/findings/',
+      '/data-flows/',
     ]) {
       expect(
         swept.some((k) => k.includes(family)),
@@ -506,8 +673,20 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
     for (const op of tenantOps().filter((o) => o.method !== 'GET' && o.pathParams.length === 0)) {
       const crossReq = REQUESTS[op.key]!(idsA);
       const randomReq = REQUESTS[op.key]!(randomIds());
-      const cross = await call(b.admin, op.method, urlFor(op, crossReq), crossReq.body);
-      const random = await call(b.admin, op.method, urlFor(op, randomReq), randomReq.body);
+      const cross = await call(
+        b.admin,
+        op.method,
+        urlFor(op, crossReq),
+        crossReq.body,
+        crossReq.headers,
+      );
+      const random = await call(
+        b.admin,
+        op.method,
+        urlFor(op, randomReq),
+        randomReq.body,
+        randomReq.headers,
+      );
       expect(cross.status, `${op.key} ${JSON.stringify(cross.body)}`).toBe(random.status);
       expect(cross.body?.error?.code ?? null, op.key).toBe(random.body?.error?.code ?? null);
     }
@@ -550,7 +729,7 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
   it('every platform route is refused to a workspace admin (403 not_platform_staff), with A in the path', async () => {
     for (const op of operations.filter((o) => routeAuth(o) === 'platform')) {
       const req = REQUESTS[op.key]!(idsA);
-      const res = await call(b.admin, op.method, urlFor(op, req), req.body);
+      const res = await call(b.admin, op.method, urlFor(op, req), req.body, req.headers);
       expect([res.status, res.body?.error?.code], op.key).toEqual([403, 'not_platform_staff']);
     }
   });
@@ -806,6 +985,57 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
         browser: d2A.portal[purposeOf(op)].browser,
       });
       expect(res.status, `${op.key} ${JSON.stringify(res.body)}`).toBe(200);
+    }
+  });
+});
+
+describe('T02: governance routes refuse no session (401) and a role without the grant (403)', () => {
+  const governance = new Map(
+    createGovernanceRoutes({ storage: () => storage }).map((r) => [
+      `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z]+)/g, '{$1}')}`,
+      r,
+    ]),
+  );
+  const ops = () => operations.filter((o) => governance.has(o.key));
+
+  it('every served governance operation is in the contract as implemented', () => {
+    expect(ops().length).toBe(governance.size);
+  });
+
+  it('401 without a session, on every one', async () => {
+    const nobody = { browser: new Browser(server), userId: '' };
+    for (const op of ops()) {
+      const req = REQUESTS[op.key]!(idsA);
+      const res = await call(nobody, op.method, urlFor(op, req), req.body, req.headers);
+      expect([res.status, res.body?.error?.code], op.key).toEqual([401, 'unauthenticated']);
+    }
+  });
+
+  it('403 for a member of A whose role does not grant the action', async () => {
+    const roles = ['AUDITOR', 'CONSULTANT', 'DEPARTMENT_OWNER'] as const;
+    const members = {
+      AUDITOR: await a.as('AUDITOR'),
+      CONSULTANT: await a.as('CONSULTANT'),
+      DEPARTMENT_OWNER: await a.as('DEPARTMENT_OWNER'),
+    };
+    for (const op of ops()) {
+      const route = governance.get(op.key)!;
+      const { action, module } = (route as { permission: { action: Action; module: ModuleKey } })
+        .permission;
+      // Where every role may do this, an auditor with no engagement is still refused (out of scope).
+      const lacking = roles.find((r) => !ROLE_GRANTS[r][module]?.includes(action));
+      const req = REQUESTS[op.key]!(idsA);
+      const res = await call(
+        members[lacking ?? 'AUDITOR'],
+        op.method,
+        urlFor(op, req),
+        req.body,
+        req.headers,
+      );
+      expect([res.status, res.body?.error?.code], `${op.key} as ${lacking ?? 'AUDITOR'}`).toEqual([
+        403,
+        lacking ? 'role_not_permitted' : 'out_of_scope',
+      ]);
     }
   });
 });

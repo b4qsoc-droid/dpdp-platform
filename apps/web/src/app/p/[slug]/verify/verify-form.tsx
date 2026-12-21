@@ -29,7 +29,7 @@ export function VerifyForm({
   const [expiresAt, setExpiresAt] = useState(0);
   const [minutes, setMinutes] = useState(10);
   const [now, setNow] = useState(() => Date.now());
-  const [used, setUsed] = useState(0);
+  const [left, setLeft] = useState(MAX_ATTEMPTS);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,19 +40,19 @@ export function VerifyForm({
   }, [verificationId]);
 
   const expired = verificationId !== null && now >= expiresAt;
-  const noneLeft = used >= MAX_ATTEMPTS;
+  const noneLeft = left <= 0;
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const email = String(new FormData(event.currentTarget).get('email') ?? '').trim();
     setBusy(true);
     setError(null);
-    const res = await portal<{ verification_id: string; expires_in_seconds: number }>(
-      'POST',
-      slug,
-      'verify/start',
-      { email, purpose, method: 'EMAIL_OTP' },
-    );
+    const res = await portal<{
+      verification_id: string;
+      expires_in_seconds: number;
+      expires_at: string;
+      attempts_remaining: number;
+    }>('POST', slug, 'verify/start', { email, purpose, method: 'EMAIL_OTP' });
     setBusy(false);
     if (!res.ok || !res.data) {
       setError(
@@ -65,10 +65,10 @@ export function VerifyForm({
       return;
     }
     setVerificationId(res.data.verification_id);
-    setExpiresAt(Date.now() + res.data.expires_in_seconds * 1000);
+    setExpiresAt(Date.parse(res.data.expires_at));
     setMinutes(Math.round(res.data.expires_in_seconds / 60));
     setNow(Date.now());
-    setUsed(0);
+    setLeft(res.data.attempts_remaining);
   }
 
   async function complete(event: FormEvent<HTMLFormElement>) {
@@ -83,7 +83,12 @@ export function VerifyForm({
     }>('POST', slug, 'verify/complete', { verification_id: verificationId, code });
     setBusy(false);
     if (!res.ok || !res.data) {
-      setUsed((n) => n + 1);
+      // The server says how many tries are left (and until when); we only count if it did not.
+      const body = res.raw as { attempts_remaining?: number; expires_at?: string } | null;
+      setLeft(
+        typeof body?.attempts_remaining === 'number' ? body.attempts_remaining : (n) => n - 1,
+      );
+      if (body?.expires_at) setExpiresAt(Date.parse(body.expires_at));
       setError(res.status === 429 ? t('portal.verify.rateLimited') : t('portal.verify.badCode'));
       return;
     }
@@ -147,7 +152,7 @@ export function VerifyForm({
             })}{' '}
         {noneLeft
           ? t('portal.verify.noAttemptsLeft')
-          : t('portal.verify.attempts', { used, max: MAX_ATTEMPTS })}
+          : t('portal.verify.attempts', { left, max: MAX_ATTEMPTS })}
       </p>
       {!expired && !noneLeft ? (
         <form onSubmit={complete} className="grid gap-4">

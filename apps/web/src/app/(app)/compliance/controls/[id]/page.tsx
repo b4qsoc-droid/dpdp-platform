@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ApplicabilityBadge, StatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
+import { evidenceTypeLabelKey } from '@/lib/catalogue-labels';
 import {
   APPLICABILITY_LABEL_KEY,
   loadCompliance,
@@ -23,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ControlPage({ params }: { params: Promise<{ id: string }> }) {
-  const { membership } = await requireWorkspace();
+  const { me, membership } = await requireWorkspace();
   const compliance = await loadCompliance();
   const t = await getT();
   if (compliance.state !== 'ready') return null;
@@ -38,6 +39,11 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
     userId ? (names.get(userId) ?? t('common.aTeamMember')) : t('common.unassigned');
   const actor = (type: string) =>
     t.has(`labels.actorType.${type}`) ? t(`labels.actorType.${type}`) : type.toLowerCase();
+  const evidenceType = (type: string) => {
+    const key = evidenceTypeLabelKey(type);
+    return key ? t(key) : type;
+  };
+  const verifiedState = c.status === 'VERIFIED' || c.status === 'EXPIRED';
 
   return (
     <div className="grid gap-6">
@@ -71,7 +77,10 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
             <ul className="list-disc pl-5">
               {c.evidence_criteria.map((e, i) => (
                 <li key={i}>
-                  {e.criterion} <span className="text-muted-foreground">({e.evidence_type})</span>
+                  {e.criterion}{' '}
+                  <span className="text-muted-foreground" data-testid="evidence-type">
+                    ({evidenceType(e.evidence_type)})
+                  </span>
                 </li>
               ))}
             </ul>
@@ -115,6 +124,19 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">
+          {c.status === 'IN_REVIEW' && c.review_submitted_by_id ? (
+            <p data-testid="review-submitted-by">
+              {t('controls.submittedBy', { name: owner(c.review_submitted_by_id) })}
+            </p>
+          ) : null}
+          {verifiedState && c.verified_by_id ? (
+            <p data-testid="verified-by">
+              {t('controls.verifiedBy', { name: owner(c.verified_by_id) })}
+              {c.self_verified ? (
+                <span data-testid="self-verified"> · {t('controls.selfVerified')}</span>
+              ) : null}
+            </p>
+          ) : null}
           {c.gap_description ? <p>{t('controls.gap', { text: c.gap_description })}</p> : null}
           {c.na_rationale ? <p>{t('controls.naRationale', { text: c.na_rationale })}</p> : null}
           <ControlActions
@@ -132,6 +154,8 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
             mayUpdate={roleMay(membership.role, 'update', 'compliance')}
             mayApprove={roleMay(membership.role, 'approve', 'compliance')}
             mayAssign={membership.role !== 'DEPARTMENT_OWNER'}
+            ownSubmission={c.status === 'IN_REVIEW' && c.review_submitted_by_id === me.user.id}
+            approverCount={c.approver_count}
           />
         </CardContent>
       </Card>

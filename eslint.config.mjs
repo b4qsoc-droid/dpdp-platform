@@ -135,6 +135,17 @@ export default tseslint.config(
       ],
     },
   },
+  // D3 governance tests seed synthetic tenants through the owner-role test helpers. Only test
+  // files get this; internal minting, raw Prisma clients and pg stay blocked.
+  {
+    files: ['packages/governance/test/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
+      ],
+    },
+  },
   {
     files: ['packages/database/src/**'],
     rules: {

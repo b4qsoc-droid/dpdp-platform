@@ -249,6 +249,17 @@ attempts with backoff, and exhausted jobs stay in the failed set. `reports` (M34
 built: see `docs/M34-REPORTS-SCAN.md`. The other queues above (`webhooks`, `ledger`) are not built yet.
 Details: `docs/events.md` §6–8.
 
+**D3 governance jobs in `apps/worker` (added by D3, D1 review requested).** Queue `governance`: a
+repeatable nightly fan-out (`GOVERNANCE_CRON`, UTC) lists active tenants (`app_active_tenant_ids()`) and
+adds one job per tenant and kind (`evidence-expiry`, `retention-review`, `vendor-review`; jobId carries the
+UTC day). Each runs the matching `@dpdp/governance` entry point under `withTenantJob` and writes a
+`job_runs` row; a failing tenant is retried alone and does not stop the others. The `reminders` queue also
+carries the D3 reminder kinds (found with `app_governance_reminder_candidates()`): breach initial notice,
+detailed breach report at about 24 h and 6 h left (an hourly scan, `GOVERNANCE_DEADLINE_CRON`, one
+notification per incident and stage), retention review due, vendor review due and finding remediation
+overdue (daily). Recipients are active CLIENT_ADMIN and PRIVACY_OFFICER members; templates carry a
+category and a link only. These jobs create tasks and notifications. They never delete data.
+
 ### 5.5 Object storage
 
 Buckets: `dpdp-quarantine` (uploads land here), `dpdp-evidence`, `dpdp-reports`. All are private.
@@ -387,6 +398,11 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
 - **Control state machine** (`state-machine.ts`): UNKNOWN → GAP/PARTIAL/IN_REVIEW; GAP ↔ PARTIAL; → IN_REVIEW →
   VERIFIED/FAILED; VERIFIED → EXPIRED. Every change is a row in the append-only `control_status_events` (actor, reason).
   VERIFIED, FAILED and EXPIRED need `approve`; VERIFIED also needs valid evidence from the **`EvidencePort`**.
+- **Separation of duties** (product owner decision, 21 Dec 2026): the person who submitted a control for review may not
+  verify it while the workspace has more than one approver (active `CLIENT_ADMIN` + `PRIVACY_OFFICER`; `409
+verifier_must_differ`); with one, self-verification needs `confirm_self_verification: true` and is recorded
+  (`self_verified`, audit metadata `selfVerified`). The trigger `app_guard_control_review` enforces the same rule and
+  records `review_submitted_by_id` / `verified_by_id` from the session user, so a direct update cannot bypass it.
 - **Evidence port.** D3 owns evidence. The engine asks `EvidencePort.validEvidence(db, tenant, controlIds, now)`:
   `InMemoryEvidencePort` for tests; the server's default adapter (`createEvidenceLinksPort`) is a read-only query of
   `evidence_links` → `evidence` (ACCEPTED and unexpired), implementing the rule stated on the `Evidence` model.
@@ -512,7 +528,7 @@ Each is pinned when its step installs it:
 | shadcn (CLI)                                                    | 4.24.1                         | 7     |
 | lucide-react / class-variance-authority / clsx / tailwind-merge | 1.94.0 / 0.7.1 / 2.1.1 / 3.7.3 | 7     |
 | bullmq                                                          | 6.7.15                         | jobs  |
-| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1192.0                       | files |
+| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1191.0                       | files |
 | pino                                                            | 10.4.0                         | 7     |
 | @vitest/coverage-v8                                             | 5.1.2                          | 10    |
 | @playwright/test                                                | 1.66.0                         | 10    |

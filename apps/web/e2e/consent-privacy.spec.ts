@@ -428,7 +428,7 @@ test.describe.serial('consent and privacy screens', () => {
     await principal.getByLabel('The 6-digit code').fill('000000');
     await principal.getByRole('button', { name: 'Verify' }).click();
     await expect(alertBox(principal)).toContainText('not right, or it has expired');
-    await expect(principal.getByTestId('verify-status')).toContainText('1 of 5');
+    await expect(principal.getByTestId('verify-status')).toContainText('4 of 5');
     const code = await waitForPortalCode(principalEmail, seenCodes);
     await principal.getByLabel('The 6-digit code').fill(code);
     await principal.getByRole('button', { name: 'Verify' }).click();
@@ -444,6 +444,24 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(principal.getByTestId('withdraw-receipt')).toContainText('Receipt:');
     await expect(list).toContainText('Withdrawn');
     await expect(principal.getByRole('button', { name: /Withdraw consent/ })).toHaveCount(0);
+  });
+
+  test('the consent ledger: look a subject up by reference, read the events, verify the chain', async ({}, testInfo) => {
+    const shot = screenshotter(admin, testInfo);
+    await admin.goto('/consent/ledger');
+    await admin.getByLabel('Subject reference').fill('nobody-with-this-reference');
+    await admin.getByRole('button', { name: 'Find' }).click();
+    await expect(alertBox(admin)).toContainText('No consent was recorded for that reference');
+    // The Data Principal's consent was recorded under their normalised email (privacy-centre convention).
+    await admin.getByLabel('Subject reference').fill(principalEmail);
+    await admin.getByRole('button', { name: 'Find' }).click();
+    await expect(admin).toHaveURL(/\/consent\/ledger\?subject=/);
+    const rows = admin.getByRole('row');
+    await expect(rows.filter({ hasText: 'Granted' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Withdrawn' })).toHaveCount(1);
+    await admin.getByRole('button', { name: 'Verify chain' }).click();
+    await expect(admin.getByTestId('chain-ok')).toContainText('The chain is intact: 2 events');
+    await shot('33b-consent-ledger');
   });
 
   test('the Data Principal raises requests (and a nominee) and a grievance', async ({}, testInfo) => {

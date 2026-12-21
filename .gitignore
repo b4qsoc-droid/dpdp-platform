@@ -50,3 +50,5 @@ desktop.ini
 examples/test-site/.seed.json
 test-results/
 playwright-report/
+# Written by `next dev`; not part of the repository
+apps/web/AGENTS.md

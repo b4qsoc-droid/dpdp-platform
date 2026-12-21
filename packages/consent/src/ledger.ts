@@ -3,11 +3,13 @@ import { HttpError, defineRoute, notFound, parsePage, toPage } from '@dpdp/auth'
 import { withTenant } from '@dpdp/database';
 import { isUuid } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
+import { z } from 'zod';
+import { subjectRefHash, type ConsentRuntime } from './keyed.js';
 import { iso, requireId } from './util.js';
 
 const READ = { action: 'read', module: 'consent' } as const;
 
-export function ledgerRoutes() {
+export function ledgerRoutes(rt: Pick<ConsentRuntime, 'hasher'>) {
   const subjectEvents = defineRoute({
     method: 'GET',
     path: '/api/v1/consent/subjects/:subject_id/events',
@@ -121,5 +123,72 @@ export function ledgerRoutes() {
     },
   });
 
-  return [subjectEvents, receipt, states];
+  const lookup = defineRoute({
+    method: 'POST',
+    path: '/api/v1/consent/subjects/lookup',
+    auth: 'tenant',
+    permission: READ,
+    body: z
+      .object({
+        subject_ref: z.string().min(1).max(256),
+        ref_type: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9_]{1,31}$/)
+          .default('CLIENT_REF'),
+      })
+      .strict(),
+    handler: async ({ ctx, body }) => {
+      // Hashed exactly as when it was recorded; the raw reference is neither stored nor logged.
+      const refHash = subjectRefHash(rt.hasher, body.subject_ref, body.ref_type);
+      const subject = await withTenant(ctx.db, (db) =>
+        db.subject.findUnique({
+          where: {
+            tenantId_refType_refHash: {
+              tenantId: ctx.tenantId,
+              refType: body.ref_type,
+              refHash,
+            },
+          },
+          select: { id: true, refType: true },
+        }),
+      );
+      if (!subject) throw notFound();
+      const response: Schemas['ConsentSubjectLookup'] = {
+        subject_id: subject.id,
+        ref_type: subject.refType,
+      };
+      return { body: response };
+    },
+  });
+
+  const chain = defineRoute({
+    method: 'GET',
+    path: '/api/v1/consent/subjects/:subject_id/chain',
+    auth: 'tenant',
+    permission: READ,
+    handler: async ({ ctx, params }) => {
+      const subjectId = requireId(params.subject_id);
+      const result = await withTenant(ctx.db, async (db) => {
+        const subject = await db.subject.findFirst({
+          where: { id: subjectId, tenantId: ctx.tenantId },
+          select: { id: true },
+        });
+        if (!subject) throw notFound();
+        // The verifier runs as the caller: RLS applies, so it can only read this workspace's ledger.
+        const [row] = await db.$queryRaw<
+          { ok: boolean; checked: bigint; first_bad_seq: bigint | null }[]
+        >`SELECT * FROM app_verify_consent_chain(${ctx.tenantId}::uuid, ${subjectId}::uuid)`;
+        return row;
+      });
+      const body: Schemas['ConsentChainVerification'] = {
+        subject_id: subjectId,
+        ok: result?.ok ?? false,
+        checked: Number(result?.checked ?? 0),
+        first_bad_seq: result?.first_bad_seq == null ? null : result.first_bad_seq.toString(),
+      };
+      return { body };
+    },
+  });
+
+  return [subjectEvents, receipt, states, lookup, chain];
 }

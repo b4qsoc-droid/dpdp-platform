@@ -229,7 +229,7 @@ export async function CaseActions({
   );
 }
 
-export async function CaseTimeline({ events }: { events: Schemas['CaseEvent'][] }) {
+export async function CaseTimeline({ events }: { events: Schemas['PrivacyCaseEvent'][] }) {
   const t = await getT();
   return (
     <Card>

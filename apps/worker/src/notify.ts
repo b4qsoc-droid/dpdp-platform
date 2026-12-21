@@ -70,3 +70,20 @@ export async function clientAdminIds(db: TenantDb, ctx: TenantContext): Promise<
   });
   return rows.map((r) => r.userId);
 }
+
+/**
+ * Active CLIENT_ADMINs and PRIVACY_OFFICERs of the current tenant: the people who act on governance
+ * reminders (incidents, retention, vendors, findings). Ids only.
+ */
+export async function governanceRecipientIds(db: TenantDb, ctx: TenantContext): Promise<string[]> {
+  const rows = await db.membership.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      role: { in: ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] },
+      status: 'ACTIVE',
+    },
+    select: { userId: true },
+    orderBy: { id: 'asc' },
+  });
+  return [...new Set(rows.map((r) => r.userId))];
+}

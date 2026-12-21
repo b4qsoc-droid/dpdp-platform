@@ -9,6 +9,8 @@ export const QUEUES = {
   delivery: 'notification-delivery',
   /** The daily reminder scan (repeatable). */
   reminders: 'reminders',
+  /** Nightly D3 governance jobs: one fan-out job, then one job per tenant and kind. */
+  governance: 'governance',
   /** One job per report, id = report id (M34). */
   reports: 'reports',
   /** Malware scanning of uploads: the sweep and one job per file. */
@@ -16,6 +18,17 @@ export const QUEUES = {
   /** One job per webhook delivery attempt (M32). */
   webhooks: 'webhook-delivery',
 } as const;
+
+/** The per-tenant governance jobs (job name = kind). Each calls one entry point in @dpdp/governance. */
+export const GOVERNANCE_JOB_KINDS = [
+  'evidence-expiry',
+  'retention-review',
+  'vendor-review',
+] as const;
+export type GovernanceJobKind = (typeof GOVERNANCE_JOB_KINDS)[number];
+
+/** Per-tenant governance job payload: tenant id and trace ids only. */
+export type GovernanceJobData = TenantJobPayload;
 
 /** The only fields a tenant job carries: ids and the event type. Never an address or a name. */
 export interface EventJobData extends TenantJobPayload {
@@ -48,6 +61,7 @@ export interface Queues {
   events: Queue<EventJobData>;
   delivery: Queue<DeliveryJobData>;
   reminders: Queue;
+  governance: Queue;
   reports: Queue<ReportJobData>;
   files: Queue<FileScanJobData>;
   webhooks: Queue<WebhookJobData>;
@@ -73,6 +87,23 @@ export function deliveryJobOptions(env: WorkerEnv, notificationId: string): Jobs
     jobId: notificationId,
     attempts: env.DELIVERY_ATTEMPTS,
     backoff: { type: 'exponential', delay: env.DELIVERY_BACKOFF_MS },
+    removeOnComplete: KEEP_COMPLETED,
+    removeOnFail: false,
+  };
+}
+
+export function governanceJobOptions(
+  env: WorkerEnv,
+  kind: GovernanceJobKind,
+  tenantId: string,
+  day: string,
+): JobsOptions {
+  return {
+    // One job per kind, tenant and UTC day: a second fan-out the same day adds nothing. (BullMQ ids
+    // cannot contain ':'.)
+    jobId: `${kind}-${tenantId}-${day}`,
+    attempts: env.GOVERNANCE_ATTEMPTS,
+    backoff: { type: 'exponential', delay: env.GOVERNANCE_BACKOFF_MS },
     removeOnComplete: KEEP_COMPLETED,
     removeOnFail: false,
   };
@@ -105,6 +136,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
   const events = new Queue<EventJobData>(QUEUES.events, opts);
   const delivery = new Queue<DeliveryJobData>(QUEUES.delivery, opts);
   const reminders = new Queue(QUEUES.reminders, opts);
+  const governance = new Queue(QUEUES.governance, opts);
   const reports = new Queue<ReportJobData>(QUEUES.reports, opts);
   const files = new Queue<FileScanJobData>(QUEUES.files, opts);
   const webhooks = new Queue<WebhookJobData>(QUEUES.webhooks, opts);
@@ -112,6 +144,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
     events,
     delivery,
     reminders,
+    governance,
     reports,
     files,
     webhooks,
@@ -120,6 +153,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
         events.close(),
         delivery.close(),
         reminders.close(),
+        governance.close(),
         reports.close(),
         files.close(),
         webhooks.close(),

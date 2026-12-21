@@ -20,6 +20,7 @@ const config: NextConfig = {
     '@dpdp/consent',
     '@dpdp/crypto',
     '@dpdp/database',
+    '@dpdp/governance',
     '@dpdp/privacy',
     '@dpdp/webhooks',
     '@dpdp/i18n',

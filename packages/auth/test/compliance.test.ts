@@ -165,7 +165,14 @@ const move = async (a: Actor, id: string, status: string, reason = 'synthetic re
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body;
 };
-/** Drives a control to VERIFIED with evidence from the in-memory fake. */
+/** The submitter verifies in a one-approver workspace: allowed only with the explicit confirmation. */
+const selfVerify = async (a: Actor, id: string, reason = 'evidence reviewed') => {
+  const r = await patch(a, id, { status: 'VERIFIED', reason, confirm_self_verification: true });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  expect(r.body.self_verified).toBe(true);
+  return r.body as Schemas['ComplianceControlDetail'];
+};
+/** Drives a control to VERIFIED with evidence from the in-memory fake (one-approver workspace). */
 async function verify(
   a: Actor,
   tenantId: string,
@@ -175,7 +182,7 @@ async function verify(
   evidence.link(tenantId, c.id, { evidenceId: crypto.randomUUID(), expiresAt });
   if (c.status === 'UNKNOWN') await move(a, c.id, 'GAP');
   await move(a, c.id, 'IN_REVIEW');
-  return move(a, c.id, 'VERIFIED', 'evidence reviewed');
+  return selfVerify(a, c.id);
 }
 const readiness = async (a: Actor) => {
   const r = await call<Schemas['Readiness']>(a, 'GET', '/api/v1/readiness');
@@ -734,7 +741,12 @@ describe('control state machine (M36)', () => {
     expect(code(await patch(consultant, c1.id, { status: 'VERIFIED', reason: 'x' }))).toBe(
       'approval_required',
     );
-    const ok = await move(ws.admin, c1.id, 'VERIFIED', 'evidence reviewed');
+    // The admin submitted it and is the only approver: everything else passes, so the
+    // confirmation is asked last.
+    expect(code(await patch(ws.admin, c1.id, { status: 'VERIFIED', reason: 'x' }))).toBe(
+      'self_verification_unconfirmed',
+    );
+    const ok = await selfVerify(ws.admin, c1.id);
     expect(ok.status).toBe('VERIFIED');
     expect(ok.verified_at).not.toBeNull();
     expect(Math.abs(new Date(ok.expires_at!).getTime() - (Date.now() + 10 * DAY))).toBeLessThan(
@@ -1052,7 +1064,7 @@ describe('readiness (M40, T10)', () => {
     // It stays blocked in review... and unblocks only by re-verification.
     await move(ws.admin, c2!.id, 'IN_REVIEW');
     expect((await readiness(ws.admin)).ready_for_final_assessment).toBe(false);
-    await move(ws.admin, c2!.id, 'VERIFIED', 'evidence reviewed');
+    await selfVerify(ws.admin, c2!.id);
     expect((await readiness(ws.admin)).ready_for_final_assessment).toBe(true);
 
     // An expired mandatory control blocks too.
@@ -1279,5 +1291,141 @@ describe('tenant isolation (404) and roles', () => {
     const sel = await selectTenant(operator.browser, ws.tenantId);
     expect(sel.status).toBeGreaterThanOrEqual(400);
     expect((await call(operator, 'GET', '/api/v1/controls')).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+// ---- Separation of duties on verification ---------------------------------------------------
+
+describe('control separation of duties (product owner decision, 21 Dec 2026)', () => {
+  /** A started assessment with TEST-CTL-1 in review (evidence on file), submitted by `submitter`. */
+  async function inReview(ws: Workspace, submitter: Actor) {
+    const cat = await publishedCatalogue();
+    const a = await start(ws.admin, cat.id);
+    const c1 = byCode(await controls(ws.admin), 'TEST-CTL-1');
+    evidence.link(ws.tenantId, c1.id, { evidenceId: crypto.randomUUID(), expiresAt: null });
+    const detail = await move(submitter, c1.id, 'IN_REVIEW', 'synthetic: submitted for review');
+    return { a, c1, detail: detail as Schemas['ComplianceControlDetail'] };
+  }
+  const lastStatusAudit = (tenantId: string, controlId: string) =>
+    owner.auditEvent.findFirstOrThrow({
+      where: { tenantId, targetId: controlId, action: 'control.status_changed' },
+      orderBy: { seq: 'desc' },
+    });
+
+  it('with two approvers the submitter is refused, even when confirming; another approver verifies', async () => {
+    const ws = await workspace();
+    const po = await ws.as('PRIVACY_OFFICER');
+    const { c1, detail } = await inReview(ws, ws.admin);
+    expect(detail.review_submitted_by_id).toBe(ws.admin.userId);
+    expect(detail.approver_count).toBe(2);
+
+    for (const body of [
+      { status: 'VERIFIED', reason: 'x' },
+      { status: 'VERIFIED', reason: 'x', confirm_self_verification: true },
+    ]) {
+      const refused = await patch(ws.admin, c1.id, body);
+      expect(refused.status).toBe(409);
+      expect(code(refused)).toBe('verifier_must_differ');
+    }
+    expect((await owner.control.findUniqueOrThrow({ where: { id: c1.id } })).status).toBe(
+      'IN_REVIEW',
+    );
+
+    const ok = await move(po, c1.id, 'VERIFIED', 'evidence reviewed');
+    expect(ok).toMatchObject({
+      status: 'VERIFIED',
+      review_submitted_by_id: ws.admin.userId,
+      verified_by_id: po.userId,
+      self_verified: false,
+    });
+    expect(await owner.control.findUniqueOrThrow({ where: { id: c1.id } })).toMatchObject({
+      reviewSubmittedById: ws.admin.userId,
+      verifiedById: po.userId,
+      selfVerified: false,
+    });
+    const audit = await lastStatusAudit(ws.tenantId, c1.id);
+    expect(audit.actorId).toBe(po.userId);
+    expect(audit.metadata).toMatchObject({ toStatus: 'VERIFIED', selfVerified: false });
+  });
+
+  it('a second client admin counts as an approver as well', async () => {
+    const ws = await workspace();
+    const admin2 = await ws.as('CLIENT_ADMIN');
+    const { c1 } = await inReview(ws, ws.admin);
+    expect(code(await patch(ws.admin, c1.id, { status: 'VERIFIED', reason: 'x' }))).toBe(
+      'verifier_must_differ',
+    );
+    expect((await move(admin2, c1.id, 'VERIFIED')).verified_by_id).toBe(admin2.userId);
+  });
+
+  it('in a one-approver workspace the submitter verifies only with the confirmation, recorded as self-verification', async () => {
+    const ws = await workspace();
+    await ws.as('CONSULTANT'); // contributes, never approves: still one approver
+    const { c1, detail } = await inReview(ws, ws.admin);
+    expect(detail.approver_count).toBe(1);
+
+    expect(code(await patch(ws.admin, c1.id, { status: 'VERIFIED', reason: 'x' }))).toBe(
+      'self_verification_unconfirmed',
+    );
+    expect((await owner.control.findUniqueOrThrow({ where: { id: c1.id } })).status).toBe(
+      'IN_REVIEW',
+    );
+    const ok = await selfVerify(ws.admin, c1.id);
+    expect(ok).toMatchObject({
+      review_submitted_by_id: ws.admin.userId,
+      verified_by_id: ws.admin.userId,
+      self_verified: true,
+    });
+    expect((await owner.control.findUniqueOrThrow({ where: { id: c1.id } })).selfVerified).toBe(
+      true,
+    );
+    expect((await lastStatusAudit(ws.tenantId, c1.id)).metadata).toMatchObject({
+      toStatus: 'VERIFIED',
+      selfVerified: true,
+    });
+  });
+
+  it("someone else's submission needs no confirmation and is not self-verification", async () => {
+    const ws = await workspace();
+    const consultant = await ws.as('CONSULTANT');
+    const { a } = await inReview(ws, ws.admin);
+    await answer(ws.admin, a.id, { 'TEST-Q-1': true });
+    const c2 = byCode(await controls(ws.admin), 'TEST-CTL-2');
+    evidence.link(ws.tenantId, c2.id, { evidenceId: crypto.randomUUID(), expiresAt: null });
+    expect((await move(consultant, c2.id, 'IN_REVIEW')).review_submitted_by_id).toBe(
+      consultant.userId,
+    );
+    // A confirmation sent anyway is ignored: the admin did not submit it.
+    const ok = await patch(ws.admin, c2.id, {
+      status: 'VERIFIED',
+      reason: 'x',
+      confirm_self_verification: true,
+    });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body).toMatchObject({ verified_by_id: ws.admin.userId, self_verified: false });
+  });
+
+  it('the confirmation goes only with VERIFIED; back in review the verifier is cleared and the new submitter recorded', async () => {
+    const ws = await workspace();
+    const po = await ws.as('PRIVACY_OFFICER');
+    const { c1 } = await inReview(ws, ws.admin);
+    for (const body of [
+      { confirm_self_verification: true },
+      { status: 'FAILED', reason: 'x', confirm_self_verification: true },
+    ]) {
+      expect((await patch(po, c1.id, body)).status).toBe(400);
+    }
+    await move(po, c1.id, 'VERIFIED');
+    // Re-review by the privacy officer: they are now the submitter and may not verify it themselves.
+    const back = await move(po, c1.id, 'IN_REVIEW', 'synthetic: review again');
+    expect(back).toMatchObject({
+      review_submitted_by_id: po.userId,
+      verified_by_id: null,
+      self_verified: false,
+    });
+    expect(code(await patch(po, c1.id, { status: 'VERIFIED', reason: 'x' }))).toBe(
+      'verifier_must_differ',
+    );
+    expect((await move(ws.admin, c1.id, 'VERIFIED')).verified_by_id).toBe(ws.admin.userId);
   });
 });

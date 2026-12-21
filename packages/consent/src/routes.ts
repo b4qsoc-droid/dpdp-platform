@@ -53,6 +53,6 @@ export function createConsentRoutes(options: ConsentRoutesOptions): RouteDefinit
       hasher,
       cipher: getCipher,
     }),
-    ...ledgerRoutes(),
+    ...ledgerRoutes({ hasher }),
   ];
 }

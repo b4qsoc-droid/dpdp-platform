@@ -4,7 +4,12 @@
  * a workspace with a plan, members of any role, and a synthetic assessment inserted as the owner role.
  */
 import { randomBytes } from 'node:crypto';
-import { seedMembership, seedTenant, type OwnerClient } from '@dpdp/database/test-support';
+import {
+  seedMembership,
+  seedTenant,
+  seedVerifiedControl,
+  type OwnerClient,
+} from '@dpdp/database/test-support';
 import { expect } from 'vitest';
 import type { AuthServer } from '../../src/server.js';
 import { MODULES } from '../../src/rbac.js';
@@ -32,8 +37,13 @@ export const call = async <T = any>(
   method: string,
   path: string,
   body?: unknown,
+  headers?: Record<string, string>,
 ): Promise<Res<T>> => {
-  const res = await a.browser.fetch(path, { method, ...(body === undefined ? {} : { body }) });
+  const res = await a.browser.fetch(path, {
+    method,
+    ...(body === undefined ? {} : { body }),
+    ...(headers ? { headers } : {}),
+  });
   const text = await res.text();
   return { status: res.status, body: (text ? JSON.parse(text) : null) as T };
 };
@@ -168,11 +178,16 @@ export async function seedAssessment(
         assessmentId: assessment.id,
         controlDefinitionId: defs[i]!,
         applicability: 'APPLICABLE',
-        status: status as never,
-        ...(status === 'VERIFIED' ? { verifiedAt: new Date('2026-12-01T00:00:00.000Z') } : {}),
+        // A control cannot be created VERIFIED (database guard): it is verified below, through review.
+        status: (status === 'VERIFIED' ? 'IN_REVIEW' : status) as never,
         ...(controlOwner && i === 0 ? { ownerUserId: controlOwner } : {}),
       },
     });
+    if (status === 'VERIFIED') {
+      await seedVerifiedControl(owner, c.id, userId, {
+        verifiedAt: new Date('2026-12-01T00:00:00.000Z'),
+      });
+    }
     controls.push(c.id);
   }
   return {
