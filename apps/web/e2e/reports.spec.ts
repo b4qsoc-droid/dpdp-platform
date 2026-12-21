@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BASE_URL } from './env';
-import { seedMembership, seedTenant } from '@dpdp/database/test-support';
+import { seedMembership, seedTenant, seedVerifiedControl } from '@dpdp/database/test-support';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createVerifiedUser,
@@ -139,16 +139,17 @@ test.describe.serial('dashboard and reports', () => {
       },
     });
     for (const [i, status] of statuses.entries()) {
-      await owner.control.create({
+      // A control is verified only through review (the database records who verified it).
+      const control = await owner.control.create({
         data: {
           tenantId,
           assessmentId: assessment.id,
           controlDefinitionId: defs[i]!,
           applicability: 'APPLICABLE',
-          status,
-          ...(status === 'VERIFIED' ? { verifiedAt: new Date() } : {}),
+          status: status === 'VERIFIED' ? 'IN_REVIEW' : status,
         },
       });
+      if (status === 'VERIFIED') await seedVerifiedControl(owner, control.id, adminId);
     }
     const task = (title: string, dueAt: Date | null) =>
       owner.task.create({ data: { tenantId, title, dueAt, createdById: adminId } });

@@ -6,6 +6,7 @@ import {
   seedPlatformStaff,
   seedTenant,
   seedUser,
+  seedVerifiedControl,
   type OwnerClient,
 } from '@dpdp/database/test-support';
 import type { Queue } from 'bullmq';
@@ -243,7 +244,8 @@ export async function seedAssessment(
   owner: OwnerClient,
   tenantId: string,
   userId: string,
-  statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED' | 'EXPIRED')[],
+  // Not EXPIRED: a control reaches EXPIRED only from a real verification (database guard).
+  statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED')[],
 ): Promise<SeededAssessment> {
   const s = randomBytes(3).toString('hex');
   const framework = await owner.regulatoryFramework.create({
@@ -297,10 +299,11 @@ export async function seedAssessment(
         assessmentId: assessment.id,
         controlDefinitionId: definitions[i]!,
         applicability: 'APPLICABLE',
-        status,
-        ...(status === 'VERIFIED' ? { verifiedAt: new Date() } : {}),
+        // A control cannot be created VERIFIED (database guard): it is verified below, through review.
+        status: status === 'VERIFIED' ? 'IN_REVIEW' : status,
       },
     });
+    if (status === 'VERIFIED') await seedVerifiedControl(owner, control.id, userId);
     controls.push({ id: control.id, code: `TEST-CTL-${i + 1}` });
   }
   return {

@@ -1,7 +1,7 @@
 'use client';
 
 import type { Schemas } from '@dpdp/shared-types';
-import { Alert, Button, Input, Select, Textarea } from '@dpdp/ui';
+import { Alert, Button, Checkbox, Input, Label, Select, Textarea } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Field } from '@/components/field';
@@ -29,12 +29,25 @@ export function ControlActions(props: {
   mayUpdate: boolean;
   mayApprove: boolean;
   mayAssign: boolean;
+  /** The signed-in person submitted this control for review (it is IN_REVIEW). */
+  ownSubmission: boolean;
+  /** Active client admins and privacy officers. Presentation only: the API and the database enforce it. */
+  approverCount: number;
 }) {
   const t = useT();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [chosenStatus, setNextStatus] = useState(props.allowed[0]?.value ?? '');
+  // After a change the allowed moves are different: fall back to the first one still offered.
+  const nextStatus = props.allowed.some((o) => o.value === chosenStatus)
+    ? chosenStatus
+    : (props.allowed[0]?.value ?? '');
+  const [confirmSelf, setConfirmSelf] = useState(false);
+  const verifying = nextStatus === 'VERIFIED';
+  const mustDiffer = verifying && props.ownSubmission && props.approverCount > 1;
+  const needsSelfConfirm = verifying && props.ownSubmission && props.approverCount <= 1;
   const url = `/api/v1/controls/${props.controlId}`;
 
   async function run(
@@ -65,9 +78,16 @@ export function ControlActions(props: {
     void run(
       'PATCH',
       url,
-      { status: String(form.get('status')), reason: String(form.get('reason')).trim() },
+      {
+        status: String(form.get('status')),
+        reason: String(form.get('reason')).trim(),
+        ...(needsSelfConfirm ? { confirm_self_verification: true } : {}),
+      },
       t('controlActions.statusUpdated'),
-      () => formElement.reset(),
+      () => {
+        formElement.reset();
+        setConfirmSelf(false);
+      },
     );
   }
 
@@ -116,7 +136,12 @@ export function ControlActions(props: {
         <form onSubmit={onStatus} className="grid gap-3 sm:max-w-lg" data-testid="status-form">
           <h3 className="font-medium">{t('controlActions.changeStatus')}</h3>
           <Field id="new-status" label={t('controlActions.newStatus')}>
-            <Select id="new-status" name="status">
+            <Select
+              id="new-status"
+              name="status"
+              value={nextStatus}
+              onChange={(e) => setNextStatus(e.target.value)}
+            >
               {props.allowed.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -131,8 +156,33 @@ export function ControlActions(props: {
           >
             <Textarea id="status-reason" name="reason" required maxLength={1000} />
           </Field>
+          <p className="text-xs text-muted-foreground" data-testid="separation-rule">
+            {t('controlActions.separationRule')}
+          </p>
+          {mustDiffer ? (
+            <Alert variant="warning" data-testid="verifier-must-differ">
+              {t('controlActions.mustDifferNote')}
+            </Alert>
+          ) : null}
+          {needsSelfConfirm ? (
+            <div className="flex items-start gap-2 text-sm">
+              <Checkbox
+                id="confirm-self-verification"
+                checked={confirmSelf}
+                onChange={(e) => setConfirmSelf(e.target.checked)}
+                data-testid="confirm-self-verification"
+              />
+              <Label htmlFor="confirm-self-verification" className="font-normal">
+                {t('controlActions.confirmSelf')}
+              </Label>
+            </div>
+          ) : null}
           <div>
-            <Button type="submit" disabled={busy}>
+            <Button
+              type="submit"
+              disabled={busy || mustDiffer || (needsSelfConfirm && !confirmSelf)}
+              data-testid="update-status"
+            >
               {t('controlActions.updateStatus')}
             </Button>
           </div>

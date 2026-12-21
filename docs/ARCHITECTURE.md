@@ -387,6 +387,11 @@ M40 (readiness), on the existing `30-compliance` schema. It contains **no statut
 - **Control state machine** (`state-machine.ts`): UNKNOWN → GAP/PARTIAL/IN_REVIEW; GAP ↔ PARTIAL; → IN_REVIEW →
   VERIFIED/FAILED; VERIFIED → EXPIRED. Every change is a row in the append-only `control_status_events` (actor, reason).
   VERIFIED, FAILED and EXPIRED need `approve`; VERIFIED also needs valid evidence from the **`EvidencePort`**.
+- **Separation of duties** (product owner decision, 21 Dec 2026): the person who submitted a control for review may not
+  verify it while the workspace has more than one approver (active `CLIENT_ADMIN` + `PRIVACY_OFFICER`; `409
+verifier_must_differ`); with one, self-verification needs `confirm_self_verification: true` and is recorded
+  (`self_verified`, audit metadata `selfVerified`). The trigger `app_guard_control_review` enforces the same rule and
+  records `review_submitted_by_id` / `verified_by_id` from the session user, so a direct update cannot bypass it.
 - **Evidence port.** D3 owns evidence. The engine asks `EvidencePort.validEvidence(db, tenant, controlIds, now)`:
   `InMemoryEvidencePort` for tests; the server's default adapter (`createEvidenceLinksPort`) is a read-only query of
   `evidence_links` → `evidence` (ACCEPTED and unexpired), implementing the rule stated on the `Evidence` model.

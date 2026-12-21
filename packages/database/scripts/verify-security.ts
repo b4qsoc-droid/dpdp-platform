@@ -928,6 +928,74 @@ async function catalogueChecks(owner: pg.Client): Promise<void> {
       (await expectError(owner, () => insertAssessment(draft.rows[0]!.id))) !== null &&
         (await expectError(owner, () => insertAssessment(versionId))) === null,
     );
+
+    // Control separation of duties (trg_controls_review_guard). The trigger reads the session user
+    // (app.user_id), which is set here as withTenant sets it, inside this rolled-back transaction.
+    const tenantId = tenant.rows[0]!.id;
+    const adminId = user.rows[0]!.id;
+    const officer = await owner.query<{ id: string }>(
+      `INSERT INTO users (id, name, email, email_verified, created_at, updated_at)
+       VALUES (uuidv7(), 'Synthetic', $1, true, now(), now()) RETURNING id`,
+      [`verify-officer-${randomBytes(4).toString('hex')}@example.invalid`],
+    );
+    const officerId = officer.rows[0]!.id;
+    for (const [userId, role] of [
+      [adminId, 'CLIENT_ADMIN'],
+      [officerId, 'PRIVACY_OFFICER'],
+    ]) {
+      await owner.query(
+        `INSERT INTO memberships (id, tenant_id, user_id, role, status, updated_at)
+         VALUES (uuidv7(), $1, $2, $3, 'ACTIVE', now())`,
+        [tenantId, userId, role],
+      );
+    }
+    const assessment = await owner.query<{ id: string }>(
+      `SELECT id FROM assessments WHERE tenant_id = $1 AND catalogue_version_id = $2`,
+      [tenantId, versionId],
+    );
+    const definition = await owner.query<{ id: string }>(
+      `SELECT id FROM control_definitions WHERE catalogue_version_id = $1 AND code = 'TEST-CTL-1'`,
+      [versionId],
+    );
+    const insertControl = (status: string) =>
+      owner.query<{ id: string }>(
+        `INSERT INTO controls (id, tenant_id, assessment_id, control_definition_id, applicability, status, verified_at, updated_at)
+         VALUES (uuidv7(), $1, $2, $3, 'APPLICABLE', $4::text::"ControlStatus", CASE WHEN $4::text = 'VERIFIED' THEN now() END, now())
+         RETURNING id`,
+        [tenantId, assessment.rows[0]!.id, definition.rows[0]!.id, status],
+      );
+    const asUser = (userId: string) =>
+      owner.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+    const setStatus = (id: string, status: string) =>
+      owner.query(
+        `UPDATE controls SET status = $2::text::"ControlStatus", verified_at = CASE WHEN $2::text = 'VERIFIED' THEN now() END WHERE id = $1`,
+        [id, status],
+      );
+    check(
+      'D6 a control cannot be created VERIFIED: it is verified only through review',
+      (await expectError(owner, () => insertControl('VERIFIED'))) !== null,
+    );
+    const control = (await insertControl('UNKNOWN')).rows[0]!.id;
+    await asUser(adminId);
+    await setStatus(control, 'IN_REVIEW');
+    check(
+      'D7 with two approvers the person who submitted a control cannot verify it (direct UPDATE)',
+      (await expectError(owner, () => setStatus(control, 'VERIFIED'))) !== null,
+    );
+    await asUser(officerId);
+    const verifiedByOther =
+      (await expectError(owner, () => setStatus(control, 'VERIFIED'))) === null;
+    const recorded = await owner.query<{ s: string; v: string; self: boolean }>(
+      `SELECT review_submitted_by_id AS s, verified_by_id AS v, self_verified AS self FROM controls WHERE id = $1`,
+      [control],
+    );
+    check(
+      'D8 another approver verifies it; the database records who submitted and who verified',
+      verifiedByOther &&
+        recorded.rows[0]?.s === adminId &&
+        recorded.rows[0]?.v === officerId &&
+        recorded.rows[0]?.self === false,
+    );
   } finally {
     await owner.query('ROLLBACK');
   }

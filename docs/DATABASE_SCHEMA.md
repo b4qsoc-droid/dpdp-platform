@@ -218,7 +218,7 @@ Append-only for `dpdp_app`: `audit_events`, `consent_events`, `consent_receipts`
 | Purpose version    | DRAFT → PENDING_APPROVAL → APPROVED → RETIRED                                                                                                   | approval fields required. APPROVED can only be retired. LEGITIMATE_USE needs an S7 clause and rationale.                                                                                                                                                          |
 | Privacy request    | RECEIVED → IDENTITY_PENDING → VERIFIED → ASSIGNED → IN_PROGRESS → ACTION_APPROVED / REFUSED → RESPONDED → CLOSED (reopen/escalate with history) | REFUSED needs `refusal_reason`. Transitions are enforced in `packages/privacy`.                                                                                                                                                                                   |
 | Grievance          | RECEIVED → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED; ESCALATED                                                                                | `grievance_sla_days` 1–90                                                                                                                                                                                                                                         |
-| Control            | UNKNOWN → GAP/PARTIAL → IN_REVIEW → VERIFIED / FAILED / EXPIRED; applicability UNDETERMINED / APPLICABLE / N/A proposed / N/A approved          | VERIFIED needs `verified_at`. Approved N/A needs rationale + approver.                                                                                                                                                                                            |
+| Control            | UNKNOWN → GAP/PARTIAL → IN_REVIEW → VERIFIED / FAILED / EXPIRED; applicability UNDETERMINED / APPLICABLE / N/A proposed / N/A approved          | VERIFIED needs `verified_at`. Verifier ≠ submitter when the workspace has 2+ approvers; `self_verified` only when they are the same (`app_guard_control_review`). Approved N/A needs rationale + approver.                                                        |
 | Readiness          | computed snapshot                                                                                                                               | `ready_for_final_assessment` impossible while `open_mandatory_count > 0`. Score 0–100.                                                                                                                                                                            |
 | Evidence           | SUBMITTED → IN_REVIEW → ACCEPTED / REJECTED → EXPIRED / SUPERSEDED                                                                              | provenance immutable. Reviewer ≠ submitter. Must have a file, a URL, or be a system record/attestation.                                                                                                                                                           |
 | Deletion task      | PENDING_REVIEW → (BLOCKED_BY_HOLD / AWAITING_ADVANCE_NOTICE) → APPROVED → IN_PROGRESS → COMPLETED / FAILED / CANCELLED                          | approval before execution. Executor + time on completion. A hold reference when blocked.                                                                                                                                                                          |
@@ -239,6 +239,17 @@ tenant (generated tasks are idempotent); trigger `app_guard_catalogue_version` o
 `app_guard_assessment_catalogue`, which lets an assessment pin only an APPROVED version. Deleting a DRAFT removes its
 requirement links first, because the content guard finds a link's version through its control. Checks D1–D5 of
 `db:verify-security` and `packages/database/test/compliance-guards.test.ts` cover them.
+
+**Control separation of duties (migration `20261223090000_control_separation_of_duties`).** `controls` gains
+`review_submitted_by_id`, `verified_by_id` (users, no FK, like `na_approved_by_id`) and `self_verified`, backfilled from
+`control_status_events`. CHECKs: `self_verified` only when the verifier is the submitter, and a verifier only on a
+VERIFIED or EXPIRED row. Trigger `app_guard_control_review` (`SECURITY DEFINER`, so it counts every approver whatever
+the caller's RLS) records both people from the session user (`app.user_id`) and never takes them from the caller:
+moving to IN_REVIEW records the submitter (the system keeps the last one) and clears the verifier; moving to VERIFIED
+needs a session user, who must differ from the submitter while the workspace has two or more ACTIVE `CLIENT_ADMIN` /
+`PRIVACY_OFFICER` memberships (`verifier_must_differ`), and with one approver must set `self_verified`
+(`self_verification_unconfirmed`); EXPIRED keeps the verifier; a control cannot be created VERIFIED or EXPIRED. Checks
+D6–D8 of `db:verify-security` and `packages/database/test/control-review-guard.test.ts` cover it.
 
 **Documents and languages (migration `20261222090000_documents_and_languages`, M28/M35).** `document_versions` gains
 `template_version_id` (FK to the global template version it was generated from; `ON DELETE RESTRICT`), `submitted_at/_by_id`,

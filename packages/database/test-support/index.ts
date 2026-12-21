@@ -13,5 +13,6 @@ export {
   seedSubscription,
   seedTenant,
   seedUser,
+  seedVerifiedControl,
   type OwnerClient,
 } from './seed.js';
