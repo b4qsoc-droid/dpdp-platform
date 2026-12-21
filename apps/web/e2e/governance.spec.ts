@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Governance in the browser (M17 data inventory, M20 RoPA, M29 evidence, M38 evidence review):
  * a client admin adds an asset, imports a CSV file that has one bad row (refused, nothing stored),
  * then a good one; builds a RoPA record and exports it; uploads evidence straight to storage, where
@@ -330,13 +330,23 @@ test.describe.serial('governance', () => {
     for (const [status, reason] of [
       ['GAP', 'Synthetic reason: nothing yet.'],
       ['IN_REVIEW', 'Synthetic reason: ready.'],
-      ['VERIFIED', 'Synthetic reason: evidence accepted.'],
     ] as const) {
       await admin.getByLabel('New status').selectOption(status);
       await admin.getByLabel('Reason').fill(reason);
       await admin.getByRole('button', { name: 'Update status' }).click();
       await expect(admin.getByText('Status updated.')).toBeVisible();
     }
+    // Separation of duties (21 Dec 2026): the workspace has two approvers, so the admin who submitted the
+    // control cannot verify it. The second approver (the reviewer) does.
+    await reviewer.goto('/compliance/controls');
+    await reviewer
+      .getByTestId('control-TEST-CTL-1')
+      .getByRole('link', { name: 'TEST-CTL-1' })
+      .click();
+    await reviewer.getByLabel('New status').selectOption('VERIFIED');
+    await reviewer.getByLabel('Reason').fill('Synthetic reason: evidence accepted.');
+    await reviewer.getByRole('button', { name: 'Update status' }).click();
+    await expect(reviewer.getByText('Status updated.')).toBeVisible();
     await admin.goto('/compliance/readiness');
     await expect(admin.getByTestId('readiness-counts')).toContainText('1 verified of');
   });
