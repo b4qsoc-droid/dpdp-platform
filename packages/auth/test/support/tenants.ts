@@ -37,8 +37,13 @@ export const call = async <T = any>(
   method: string,
   path: string,
   body?: unknown,
+  headers?: Record<string, string>,
 ): Promise<Res<T>> => {
-  const res = await a.browser.fetch(path, { method, ...(body === undefined ? {} : { body }) });
+  const res = await a.browser.fetch(path, {
+    method,
+    ...(body === undefined ? {} : { body }),
+    ...(headers ? { headers } : {}),
+  });
   const text = await res.text();
   return { status: res.status, body: (text ? JSON.parse(text) : null) as T };
 };

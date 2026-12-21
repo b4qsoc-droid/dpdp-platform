@@ -84,8 +84,11 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env}
       AWS_DEFAULT_REGION: ${S3_REGION:-ap-south-1}
       BUCKETS: ${S3_BUCKET_EVIDENCE} ${S3_BUCKET_QUARANTINE} ${S3_BUCKET_REPORTS}
-      QUARANTINE: ${S3_BUCKET_QUARANTINE}
-      APP_ORIGIN: ${APP_BASE_URL:-http://localhost:3000}
+      # Evidence files go from the browser straight to the quarantine bucket with a signed PUT URL,
+      # a cross-origin request: the bucket must allow PUT from the application's origin (and the
+      # end-to-end test server's). Production: set the same rule on the managed bucket.
+      QUARANTINE_BUCKET: ${S3_BUCKET_QUARANTINE}
+      UPLOAD_ORIGINS: ${APP_BASE_URL:-http://localhost:3000} http://localhost:13100
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
@@ -98,13 +101,11 @@ services:
             echo "bucket $$b created"
           fi
         done
-        # Browser uploads (M28 documents) PUT to signed URLs in the quarantine bucket from the app's origin.
-        printf '{"CORSRules":[{"AllowedOrigins":["%s"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}' "$$APP_ORIGIN" > /tmp/cors.json
-        if aws --endpoint-url http://objectstore:9000 s3api put-bucket-cors --bucket "$$QUARANTINE" --cors-configuration file:///tmp/cors.json; then
-          echo "CORS set on $$QUARANTINE"
-        else
-          echo "WARNING: could not set CORS on $$QUARANTINE; browser uploads will fail"
-        fi
+        origins=""
+        for o in $$UPLOAD_ORIGINS; do origins="$${origins:+$$origins,}\"$$o\""; done
+        aws --endpoint-url http://objectstore:9000 s3api put-bucket-cors --bucket "$$QUARANTINE_BUCKET" \
+          --cors-configuration "{\"CORSRules\":[{\"AllowedOrigins\":[$$origins],\"AllowedMethods\":[\"PUT\"],\"AllowedHeaders\":[\"*\"],\"MaxAgeSeconds\":600}]}"
+        echo "upload CORS set on $$QUARANTINE_BUCKET"
     restart: 'no'
 
   mailpit:

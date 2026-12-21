@@ -45,3 +45,6 @@ desktop.ini
 /local-data/
 *.dump
 *.sql.gz
+
+# Written by `next dev`; not part of the repository
+apps/web/AGENTS.md

@@ -151,6 +151,13 @@ jobs:
               docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
               amazon/aws-cli:2.32.5 --endpoint-url http://127.0.0.1:19000 s3api create-bucket --bucket "$b"
           done
+          # Evidence files are PUT by the browser straight to a signed quarantine URL: a cross-origin
+          # request from the e2e app (http://localhost:13100). Same rule as docker-compose.yml
+          # (PUT only, named origin, no wildcard). Without it the browser blocks every upload.
+          AWS_ACCESS_KEY_ID="$key" AWS_SECRET_ACCESS_KEY="$secret" AWS_DEFAULT_REGION=ap-south-1 \
+            docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
+            amazon/aws-cli:2.32.5 --endpoint-url http://127.0.0.1:19000 s3api put-bucket-cors --bucket dpdp-quarantine \
+            --cors-configuration '{"CORSRules":[{"AllowedOrigins":["http://localhost:13100"],"AllowedMethods":["PUT"],"AllowedHeaders":["*"],"MaxAgeSeconds":600}]}'
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile

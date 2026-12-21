@@ -216,12 +216,18 @@ importers:
       '@dpdp/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dpdp/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@dpdp/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -304,6 +310,9 @@ importers:
       '@dpdp/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@dpdp/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
       '@dpdp/logging':
         specifier: workspace:*
         version: link:../../packages/logging
@@ -482,6 +491,40 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/governance:
+    dependencies:
+      '@dpdp/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@dpdp/database':
+        specifier: workspace:*
+        version: link:../database
+      '@dpdp/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      '@dpdp/storage':
+        specifier: workspace:*
+        version: link:../storage
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/i18n:
     devDependencies:

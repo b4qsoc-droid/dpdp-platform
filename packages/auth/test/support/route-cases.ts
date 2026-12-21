@@ -94,6 +94,24 @@ export interface Ids {
   /** A document uploaded as a file (version 1 is a scanned file). */
   fileDocument: string;
   report: string;
+  // ---- governance (D3) ----
+  purpose: string;
+  dataAsset: string;
+  classification: string;
+  ropa: string;
+  recipient: string;
+  retentionRule: string;
+  legalHold: string;
+  vendor: string;
+  risk: string;
+  dpia: string;
+  erasure: string;
+  incident: string;
+  incidentNotification: string;
+  evidence: string;
+  audit: string;
+  finding: string;
+  dataFlow: string;
 }
 
 export function randomIds(): Ids {
@@ -113,6 +131,23 @@ export function randomIds(): Ids {
     documentExport: randomUUID(),
     fileDocument: randomUUID(),
     report: randomUUID(),
+    purpose: randomUUID(),
+    dataAsset: randomUUID(),
+    classification: randomUUID(),
+    ropa: randomUUID(),
+    recipient: randomUUID(),
+    retentionRule: randomUUID(),
+    legalHold: randomUUID(),
+    vendor: randomUUID(),
+    risk: randomUUID(),
+    dpia: randomUUID(),
+    erasure: randomUUID(),
+    incident: randomUUID(),
+    incidentNotification: randomUUID(),
+    evidence: randomUUID(),
+    audit: randomUUID(),
+    finding: randomUUID(),
+    dataFlow: randomUUID(),
   };
 }
 
@@ -120,6 +155,7 @@ export interface CaseRequest {
   params?: Record<string, string>;
   query?: Record<string, string>;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /**
@@ -131,6 +167,9 @@ export const QUERY_IDS: Record<string, (ids: Ids) => string> = {
   owner_user_id: (i) => i.user,
   assignee_user_id: (i) => i.user,
   control_id: (i) => i.control,
+  asset_id: (i) => i.dataAsset,
+  recipient_id: (i) => i.recipient,
+  audit_id: (i) => i.audit,
 };
 
 /** Which id a list's `cursor` is set to (keyset pagination by id within the caller's own tenant). */
@@ -146,8 +185,26 @@ export const CURSOR_IDS: Record<string, (ids: Ids) => string> = {
   'GET /documents': (i) => i.document,
   'GET /reports': (i) => i.report,
   'GET /admin/tenants': (i) => i.tenant,
+  'GET /data-assets': (i) => i.dataAsset,
+  'GET /classifications': (i) => i.classification,
+  'GET /ropa': (i) => i.ropa,
+  'GET /recipients': (i) => i.recipient,
+  'GET /retention': (i) => i.retentionRule,
+  'GET /legal-holds': (i) => i.legalHold,
+  'GET /vendors': (i) => i.vendor,
+  'GET /risks': (i) => i.risk,
+  'GET /dpias': (i) => i.dpia,
+  'GET /erasure': (i) => i.erasure,
+  'GET /incidents': (i) => i.incident,
+  'GET /evidence': (i) => i.evidence,
+  'GET /audits': (i) => i.audit,
+  'GET /findings': (i) => i.finding,
+  'GET /data-flows': (i) => i.dataFlow,
 };
 
+const unique = () => `TEST ${randomUUID().slice(0, 8)}`;
+/** Governance creates need their own Idempotency-Key, or the handler answers 400 before anything else. */
+const once = () => ({ 'idempotency-key': `gate-${randomUUID()}` });
 const future = () => new Date(Date.now() + 30 * 86_400_000).toISOString();
 
 /** One request per implemented operation. Path parameters by name; `ids` decides whose objects they name. */
@@ -327,6 +384,246 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     body: { confirm_grc_approval: true },
   }),
   'POST /admin/templates/versions/{id}/retire': () => ({ params: { id: randomUUID() } }),
+
+  // ---- governance (M17, M20 to M26, M29, M30, M38) ----
+  'GET /data-assets': () => ({}),
+  'POST /data-assets': (i) => ({
+    headers: once(),
+    body: { name: unique(), asset_type: 'APPLICATION', classification_id: i.classification },
+  }),
+  'POST /data-assets/import': () => ({
+    headers: once(),
+    body: { csv: `name,asset_type\n${unique()},APPLICATION\n` },
+  }),
+  'GET /data-assets/{id}': (i) => ({ params: { id: i.dataAsset } }),
+  'PATCH /data-assets/{id}': (i) => ({ params: { id: i.dataAsset }, body: { name: unique() } }),
+  'GET /classifications': () => ({}),
+  'POST /classifications': () => ({
+    headers: once(),
+    body: { name: unique(), risk_level: 'LOW' },
+  }),
+  'GET /classifications/{id}': (i) => ({ params: { id: i.classification } }),
+  'PATCH /classifications/{id}': (i) => ({
+    params: { id: i.classification },
+    body: { risk_level: 'LOW' },
+  }),
+  'GET /ropa': () => ({}),
+  'GET /ropa/export': () => ({}),
+  'POST /ropa': (i) => ({
+    headers: once(),
+    body: {
+      name: unique(),
+      purpose_id: i.purpose,
+      lawful_ground: 'CONSENT',
+      data_asset_ids: [i.dataAsset],
+    },
+  }),
+  'GET /ropa/{id}': (i) => ({ params: { id: i.ropa } }),
+  'PATCH /ropa/{id}': (i) => ({ params: { id: i.ropa }, body: { name: unique() } }),
+  'POST /ropa/{id}/transitions': (i) => ({
+    params: { id: i.ropa },
+    body: { to_status: 'IN_REVIEW' },
+  }),
+  'GET /recipients': () => ({}),
+  'POST /recipients': (i) => ({
+    headers: once(),
+    body: { name: unique(), recipient_type: 'DATA_PROCESSOR', vendor_id: i.vendor },
+  }),
+  'GET /retention': () => ({}),
+  'POST /retention': () => ({
+    headers: once(),
+    body: {
+      name: unique(),
+      trigger: 'FROM_COLLECTION',
+      retention_period_days: 30,
+      legal_basis: 'TEST basis',
+    },
+  }),
+  'GET /retention/{id}': (i) => ({ params: { id: i.retentionRule } }),
+  'PATCH /retention/{id}': (i) => ({ params: { id: i.retentionRule }, body: { name: unique() } }),
+  'POST /retention/{id}/approve': (i) => ({ params: { id: i.retentionRule } }),
+  'POST /retention/{id}/review': (i) => ({ params: { id: i.retentionRule } }),
+  'GET /legal-holds': () => ({}),
+  'POST /legal-holds': (i) => ({
+    headers: once(),
+    body: { name: unique(), reason: 'TEST reason', data_asset_id: i.dataAsset },
+  }),
+  'GET /legal-holds/{id}': (i) => ({ params: { id: i.legalHold } }),
+  'POST /legal-holds/{id}/release': (i) => ({ params: { id: i.legalHold } }),
+  'GET /vendors': () => ({}),
+  'POST /vendors': (i) => ({
+    headers: once(),
+    body: { name: unique(), role: 'DATA_PROCESSOR', owner_user_id: i.user },
+  }),
+  'GET /vendors/{id}': (i) => ({ params: { id: i.vendor } }),
+  'PATCH /vendors/{id}': (i) => ({ params: { id: i.vendor }, body: { name: unique() } }),
+  'POST /vendors/{id}/transitions': (i) => ({
+    params: { id: i.vendor },
+    body: { to_status: 'ACTIVE' },
+  }),
+  'GET /vendors/{id}/contracts': (i) => ({ params: { id: i.vendor } }),
+  'POST /vendors/{id}/contracts': (i) => ({
+    params: { id: i.vendor },
+    body: { contract_type: 'DATA_PROCESSING_AGREEMENT', title: 'TEST contract' },
+  }),
+  'GET /vendors/{id}/assessments': (i) => ({ params: { id: i.vendor } }),
+  'POST /vendors/{id}/assessments': (i) => ({
+    params: { id: i.vendor },
+    body: { result: 'NOT_STARTED' },
+  }),
+  'GET /risks': () => ({}),
+  'POST /risks': (i) => ({
+    headers: once(),
+    body: { title: unique(), likelihood: 1, impact: 1, data_asset_id: i.dataAsset },
+  }),
+  'GET /risks/{id}': (i) => ({ params: { id: i.risk } }),
+  'PATCH /risks/{id}': (i) => ({ params: { id: i.risk }, body: { title: unique() } }),
+  'POST /risks/{id}/transitions': (i) => ({
+    params: { id: i.risk },
+    body: { to_status: 'IDENTIFIED' },
+  }),
+  'GET /dpias': () => ({}),
+  'POST /dpias': (i) => ({
+    headers: once(),
+    body: { title: unique(), processing_activity_id: i.ropa },
+  }),
+  'GET /dpias/{id}': (i) => ({ params: { id: i.dpia } }),
+  'PATCH /dpias/{id}': (i) => ({ params: { id: i.dpia }, body: { title: unique() } }),
+  'POST /dpias/{id}/transitions': (i) => ({
+    params: { id: i.dpia },
+    body: { to_status: 'SCHEDULED' },
+  }),
+  'GET /erasure': () => ({}),
+  'POST /erasure': (i) => ({
+    headers: once(),
+    body: {
+      source: 'RETENTION_REVIEW',
+      scope_description: 'TEST scope',
+      retention_rule_id: i.retentionRule,
+    },
+  }),
+  'GET /erasure/{id}': (i) => ({ params: { id: i.erasure } }),
+  'POST /erasure/{id}/recheck-holds': (i) => ({ params: { id: i.erasure } }),
+  'POST /erasure/{id}/advance-notice': (i) => ({ params: { id: i.erasure } }),
+  'POST /erasure/{id}/approve': (i) => ({ params: { id: i.erasure } }),
+  'POST /erasure/{id}/start': (i) => ({ params: { id: i.erasure } }),
+  'POST /erasure/{id}/complete': (i) => ({
+    params: { id: i.erasure },
+    body: { records_deleted: 0, confirmation_evidence_id: i.evidence },
+  }),
+  'POST /erasure/{id}/fail': (i) => ({
+    params: { id: i.erasure },
+    body: { reason: 'TEST reason' },
+  }),
+  'POST /erasure/{id}/cancel': (i) => ({
+    params: { id: i.erasure },
+    body: { reason: 'TEST reason' },
+  }),
+  'POST /erasure/{id}/reopen': (i) => ({
+    params: { id: i.erasure },
+    body: { reason: 'TEST reason' },
+  }),
+  'POST /erasure/{id}/processor-tasks': (i) => ({
+    params: { id: i.erasure },
+    body: { vendor_ids: [i.vendor] },
+  }),
+  'GET /incidents': () => ({}),
+  'POST /incidents': (i) => ({
+    headers: once(),
+    body: {
+      title: unique(),
+      severity: 'LOW',
+      detected_at: new Date().toISOString(),
+      aware_at: new Date().toISOString(),
+      lead_user_id: i.user,
+    },
+  }),
+  'GET /incidents/{id}': (i) => ({ params: { id: i.incident } }),
+  'PATCH /incidents/{id}': (i) => ({ params: { id: i.incident }, body: { title: unique() } }),
+  'POST /incidents/{id}/transitions': (i) => ({
+    params: { id: i.incident },
+    body: { to_status: 'TRIAGE' },
+  }),
+  'POST /incidents/{id}/extension': (i) => ({
+    params: { id: i.incident },
+    body: {
+      board_extension_until: future(),
+      board_extension_reference: 'TEST-REF',
+      reason: 'TEST reason',
+    },
+  }),
+  'GET /incidents/{id}/actions': (i) => ({ params: { id: i.incident } }),
+  'POST /incidents/{id}/actions': (i) => ({
+    params: { id: i.incident },
+    body: { action_type: 'CONTAINMENT', description: 'TEST action' },
+  }),
+  'GET /incidents/{id}/notifications': (i) => ({ params: { id: i.incident } }),
+  'POST /incidents/{id}/notifications': (i) => ({
+    params: { id: i.incident },
+    body: { audience: 'DATA_PRINCIPALS', kind: 'INTIMATION' },
+  }),
+  'POST /incidents/{id}/notifications/{notificationId}/transitions': (i) => ({
+    params: { id: i.incident, notificationId: i.incidentNotification },
+    body: { to_status: 'APPROVED' },
+  }),
+  'GET /evidence': () => ({}),
+  'POST /evidence/uploads': () => ({
+    body: { file_name: 'gate.pdf', size_bytes: 10, sha256: 'a'.repeat(64) },
+  }),
+  'POST /evidence': (i) => ({
+    headers: once(),
+    body: {
+      title: unique(),
+      evidence_type: 'URL',
+      url: 'https://evidence.example.test/x',
+      source: 'TEST',
+      collected_at: new Date().toISOString(),
+      links: [{ control_id: i.control }],
+    },
+  }),
+  'GET /evidence/{id}': (i) => ({ params: { id: i.evidence } }),
+  'GET /evidence/{id}/download': (i) => ({ params: { id: i.evidence } }),
+  'POST /evidence/{id}/links': (i) => ({
+    params: { id: i.evidence },
+    body: { control_id: i.control },
+  }),
+  'POST /evidence/{id}/review': (i) => ({
+    params: { id: i.evidence },
+    body: { decision: 'APPROVED', rationale: 'TEST rationale' },
+  }),
+  'GET /audits': () => ({}),
+  'POST /audits': () => ({ headers: once(), body: { title: unique(), audit_type: 'INTERNAL' } }),
+  'GET /audits/{id}': (i) => ({ params: { id: i.audit } }),
+  'PATCH /audits/{id}': (i) => ({ params: { id: i.audit }, body: { title: unique() } }),
+  'POST /audits/{id}/transitions': (i) => ({
+    params: { id: i.audit },
+    body: { to_status: 'FIELDWORK' },
+  }),
+  'GET /findings': () => ({}),
+  'POST /findings': (i) => ({
+    headers: once(),
+    body: { title: unique(), description: 'TEST', severity: 'LOW', audit_id: i.audit },
+  }),
+  'GET /findings/{id}': (i) => ({ params: { id: i.finding } }),
+  'PATCH /findings/{id}': (i) => ({ params: { id: i.finding }, body: { title: unique() } }),
+  'POST /findings/{id}/transitions': (i) => ({
+    params: { id: i.finding },
+    body: { to_status: 'REMEDIATION' },
+  }),
+  'POST /findings/{id}/retest': (i) => ({ params: { id: i.finding }, body: { result: 'PASSED' } }),
+  'GET /data-flows': () => ({}),
+  'GET /data-flows/export': () => ({}),
+  'POST /data-flows': (i) => ({
+    headers: once(),
+    body: {
+      source_asset_id: i.dataAsset,
+      recipient_id: i.recipient,
+      data_description: 'TEST data',
+    },
+  }),
+  'GET /data-flows/{id}': (i) => ({ params: { id: i.dataFlow } }),
+  'PATCH /data-flows/{id}': (i) => ({ params: { id: i.dataFlow }, body: { frequency: 'daily' } }),
+  'DELETE /data-flows/{id}': (i) => ({ params: { id: i.dataFlow } }),
 };
 
 /** Builds the /api/v1 URL for an operation and a request from the table. */

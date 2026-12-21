@@ -13,6 +13,7 @@
     "@dpdp/auth": "workspace:*",
     "@dpdp/compliance": "workspace:*",
     "@dpdp/database": "workspace:*",
+    "@dpdp/governance": "workspace:*",
     "@dpdp/logging": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
     "@dpdp/storage": "workspace:*",

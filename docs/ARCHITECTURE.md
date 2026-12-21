@@ -249,6 +249,17 @@ attempts with backoff, and exhausted jobs stay in the failed set. `reports` (M34
 built: see `docs/M34-REPORTS-SCAN.md`. The other queues above (`webhooks`, `ledger`) are not built yet.
 Details: `docs/events.md` §6–8.
 
+**D3 governance jobs in `apps/worker` (added by D3, D1 review requested).** Queue `governance`: a
+repeatable nightly fan-out (`GOVERNANCE_CRON`, UTC) lists active tenants (`app_active_tenant_ids()`) and
+adds one job per tenant and kind (`evidence-expiry`, `retention-review`, `vendor-review`; jobId carries the
+UTC day). Each runs the matching `@dpdp/governance` entry point under `withTenantJob` and writes a
+`job_runs` row; a failing tenant is retried alone and does not stop the others. The `reminders` queue also
+carries the D3 reminder kinds (found with `app_governance_reminder_candidates()`): breach initial notice,
+detailed breach report at about 24 h and 6 h left (an hourly scan, `GOVERNANCE_DEADLINE_CRON`, one
+notification per incident and stage), retention review due, vendor review due and finding remediation
+overdue (daily). Recipients are active CLIENT_ADMIN and PRIVACY_OFFICER members; templates carry a
+category and a link only. These jobs create tasks and notifications. They never delete data.
+
 ### 5.5 Object storage
 
 Buckets: `dpdp-quarantine` (uploads land here), `dpdp-evidence`, `dpdp-reports`. All are private.
@@ -517,7 +528,7 @@ Each is pinned when its step installs it:
 | shadcn (CLI)                                                    | 4.24.1                         | 7     |
 | lucide-react / class-variance-authority / clsx / tailwind-merge | 1.94.0 / 0.7.1 / 2.1.1 / 3.7.3 | 7     |
 | bullmq                                                          | 6.7.15                         | jobs  |
-| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1192.0                       | files |
+| @aws-sdk/client-s3 / @aws-sdk/s3-request-presigner              | 3.1191.0                       | files |
 | pino                                                            | 10.4.0                         | 7     |
 | @vitest/coverage-v8                                             | 5.1.2                          | 10    |
 | @playwright/test                                                | 1.66.0                         | 10    |

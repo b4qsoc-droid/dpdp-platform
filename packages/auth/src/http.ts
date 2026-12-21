@@ -125,6 +125,17 @@ export type RouteDefinition =
        * objects and treat anything else as not found (see compliance-routes.ts `ownerScope`).
        */
       objectScoped?: boolean;
+      /**
+       * Audit-scoped reads (audits and findings); other roles are unaffected. Role grant, MFA, entitlement
+       * and tenant status are checked here, and an auditor with no AUDIT scope is refused.
+       * When the path names the audit (`auditIdParam`), that id is checked here and an audit outside the
+       * auditor's scope is 404. Otherwise (lists, and objects that belong to an audit) the check passes one
+       * scoped audit to mean 'has an engagement', and the handler MUST narrow the list or check the
+       * object's own audit with can(ctx, action, { module, auditId }).
+       */
+      auditScoped?: boolean;
+      /** Path parameter that holds the audit id, on an `auditScoped` route. */
+      auditIdParam?: string;
     })
   | (BaseRoute<PlatformRequestContext, z.ZodType | undefined> & {
       auth: 'platform';
@@ -143,8 +154,13 @@ type AuthMode = RouteDefinition['auth'];
 
 const TENANT_IN_PATH = /:(tenant|tenantId|tenant_id)\b/i;
 
-const resourceOf = (permission: Permission, ownerUserId?: string | null) => ({
+const resourceOf = (
+  permission: Permission,
+  ownerUserId?: string | null,
+  auditId?: string | null,
+) => ({
   module: permission.module,
+  ...(auditId ? { auditId } : {}),
   ...(permission.essentialRights ? { essentialRights: true } : {}),
   ...(permission.ownData ? { ownData: true } : {}),
   ...(ownerUserId ? { ownerUserId } : {}),
@@ -161,6 +177,8 @@ export function defineRoute<S extends z.ZodType | undefined = undefined>(
     auth: 'tenant';
     permission: Permission;
     objectScoped?: boolean;
+    auditScoped?: boolean;
+    auditIdParam?: string;
   },
 ): RouteDefinition;
 export function defineRoute<S extends z.ZodType | undefined = undefined>(
@@ -383,12 +401,26 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
           });
         } else if (route.auth === 'tenant') {
           const ctx = await resolveTenantContext(deps, resolved.session, request, requestId);
+          let auditId: string | null = null;
+          let pathNamesAudit = false;
+          if (route.auditScoped && ctx.role === 'AUDITOR') {
+            const scoped = ctx.scopes.filter((s) => s.type === 'AUDIT').map((s) => s.value);
+            // With no engagement at all the answer stays 403, whatever the path names.
+            pathNamesAudit = route.auditIdParam !== undefined && scoped.length > 0;
+            auditId = pathNamesAudit
+              ? (params[route.auditIdParam!] ?? '').toLowerCase()
+              : (scoped[0] ?? null);
+          }
           const decision = can(
             ctx,
             route.permission.action,
-            resourceOf(route.permission, route.objectScoped ? ctx.userId : null),
+            resourceOf(route.permission, route.objectScoped ? ctx.userId : null, auditId),
           );
-          if (!decision.allowed) throw decisionError(decision.reason);
+          if (!decision.allowed) {
+            // An audit outside the auditor's scope does not exist as far as they can tell.
+            if (pathNamesAudit && decision.reason === 'out_of_scope') throw notFound();
+            throw decisionError(decision.reason);
+          }
           await recordSupportUse(ctx, request.method, route.path);
           result = await call(ctx);
         } else {

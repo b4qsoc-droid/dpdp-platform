@@ -5,11 +5,19 @@ import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { getT } from '@/i18n/server';
 import { roleLabel } from '@/lib/format';
+import { governanceReadable } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
-const NAV = [
+type NavItem = {
+  href: string;
+  key: string;
+  show?: (role: Workspace['membership']['role']) => boolean;
+};
+
+const NAV: NavItem[] = [
   { href: '/workspace', key: 'nav.home' },
   { href: '/compliance', key: 'nav.compliance' },
+  { href: '/governance', key: 'nav.governance', show: governanceReadable },
   { href: '/documents', key: 'nav.documents' },
   { href: '/reports', key: 'nav.reports' },
   { href: '/settings/team', key: 'nav.team' },
@@ -52,7 +60,7 @@ export async function AppShell({
           aria-label={t('shell.navLabel')}
           className="mx-auto flex max-w-5xl gap-1 px-4 pb-1 text-sm"
         >
-          {NAV.map((item) => (
+          {NAV.filter((item) => item.show?.(membership.role) ?? true).map((item) => (
             <Link
               key={item.href}
               href={item.href}
