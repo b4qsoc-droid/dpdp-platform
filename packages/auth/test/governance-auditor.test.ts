@@ -34,7 +34,10 @@ beforeAll(async () => {
   server = createTestServer();
   ws = await h.workspace((await h.plan(h.allModules())).id);
   for (const name of ['a', 'b', 'c'] as const) {
-    const id = await post('/api/v1/audits', { title: `TEST audit ${name}`, audit_type: 'INTERNAL' });
+    const id = await post('/api/v1/audits', {
+      title: `TEST audit ${name}`,
+      audit_type: 'INTERNAL',
+    });
     const finding = await post('/api/v1/findings', {
       title: `TEST finding ${name}`,
       description: 'Synthetic.',
