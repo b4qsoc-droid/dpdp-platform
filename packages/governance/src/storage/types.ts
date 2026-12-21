@@ -1,5 +1,5 @@
 /**
- * Object storage port. The evidence code depends on this interface; storage/s3.ts implements it
+ * Object storage port. The evidence code depends on this interface; @dpdp/storage implements it
  * for any S3-compatible service (RustFS locally, managed S3 in production) and tests use an
  * in-memory fake. Buckets are private. Access is by short-lived signed URL only.
  */

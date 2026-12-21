@@ -616,7 +616,7 @@ describe('M21 data mapping', () => {
 });
 
 describe('route permissions and scopes (M39: the consultant workspace reuses D1 scopes)', () => {
-  const routes = createGovernanceRoutes({ storage: createMemoryStorage() });
+  const routes = createGovernanceRoutes({ storage: () => createMemoryStorage() });
   const find = (method: string, path: string) =>
     routes.find((r) => r.method === method && r.path === path)!;
 

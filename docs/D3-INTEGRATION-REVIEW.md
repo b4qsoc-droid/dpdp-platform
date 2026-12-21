@@ -36,7 +36,7 @@ grievance cases (D2's tables and flows).
 ## 3. What D1 must supply (blocking, in order)
 
 1. ~~**`apps/web` router mount.**~~ **Done on `feature/privacy-ops-ui`** (`extraRoutes`, needs D1 review). Mount `createGovernanceRoutes({ storage })` from `@dpdp/governance/routes`
-   and pass an `ObjectStorage` built with `createS3Storage(loadStorageConfig())`.
+   and pass a function returning an `ObjectStorage` from `@dpdp/storage`, built on first use.
 2. ~~**Auditor access in the router.**~~ **Done in this PR (needs Yash review):** `auditScoped` on `defineRoute`
    (`packages/auth/src/http.ts`); proven at HTTP level in `apps/web/e2e/governance-audits.spec.ts`.
 3. ~~`apps/worker` and queues~~ **Done in this PR (needs Yash review):** nightly `evidence-expiry`, `retention-review`

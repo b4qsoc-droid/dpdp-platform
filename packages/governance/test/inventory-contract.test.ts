@@ -1,5 +1,5 @@
 /**
- * Contract test: the M17 routes served by createGovernanceRoutes({ storage: createMemoryStorage() }) match the data-assets
+ * Contract test: the M17 routes served by createGovernanceRoutes({ storage: () => createMemoryStorage() }) match the data-assets
  * operations in docs/openapi.yaml (method, path, permission), in both directions.
  */
 import { readFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ for (const [path, item] of Object.entries(spec.paths)) {
 }
 
 describe('docs/openapi.yaml vs governance routes', () => {
-  const routes = createGovernanceRoutes({ storage: createMemoryStorage() });
+  const routes = createGovernanceRoutes({ storage: () => createMemoryStorage() });
 
   it('documents exactly the routes that are served', () => {
     expect([...documented.keys()].sort()).toEqual(

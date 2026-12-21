@@ -30,7 +30,6 @@ export {
   extensionOf,
   sanitizeFileName,
 } from './storage/file-type.js';
-export { createS3Storage, loadStorageConfig, type StorageConfig } from './storage/s3.js';
 export type { ObjectRef, ObjectStorage, SignedUpload } from './storage/types.js';
 export * from './retention/schemas.js';
 export * from './retention/service.js';

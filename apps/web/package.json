@@ -19,6 +19,7 @@
     "@dpdp/governance": "workspace:*",
     "@dpdp/i18n": "workspace:*",
     "@dpdp/shared-types": "workspace:*",
+    "@dpdp/storage": "workspace:*",
     "@dpdp/ui": "workspace:*",
     "@next/env": "16.5.3",
     "next": "16.5.3",

@@ -491,7 +491,7 @@ describe('M20 RoPA CSV export', () => {
 });
 
 describe('route permissions', () => {
-  const routes = createGovernanceRoutes({ storage: createMemoryStorage() }).filter(
+  const routes = createGovernanceRoutes({ storage: () => createMemoryStorage() }).filter(
     (r) =>
       !/^\/api\/v1\/(evidence|retention|legal-holds|vendors|risks|dpias|erasure|incidents|audits|findings|data-flows|data-assets)/.test(
         r.path,

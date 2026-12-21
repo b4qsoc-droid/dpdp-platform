@@ -1,7 +1,7 @@
 import 'server-only';
 import { createAuthServer, type AuthServer } from '@dpdp/auth';
 import { createGovernanceRoutes } from '@dpdp/governance/routes';
-import { createS3Storage, loadStorageConfig } from '@dpdp/governance';
+import { createS3Storage, loadStorageConfig, type ObjectStorage } from '@dpdp/storage';
 
 /**
  * The one auth/API server of this process. It is created lazily and kept on globalThis so that
@@ -11,9 +11,12 @@ import { createS3Storage, loadStorageConfig } from '@dpdp/governance';
  */
 const holder = globalThis as typeof globalThis & { __dpdpAuthServer?: AuthServer };
 
+let storage: ObjectStorage | undefined;
+const lazyStorage = () => (storage ??= createS3Storage(loadStorageConfig()));
+
 export function getServer(): AuthServer {
   holder.__dpdpAuthServer ??= createAuthServer({
-    extraRoutes: createGovernanceRoutes({ storage: createS3Storage(loadStorageConfig()) }),
+    extraRoutes: createGovernanceRoutes({ storage: lazyStorage }),
   });
   return holder.__dpdpAuthServer;
 }
