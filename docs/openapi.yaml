@@ -3197,7 +3197,7 @@ components:
       properties:
         reason: { type: string, minLength: 1, maxLength: 1000 }
         assignee_user_id: { type: string, format: uuid, description: New owner when escalating. }
-    CaseEvent:
+    GovernanceCaseEvent:
       type: object
       required: [id, case_id, kind, from_status, to_status, actor_user_id, reason, occurred_at]
       properties:
@@ -3219,7 +3219,7 @@ components:
       type: object
       required: [data, next_cursor]
       properties:
-        data: { type: array, items: { $ref: '#/components/schemas/CaseEvent' } }
+        data: { type: array, items: { $ref: '#/components/schemas/GovernanceCaseEvent' } }
         next_cursor: { type: [string, 'null'] }
 
     # ---- Compliance (M27 assessment, M36 Rule 6 structure, M37 tasks, M40 readiness) ----------

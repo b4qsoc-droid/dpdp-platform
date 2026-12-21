@@ -5575,7 +5575,7 @@ export interface components {
              */
             assignee_user_id?: string;
         };
-        CaseEvent: {
+        GovernanceCaseEvent: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -5594,7 +5594,7 @@ export interface components {
             next_cursor: string | null;
         };
         CaseEventPage: {
-            data: components["schemas"]["CaseEvent"][];
+            data: components["schemas"]["GovernanceCaseEvent"][];
             next_cursor: string | null;
         };
         /** @enum {string} */
