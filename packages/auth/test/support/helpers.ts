@@ -7,6 +7,8 @@ import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { createOwnerClient, type OwnerClient } from '@dpdp/database/test-support';
 import { inject } from 'vitest';
 import { loadAuthEnv } from '../../src/env.js';
+import { createGovernanceRoutes } from '@dpdp/governance/routes';
+import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { createAuthServer, type AuthServer } from '../../src/server.js';
 
 export function createTestServer(overrides: Record<string, string> = {}): AuthServer {
@@ -16,7 +18,15 @@ export function createTestServer(overrides: Record<string, string> = {}): AuthSe
     REDIS_URL: inject('redisUrl'),
     ...overrides,
   });
-  return createAuthServer({ env });
+  return createAuthServer({ env, extraRoutes: governanceRoutes() });
+}
+
+/**
+ * The D3 routes, mounted as apps/web mounts them, so the contract and release-gate tests cover them.
+ * The storage is in memory: no test here needs a real object store.
+ */
+export function governanceRoutes(storage: MemoryStorage = createMemoryStorage()) {
+  return () => createGovernanceRoutes({ storage: () => storage });
 }
 
 export function ownerClient(): OwnerClient {
