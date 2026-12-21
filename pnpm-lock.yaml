@@ -222,6 +222,9 @@ importers:
       '@dpdp/consent':
         specifier: workspace:*
         version: link:../../packages/consent
+      '@dpdp/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
       '@dpdp/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -231,6 +234,9 @@ importers:
       '@dpdp/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dpdp/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@dpdp/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -304,6 +310,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   apps/worker:
     dependencies:

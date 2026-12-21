@@ -1,8 +1,6 @@
 import 'server-only';
 import { createAuthServer, type AuthServer } from '@dpdp/auth';
-import { createConsentRoutes } from '@dpdp/consent';
-import { createPrivacyRoutes } from '@dpdp/privacy';
-import { createWebhookRoutes } from '@dpdp/webhooks';
+import { composeRoutes } from './compose-routes';
 
 /**
  * The one auth/API server of this process. It is created lazily and kept on globalThis so that
@@ -14,12 +12,6 @@ import { createWebhookRoutes } from '@dpdp/webhooks';
 const holder = globalThis as typeof globalThis & { __dpdpAuthServer?: AuthServer };
 
 export function getServer(): AuthServer {
-  holder.__dpdpAuthServer ??= createAuthServer({
-    extraRoutes: ({ mailer, hasher, redis }) => [
-      ...createConsentRoutes({ hasher, redis, publicBaseUrl: process.env.PUBLIC_BASE_URL }),
-      ...createPrivacyRoutes({ hasher, mailer, redis }),
-      ...createWebhookRoutes(),
-    ],
-  });
+  holder.__dpdpAuthServer ??= createAuthServer({ extraRoutes: composeRoutes });
   return holder.__dpdpAuthServer;
 }

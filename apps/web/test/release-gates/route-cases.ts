@@ -4,7 +4,7 @@
  * own; this table supplies what the contract cannot: a request that passes body validation (the router
  * validates the body before it authenticates) and which object ids go into the path, query and body.
  *
- * A new operation with no entry here fails `release-gate-t02-isolation.test.ts`, naming the operation: add
+ * A new operation with no entry here fails `t02-isolation.test.ts`, naming the operation: add
  * its request below and say which tenant-owned ids it takes. Never add an entry that skips the checks.
  */
 import { randomUUID } from 'node:crypto';

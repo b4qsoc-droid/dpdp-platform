@@ -21,16 +21,15 @@ import {
   type OwnerClient,
 } from '@dpdp/database/test-support';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadAuthEnv } from '../src/env.js';
-import type { AuthServer } from '../src/server.js';
+import { loadAuthEnv, type AuthServer } from '@dpdp/auth';
 import {
   Browser,
   createTestServer,
   ownerClient,
   signUpVerifiedAndSignIn,
   uniqueEmail,
-} from './support/helpers.js';
-import { REQUESTS, implementedOperations, randomIds, urlFor } from './support/route-cases.js';
+} from '../../../../packages/auth/test/support/helpers.js';
+import { REQUESTS, implementedOperations, randomIds, urlFor } from './route-cases.js';
 
 let server: AuthServer;
 let owner: OwnerClient;
@@ -168,10 +167,10 @@ describe('T03: session limits are 8 h absolute and 30 min idle', () => {
     expect(server.env.SESSION_IDLE_TIMEOUT_SECONDS).toBe(30 * 60);
 
     const files = [
-      '../../../.env.example',
-      '../../../infrastructure/staging/.env.staging.example',
-      '../../../infrastructure/staging/docker-compose.staging.yml',
-      '../../../.github/workflows/ci.yml',
+      '../../../../.env.example',
+      '../../../../infrastructure/staging/.env.staging.example',
+      '../../../../infrastructure/staging/docker-compose.staging.yml',
+      '../../../../.github/workflows/ci.yml',
     ];
     for (const f of files) {
       const text = readFileSync(fileURLToPath(new URL(f, import.meta.url)), 'utf8');

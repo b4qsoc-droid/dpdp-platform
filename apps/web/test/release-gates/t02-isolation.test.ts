@@ -3,7 +3,7 @@
  * T02 release gate: tenant isolation across EVERY implemented /api/v1 operation.
  *
  * The operation list is read from docs/openapi.yaml (`x-status: implemented`), so a new route is swept
- * automatically; `test/support/route-cases.ts` supplies a valid request for each and says which ids it takes.
+ * automatically; `route-cases.ts` (next to this file) supplies a valid request for each and says which ids it takes.
  * Two real workspaces, A and B, each with a CLIENT_ADMIN who has every module. B then calls every
  * operation with A's real ids (and with random ids, for comparison):
  *
@@ -26,9 +26,13 @@ import {
 } from '@dpdp/database/test-support';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { loadAuthEnv } from '../src/env.js';
-import { createAuthServer, type AuthServer } from '../src/server.js';
-import { extractUrl, ownerClient, selectTenant, waitForEmail } from './support/helpers.js';
+import { createAuthServer, loadAuthEnv, type AuthServer } from '@dpdp/auth';
+import {
+  extractUrl,
+  ownerClient,
+  selectTenant,
+  waitForEmail,
+} from '../../../../packages/auth/test/support/helpers.js';
 import {
   CURSOR_IDS,
   QUERY_IDS,
@@ -38,8 +42,14 @@ import {
   urlFor,
   type ContractOperation,
   type Ids,
-} from './support/route-cases.js';
-import { call, harness, seedAssessment, type Actor, type Workspace } from './support/tenants.js';
+} from './route-cases.js';
+import {
+  call,
+  harness,
+  seedAssessment,
+  type Actor,
+  type Workspace,
+} from '../../../../packages/auth/test/support/tenants.js';
 
 let server: AuthServer;
 let owner: OwnerClient;
@@ -326,7 +336,7 @@ describe('T02: the route list comes from docs/openapi.yaml', () => {
   it('every implemented operation has a sweep request, and the table names no operation that is not served', () => {
     const keys = operations.map((o) => o.key).sort();
     const missing = keys.filter((k) => !(k in REQUESTS));
-    expect(missing, 'add these operations to test/support/route-cases.ts').toEqual([]);
+    expect(missing, 'add these operations to route-cases.ts').toEqual([]);
     expect(Object.keys(REQUESTS).sort()).toEqual(keys);
     expect(operations.length).toBeGreaterThan(80);
     for (const op of operations) routeAuth(op); // throws if the contract lists a route nobody serves

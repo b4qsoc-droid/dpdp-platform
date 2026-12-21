@@ -59,7 +59,7 @@ export default tseslint.config(
   },
   // The worker's tests and the web e2e suite seed the database as the owner role through the test-support helpers.
   {
-    files: ['apps/worker/test/**', 'apps/web/e2e/**'],
+    files: ['apps/worker/test/**', 'apps/web/e2e/**', 'apps/web/test/release-gates/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -117,6 +117,7 @@ export default tseslint.config(
       'packages/consent/test/support/setup.ts',
       'packages/privacy/test/support/setup.ts',
       'packages/webhooks/test/support/setup.ts',
+      'apps/web/test/release-gates/support/setup.ts',
     ],
     rules: {
       'no-restricted-imports': [
