@@ -933,6 +933,62 @@ async function catalogueChecks(owner: pg.Client): Promise<void> {
   }
 }
 
+/**
+ * M15/M16 reminder discovery (D2): app_case_due_candidates() is the second cross-tenant discovery function
+ * after D1's and D3's. It is SECURITY DEFINER with a fixed search_path, executable by dpdp_app only (never
+ * PUBLIC, never the auth or platform roles), returns uuid, text and timestamp columns only (ids, kinds and
+ * due dates, nothing from a case), and lists live tenants only, exactly like app_active_tenant_ids():
+ * a SUSPENDED, CLOSED or PENDING_VERIFICATION tenant refuses writes, so a reminder job there could only fail.
+ * The behaviour (a suspended tenant's overdue case is not returned) is tested in
+ * packages/database/test/case-due-candidates.test.ts.
+ */
+async function caseDiscoveryChecks(owner: pg.Client): Promise<void> {
+  const q = await owner.query<{
+    n: string;
+    app: boolean;
+    auth: boolean;
+    platform: boolean;
+    pub: boolean;
+    definer: boolean;
+    search_path: string | null;
+    result_types: string[];
+    live_only: boolean;
+  }>(
+    `SELECT count(*) OVER () AS n,
+            has_function_privilege('dpdp_app', p.oid, 'EXECUTE') AS app,
+            has_function_privilege('dpdp_auth', p.oid, 'EXECUTE') AS auth,
+            has_function_privilege('dpdp_platform', p.oid, 'EXECUTE') AS platform,
+            has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
+            p.prosecdef AS definer,
+            (SELECT substr(c, length('search_path=') + 1) FROM unnest(p.proconfig) c
+              WHERE c LIKE 'search_path=%') AS search_path,
+            coalesce((SELECT array_agg(format_type(t.type_oid, NULL))
+               FROM unnest(p.proallargtypes, p.proargmodes) AS t(type_oid, mode)
+              WHERE t.mode = 't'), ARRAY[]::text[]) AS result_types,
+            (length(p.prosrc) - length(replace(p.prosrc, 't.status IN (''PROVISIONED'', ''CONFIGURING'', ''ACTIVE'', ''OFFBOARDING'')', '')))
+              = 2 * length('t.status IN (''PROVISIONED'', ''CONFIGURING'', ''ACTIVE'', ''OFFBOARDING'')')
+              AND p.prosrc NOT LIKE '%SUSPENDED%' AND p.prosrc NOT LIKE '%<> ''CLOSED''%' AS live_only
+       FROM pg_proc p
+      WHERE p.proname = 'app_case_due_candidates' AND p.pronamespace = 'public'::regnamespace`,
+  );
+  const r = q.rows[0];
+  check(
+    'S18 app_case_due_candidates() is SECURITY DEFINER with a fixed search_path, executable by dpdp_app only (never PUBLIC), returns only uuid, text and timestamp columns and lists live tenants only (not SUSPENDED, CLOSED or PENDING_VERIFICATION)',
+    r !== undefined &&
+      Number(r.n) === 1 &&
+      r.definer &&
+      r.search_path === 'public, pg_temp' &&
+      r.app &&
+      !r.auth &&
+      !r.platform &&
+      !r.pub &&
+      r.result_types.length > 0 &&
+      r.result_types.every((t) => ['uuid', 'text', 'timestamp without time zone'].includes(t)) &&
+      r.live_only,
+    JSON.stringify(r),
+  );
+}
+
 async function main(): Promise<void> {
   const owner = new pg.Client({ connectionString: requireEnv('DATABASE_MIGRATION_URL') });
   const app = new pg.Client({ connectionString: requireEnv('DATABASE_URL') });
@@ -946,6 +1002,7 @@ async function main(): Promise<void> {
     await supportGrantChecks(owner, platform);
     await trialOnlySubscriptionCheck(owner, app);
     await catalogueChecks(owner);
+    await caseDiscoveryChecks(owner);
     if (
       (
         await owner.query<{ s: boolean }>(
