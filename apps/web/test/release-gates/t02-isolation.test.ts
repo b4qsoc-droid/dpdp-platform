@@ -18,6 +18,7 @@
  * Role changes and revocation take effect on the very next request (no re-login). Synthetic data only.
  */
 import { randomUUID } from 'node:crypto';
+import { signSubjectToken } from '../../../../packages/consent/test/support/subject-token.js';
 import {
   seedMembership,
   seedPlatformStaff,
@@ -158,7 +159,7 @@ async function approvedUpload(ws: Workspace): Promise<string> {
 }
 
 /** What seedD2 returns besides ids: the verified origin and the portal sessions, by tenant. */
-const d2Extras = new Map<string, Pick<D2Ids, 'origin' | 'portalEmail' | 'portal'>>();
+const d2Extras = new Map<string, Pick<D2Ids, 'origin' | 'portalEmail' | 'portal' | 'signing'>>();
 
 /** Real objects of every kind the contract's paths, queries and bodies can name. */
 async function objectsOf(ws: Workspace): Promise<Ids> {
@@ -207,14 +208,14 @@ async function objectsOf(ws: Workspace): Promise<Ids> {
   const exported = await exportedDocument(ws);
   const report = await call(ws.admin, 'POST', '/api/v1/reports', { type: 'TASKS' });
   expect(report.status, JSON.stringify(report.body)).toBe(202);
-  const { origin, portalEmail, portal, ...d2Ids } = await seedD2({
+  const { origin, portalEmail, portal, signing, ...d2Ids } = await seedD2({
     server,
     owner,
     ws,
     domains,
     label: 'gate',
   });
-  d2Extras.set(ws.tenantId, { origin, portalEmail, portal });
+  d2Extras.set(ws.tenantId, { origin, portalEmail, portal, signing });
   return {
     ...d2Ids,
     tenant: ws.tenantId,
@@ -287,6 +288,7 @@ async function stateOf(tenantId: string) {
       owner.application.findMany({ where, orderBy: { id: 'asc' } }),
       owner.applicationDomain.findMany({ where, orderBy: { id: 'asc' } }),
       owner.apiKey.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.subjectSigningSecret.findMany({ where, orderBy: { id: 'asc' } }),
       owner.dataElement.findMany({ where, orderBy: { id: 'asc' } }),
       owner.purpose.findMany({ where, orderBy: { id: 'asc' } }),
       owner.purposeVersion.findMany({ where, orderBy: { id: 'asc' } }),
@@ -454,6 +456,7 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
       '/reports/',
       '/applications/',
       '/api-keys/',
+      '/subject-signing-secrets/',
       '/purposes/',
       '/purpose-versions/',
       '/cookie-categories/',
@@ -683,10 +686,23 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
       send(
         withdraw,
         { body: { purpose_id: ids.purpose, sdk_token: boundToken } },
-        { headers: { ...siteHeaders('t'), ...idem() }, origin: d2B.origin },
+        {
+          headers: {
+            ...siteHeaders('t'),
+            ...idem(),
+            // B's own backend signs for B's subject; the purpose belongs to A.
+            'x-subject-token': signSubjectToken({
+              ...d2B.signing,
+              tenantId: idsB.tenant,
+              applicationId: d2B.application,
+              subject: d2B.subjectRef,
+            }),
+          },
+          origin: d2B.origin,
+        },
       );
     same(await leave(idsA), await leave(randomIds()), 'POST /consent/withdraw (site key)');
-    expect((await leave(idsA)).status).toBeGreaterThanOrEqual(400);
+    expect((await leave(idsA)).status).toBe(404);
   });
 
   const portalOps = () =>

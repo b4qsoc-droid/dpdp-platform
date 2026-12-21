@@ -28,6 +28,7 @@ export type D2Ids = Pick<
   | 'application'
   | 'domain'
   | 'apiKey'
+  | 'signingSecret'
   | 'dataElement'
   | 'purpose'
   | 'purposeVersion'
@@ -51,6 +52,8 @@ export type D2Ids = Pick<
 > & {
   /** The verified origin of the application: the only origin its site key works from. */
   origin: string;
+  /** The application's subject-signing secret, shown once at creation (B5). */
+  signing: { kid: string; secret: string };
   /** The data principal's address. */
   portalEmail: string;
   /** Portal sessions of that person, one per verification purpose. */
@@ -182,6 +185,13 @@ export async function seedD2(opts: {
     scopes: ['consent:read', 'consent:write'],
   });
   ok(key, 201, 'api key');
+  const signing = await call(
+    admin,
+    'POST',
+    `/api/v1/applications/${app.body.id}/subject-signing-secrets`,
+    {},
+  );
+  ok(signing, 201, 'subject-signing secret');
 
   // M11: a cookie category and a tracker.
   const category = await call(
@@ -345,6 +355,8 @@ export async function seedD2(opts: {
     application: app.body.id,
     domain: domain.body.id,
     apiKey: key.body.id,
+    signingSecret: signing.body.id,
+    signing: { kid: signing.body.kid, secret: signing.body.secret },
     dataElement: element.body.id,
     purpose: purpose.body.id,
     purposeVersion: draft.body.version_id ?? draft.body.id,

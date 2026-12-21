@@ -98,6 +98,7 @@ export interface Ids {
   application: string;
   domain: string;
   apiKey: string;
+  signingSecret: string;
   dataElement: string;
   purpose: string;
   /** The purpose's DRAFT second version (submit/approve routes). */
@@ -145,6 +146,7 @@ export function randomIds(): Ids {
     application: randomUUID(),
     domain: randomUUID(),
     apiKey: randomUUID(),
+    signingSecret: randomUUID(),
     dataElement: randomUUID(),
     purpose: randomUUID(),
     purposeVersion: randomUUID(),
@@ -429,6 +431,13 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     params: { id: i.application },
     body: { name: 'TEST gate key', scopes: ['consent:read'] },
   }),
+  'GET /applications/{id}/subject-signing-secrets': (i) => ({ params: { id: i.application } }),
+  'POST /applications/{id}/subject-signing-secrets': (i) => ({
+    params: { id: i.application },
+    body: {},
+  }),
+  'POST /subject-signing-secrets/{id}/rotate': (i) => ({ params: { id: i.signingSecret } }),
+  'POST /subject-signing-secrets/{id}/revoke': (i) => ({ params: { id: i.signingSecret } }),
   'POST /api-keys/{id}/rotate': (i) => ({ params: { id: i.apiKey } }),
   'POST /api-keys/{id}/revoke': (i) => ({ params: { id: i.apiKey } }),
 
