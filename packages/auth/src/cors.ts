@@ -21,6 +21,7 @@ export const SDK_ALLOWED_HEADERS = [
   'x-site-key',
   'idempotency-key',
   'x-subject-ref',
+  'x-subject-token',
 ] as const;
 /** Response headers the SDK may read (the request id helps support; retry-after drives backoff). */
 export const SDK_EXPOSED_HEADERS = ['x-request-id', 'retry-after'] as const;

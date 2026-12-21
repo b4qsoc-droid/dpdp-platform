@@ -1606,7 +1606,7 @@ describe('CORS on the SDK routes (served by @dpdp/auth, D1)', () => {
   it('answers the preflight of both POST routes and of GET /sdk/config with X-Subject-Ref', async () => {
     for (const [path, method, headers] of [
       ['/consent/events', 'POST', 'content-type, x-site-key, idempotency-key'],
-      ['/consent/withdraw', 'POST', 'content-type, x-site-key, idempotency-key'],
+      ['/consent/withdraw', 'POST', 'content-type, x-site-key, idempotency-key, x-subject-token'],
       ['/sdk/config', 'GET', 'x-site-key, x-subject-ref'],
     ] as const) {
       const res = await preflight(path, method, headers, SITE);
