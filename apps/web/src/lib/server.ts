@@ -16,7 +16,7 @@ const lazyStorage = () => (storage ??= createS3Storage(loadStorageConfig()));
 
 export function getServer(): AuthServer {
   holder.__dpdpAuthServer ??= createAuthServer({
-    extraRoutes: createGovernanceRoutes({ storage: lazyStorage }),
+    extraRoutes: () => createGovernanceRoutes({ storage: lazyStorage }),
   });
   return holder.__dpdpAuthServer;
 }
