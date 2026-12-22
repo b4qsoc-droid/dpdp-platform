@@ -52,3 +52,6 @@ test-results/
 playwright-report/
 # Written by `next dev`; not part of the repository
 apps/web/AGENTS.md
+
+# Output of the D3 staging gate driver (apps/web/e2e-staging); the screenshots are kept, the results are not.
+apps/web/e2e-staging/results.jsonl

@@ -29,6 +29,7 @@ import { SUBJECT_SECRET_CONTEXT } from '../src/subject-token.js';
 /** Public identifier, not a secret. Fixed so examples/test-site/index.html can hard-code it. */
 const TEST_SITE_KEY = 'sk_testsite_example_0001';
 const HOSTNAME = 'localhost';
+const SITE_PORT = Number(process.env.TEST_SITE_PORT ?? 4010); // same variable as test-site-server.ts
 const SEED_FILE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../examples/test-site/.seed.json',
@@ -67,6 +68,16 @@ async function main() {
       (await owner.$transaction((tx) => createAll(tx as unknown as OwnerClient), {
         timeout: 60_000,
       }));
+    // A reused site may have been seeded on another TEST_SITE_PORT: keep the script patterns in step.
+    for (const [name, file] of [
+      ['Fake analytics script', 'fake-analytics.js'],
+      ['Fake marketing pixel', 'fake-pixel.js'],
+    ] as const) {
+      await owner.tracker.updateMany({
+        where: { applicationId: target.id, name },
+        data: { pattern: `localhost:${SITE_PORT}/${file}` },
+      });
+    }
     const apiKey = await issueApiKey(owner, target.tenantId, target.id, target.createdById);
     const signing = await issueSigningSecret(owner, target.tenantId, target.id, target.createdById);
     const purposes = await owner.purpose.findMany({
@@ -78,8 +89,8 @@ async function main() {
       site_key: TEST_SITE_KEY,
       application_id: target.id,
       tenant_id: target.tenantId,
-      api_base: 'http://localhost:4011',
-      site_origin: 'http://localhost:4010',
+      api_base: `http://localhost:${SITE_PORT + 1}`,
+      site_origin: `http://localhost:${SITE_PORT}`,
       purposes: Object.fromEntries(purposes.map((p) => [p.key, p.id])),
       api_key: apiKey,
       // Held by the test site's own tiny backend (/subject-token), never by the browser page.
@@ -275,7 +286,7 @@ async function createAll(owner: OwnerClient) {
         {
           name: 'Fake analytics script',
           type: 'SCRIPT',
-          pattern: 'localhost:4010/fake-analytics.js',
+          pattern: `localhost:${SITE_PORT}/fake-analytics.js`,
         },
       ],
     },
@@ -288,7 +299,11 @@ async function createAll(owner: OwnerClient) {
       order: 2,
       trackers: [
         { name: 'Fake marketing cookie', type: 'COOKIE', pattern: '_test_marketing' },
-        { name: 'Fake marketing pixel', type: 'SCRIPT', pattern: 'localhost:4010/fake-pixel.js' },
+        {
+          name: 'Fake marketing pixel',
+          type: 'SCRIPT',
+          pattern: `localhost:${SITE_PORT}/fake-pixel.js`,
+        },
       ],
     },
   ];

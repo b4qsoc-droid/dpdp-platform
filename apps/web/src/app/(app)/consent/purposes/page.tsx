@@ -132,7 +132,7 @@ export default async function PurposesPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.purposes.purposes')} />
-        <LoadError result={purposes.data ? elements : purposes} what="Purposes" />
+        <LoadError result={purposes.data ? elements : purposes} what={t('consent.what.purposes')} />
       </div>
     );
   }

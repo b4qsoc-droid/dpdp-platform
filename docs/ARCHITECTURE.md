@@ -376,6 +376,14 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
   that an unknown key throws. API error messages are English: the UI shows them only while it is in English, and otherwise
   shows its own translated fallback (`describeError`).
 - **Empty states** say what is not built yet (privacy modules); no figure is shown that is not read from the API.
+- **Look and theme.** `packages/ui/src/styles.css` holds the design tokens (brand "DPDP A Robo", Aurora palette) for light
+  and dark; text pairs meet WCAG AA. A small script in the root layout (`ThemeScript`, with the CSP nonce,
+  `src/lib/theme.ts`) sets `<html data-theme>` before first paint from the system setting or the choice stored on the
+  device by the theme toggle. It is only in the server HTML: when React renders the root in the browser instead (a 404
+  or an error page), it sets the theme from an effect, because React never runs a `<script>` it creates.
+  Fonts (Plus Jakarta Sans, Inter; OFL) are self-hosted from `src/app/fonts`, so `font-src 'self'` holds. Charts are SVG
+  with attribute geometry (no inline styles under the CSP). The public privacy centre adjusts a tenant's colours per theme
+  to stay readable (`src/lib/portal-theme.ts`) and does not use the product gradient.
 - **Tests:** Playwright (`apps/web/e2e`) runs the production build with the worker, against `dpdp_test_e2e`, Redis db 3 and
   port 13100: onboarding, invitations and role limits, the Super Admin console, and security (CSP, cookies, CSRF, CORS,
   secrets). `pnpm e2e:screenshots` regenerates `docs/screenshots/`.

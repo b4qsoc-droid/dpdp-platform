@@ -6,8 +6,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
-const SITE = 'http://localhost:4010/';
-const API = 'http://localhost:4011/api/v1';
+const SITE_PORT = Number(process.env.TEST_SITE_PORT ?? 4010);
+const SITE = `http://localhost:${SITE_PORT}/`;
+const API = `http://localhost:${SITE_PORT + 1}/api/v1`;
 const SEED_FILE = path.resolve(__dirname, '../../examples/test-site/.seed.json');
 
 interface Seed {
@@ -271,7 +272,7 @@ test('a site on an unverified origin gets no CORS headers and the SDK shows noth
   page,
 }) => {
   // Same site key and API, but opened as 127.0.0.1: only "localhost" is a verified domain.
-  const origin = 'http://127.0.0.1:4010';
+  const origin = `http://127.0.0.1:${SITE_PORT}`;
   const responses: { url: string; acao: string | null }[] = [];
   const failed: string[] = [];
   page.on('response', (r) => {

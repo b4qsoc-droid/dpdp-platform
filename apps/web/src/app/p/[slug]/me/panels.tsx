@@ -11,6 +11,7 @@ import {
   CardTitle,
   Input,
   Select,
+  Skeleton,
   Textarea,
 } from '@dpdp/ui';
 import Link from 'next/link';
@@ -45,7 +46,16 @@ function useList<T>(slug: string, path: string) {
 
 function Gate({ state, slug, purpose }: { state: string; slug: string; purpose: string }) {
   const t = useT();
-  if (state === 'loading') return <p role="status">{t('portal.me.loading')}</p>;
+  if (state === 'loading')
+    return (
+      <div className="grid gap-2">
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('portal.me.loading')}
+        </p>
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
   if (state === 'ended') {
     return (
       <p data-testid="session-ended">

@@ -96,11 +96,12 @@ export default tseslint.config(
     rules: { 'dpdp/no-hardcoded-ui-strings': 'error' },
   },
   {
-    // Route tests and the local test-site seed script write through the owner client (test-support);
+    // Route tests and the two D2 seed scripts (local test site, staging data) write through the owner client (test-support);
     // contexts are still never minted here.
     files: [
       'packages/consent/test/**',
       'packages/consent/scripts/seed-test-site.ts',
+      'packages/consent/scripts/seed-staging-d2.ts',
       'packages/privacy/test/**',
       'packages/webhooks/test/**',
     ],

@@ -49,7 +49,7 @@ export default async function WebhooksPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhooks')} />
-        <AccessDenied what="webhooks" />
+        <AccessDenied what={t('consent.what.webhooksAccess')} />
       </div>
     );
   }
@@ -61,7 +61,7 @@ export default async function WebhooksPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhooks')} />
-        <LoadError result={list} what="Webhooks" />
+        <LoadError result={list} what={t('consent.what.webhooks')} />
       </div>
     );
   }

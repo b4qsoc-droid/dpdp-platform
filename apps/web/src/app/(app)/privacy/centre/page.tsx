@@ -24,7 +24,7 @@ export default async function PrivacyCentreSettingsPage() {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('privacy.centre.privacyCentre')} />
-        <AccessDenied what="privacy centre settings" />
+        <AccessDenied what={t('consent.what.privacyCentreAccess')} />
       </div>
     );
   }
@@ -34,7 +34,7 @@ export default async function PrivacyCentreSettingsPage() {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('privacy.centre.privacyCentre')} />
-        <LoadError result={res} what="The privacy centre settings" />
+        <LoadError result={res} what={t('consent.what.privacyCentre')} />
       </div>
     );
   }

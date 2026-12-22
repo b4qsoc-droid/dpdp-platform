@@ -15,7 +15,7 @@ pnpm infra:up
 pnpm db:deploy
 pnpm --filter @dpdp/web-sdk build              # writes packages/web-sdk/dist/sdk.js
 pnpm --filter @dpdp/consent seed:test-site     # synthetic tenant, application, notice, categories
-pnpm --filter @dpdp/consent dev:test-site      # site on :4010, API on :4011
+pnpm --filter @dpdp/consent dev:test-site      # site on :4010, API on :4011 (TEST_SITE_PORT=4110 moves them to :4110/:4111)
 ```
 
 Open <http://localhost:4010/>.

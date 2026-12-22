@@ -57,7 +57,7 @@ export default async function NoticesPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.notices.notices')} />
-        <LoadError result={list} what="Notices" />
+        <LoadError result={list} what={t('consent.what.notices')} />
       </div>
     );
   }

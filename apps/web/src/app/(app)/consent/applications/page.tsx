@@ -50,7 +50,7 @@ export default async function ApplicationsPage({
     return (
       <div className="grid gap-4">
         {title}
-        <AccessDenied what="applications and API keys" />
+        <AccessDenied what={t('consent.what.applicationsAndKeys')} />
       </div>
     );
   }
@@ -62,7 +62,7 @@ export default async function ApplicationsPage({
     return (
       <div className="grid gap-4">
         {title}
-        <LoadError result={list} what="The application list" />
+        <LoadError result={list} what={t('consent.what.applicationList')} />
       </div>
     );
   }
