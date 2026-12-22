@@ -18,6 +18,8 @@ import { processFileScanJob, runFileScanSweep, type FileScanDeps } from './files
 import { log } from './log.js';
 import { QUEUES, type FileScanJobData, type Queues } from './queues.js';
 import { processReportJob, type ReportDeps } from './reports.js';
+import { deliverWebhook, type WebhookDeps } from './webhooks.js';
+import { runCaseDeadlineScan, CASE_DEADLINE_JOB } from './case-deadlines.js';
 import { runReminderScan } from './reminders.js';
 
 /**
@@ -35,11 +37,13 @@ async function runDailyReminders(env: WorkerEnv, queues: Queues): Promise<unknow
   return { platform: (platform as PromiseFulfilledResult<unknown>).value, governance };
 }
 
-/** The reminders queue carries the daily scan and the hourly governance deadline scan. */
+/** The reminders queue carries the daily scan, the hourly governance deadline scan and the hourly case-deadline scan. */
 function processReminderJob(job: { name: string }, env: WorkerEnv, queues: Queues) {
-  return job.name === GOVERNANCE_DEADLINE_JOB.name
-    ? runGovernanceReminders(env, queues, { kinds: DEADLINE_KINDS })
-    : runDailyReminders(env, queues);
+  if (job.name === GOVERNANCE_DEADLINE_JOB.name) {
+    return runGovernanceReminders(env, queues, { kinds: DEADLINE_KINDS });
+  }
+  if (job.name === CASE_DEADLINE_JOB.name) return runCaseDeadlineScan(env, queues);
+  return runDailyReminders(env, queues);
 }
 
 /** The governance queue carries the nightly fan-out and the per-tenant jobs it adds. */
@@ -54,6 +58,8 @@ export interface WorkerExtras {
   reports?: ReportDeps;
   /** Present when FILE_SCANNER is not `off`: starts the `files` worker. */
   files?: FileScanDeps;
+  /** Transport, DNS and clock for webhook delivery; the defaults are the real ones. */
+  webhooks?: WebhookDeps;
 }
 
 /** The BullMQ workers: events, email delivery, reminders, governance jobs and, when configured, reports and file scans. */
@@ -62,12 +68,13 @@ export function startWorkers(
   connection: ConnectionOptions,
   queues: Queues,
   mailer: Mailer,
-  { reports, files }: WorkerExtras = {},
+  { reports, files, webhooks }: WorkerExtras = {},
 ): Worker[] {
   const opts = { connection, prefix: env.WORKER_QUEUE_PREFIX, concurrency: env.WORKER_CONCURRENCY };
   const workers = [
     new Worker(QUEUES.events, (job) => processEvent(job, env, queues), opts),
     new Worker(QUEUES.delivery, (job) => deliverNotification(job, env, mailer), opts),
+    new Worker(QUEUES.webhooks, (job) => deliverWebhook(job, env, queues, webhooks), opts),
     new Worker(QUEUES.reminders, (job) => processReminderJob(job, env, queues), {
       ...opts,
       concurrency: 1,

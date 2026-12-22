@@ -67,6 +67,7 @@ COPY --from=build --chown=node:node /repo/packages/i18n ./packages/i18n
 COPY --from=build --chown=node:node /repo/packages/logging ./packages/logging
 COPY --from=build --chown=node:node /repo/packages/shared-types ./packages/shared-types
 COPY --from=build --chown=node:node /repo/packages/storage ./packages/storage
+COPY --from=build --chown=node:node /repo/packages/webhooks ./packages/webhooks
 USER node
 WORKDIR /app/apps/worker
 ENV WORKER_HEALTH_PORT=8081

@@ -333,7 +333,8 @@ export function can(ctx: AuthzContext, action: Action, resource: Resource): Deci
       // back by the tenant's subscription state (no write block here).
       const entitlement = moduleEntitlement(ctx, resource);
       if (entitlement) return entitlement;
-      // The public SDK may read notices and record consent decisions, nothing else.
+      // The public SDK may read notices and record consent decisions, nothing else. Withdrawal is
+      // NOT granted here: POST /consent/withdraw authorises it route-locally (canWithdrawConsent).
       if (resource.module === 'notices' && action === 'read') return ALLOW;
       if (resource.module === 'consent' && action === 'create') return ALLOW;
       return deny('role_not_permitted');

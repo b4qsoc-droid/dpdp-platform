@@ -72,6 +72,40 @@ export const TEMPLATES = {
     body: 'A support access request has not been decided and will lapse within hours. Review it here:\n{link}\n',
     path: '/settings/support-access',
   },
+  grievance_due_7d: {
+    title: 'A grievance is due in 7 days',
+    body: 'A grievance assigned to you is due for a response within 7 days. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  grievance_due_1d: {
+    title: 'A grievance is due in 1 day',
+    body: 'A grievance assigned to you is due for a response within 1 day. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  grievance_overdue: {
+    title: 'A grievance is overdue and was escalated',
+    body: 'A grievance has passed its due date and was escalated. Review it here:\n{link}\n',
+    path: '/privacy/grievances',
+  },
+  request_overdue: {
+    title: 'A rights request is overdue and was escalated',
+    body: 'A rights request has passed its due date and was escalated. Review it here:\n{link}\n',
+    path: '/privacy/requests',
+  },
+  /**
+   * To a Data Principal (no account): says only that an update exists. The link is the privacy centre
+   * path stored on the notification; the message itself is read after the person verifies their email.
+   */
+  portal_update: {
+    title: 'You have an update from the privacy centre',
+    body: 'There is an update on a request or grievance you sent. To read it, open the privacy centre and verify your email:\n{link}\n',
+    path: '/workspace', // never used: delivery.ts takes the stored privacy-centre link for a Data Principal
+  },
+  webhook_endpoint_disabled: {
+    title: 'A webhook endpoint was disabled',
+    body: 'A webhook endpoint failed repeatedly and was disabled, so it no longer receives events. Check the receiver, then enable the endpoint again. Details:\n{link}\n',
+    path: '/consent/webhooks',
+  },
   // ---- D3 governance reminders. They link to the P1 governance screens (breach, retention,
   // vendors, audits). Category and link only: no incident, vendor, rule or finding name,
   // no person, no count. Deadlines mentioned are the task due dates the workspace set, not statute.

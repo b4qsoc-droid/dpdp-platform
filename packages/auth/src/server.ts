@@ -49,9 +49,10 @@ export interface AuthServerOptions {
   /** Clock for the compliance module (tests). */
   now?: () => Date;
   /**
-   * Routes owned by packages that depend on @dpdp/auth (@dpdp/governance) and so cannot be imported
-   * here. apps/web passes them in; they share this server's Redis, mailer and hasher. They go through
-   * the same router: session, tenant, MFA, entitlement and permission checks apply to them unchanged.
+   * Routes owned by packages that depend on @dpdp/auth (@dpdp/consent, @dpdp/privacy, @dpdp/governance,
+   * @dpdp/webhooks) and so cannot be imported here. apps/web passes them in; they share this server's Redis,
+   * mailer and hasher. They go through the same router: session, tenant, MFA, entitlement and permission
+   * checks apply to them unchanged.
    */
   extraRoutes?: (deps: {
     env: AuthEnv;

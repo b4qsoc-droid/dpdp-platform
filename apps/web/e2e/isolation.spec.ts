@@ -2,7 +2,7 @@
  * T02 in the browser: the production build, real API, Postgres, Redis and object store. Two workspaces,
  * each with a CLIENT_ADMIN. Workspace B's admin opens the pages of workspace A's document and control by
  * their real ids: the server renders "not found" (404) and none of A's content, while A's own admin sees
- * the same pages. The REST sweep over every route is packages/auth/test/release-gate-t02-isolation.test.ts;
+ * the same pages. The REST sweep over every route is apps/web/test/release-gates/t02-isolation.test.ts;
  * this proves the server-rendered pages, which call the router in-process, behave the same way.
  */
 import { randomBytes } from 'node:crypto';

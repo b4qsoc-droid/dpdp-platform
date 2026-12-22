@@ -7,6 +7,7 @@ export type {
   RequestContext,
   SessionInfo,
   SessionRequestContext,
+  PrivacyCentreRequestContext,
   SiteKeyRequestContext,
   TenantRequestContext,
 } from './context.js';
@@ -16,8 +17,11 @@ export { HttpError, forbidden, notFound, unauthenticated } from './errors.js';
 export {
   createRouter,
   defineRoute,
+  parsePage,
+  toPage,
   type HttpMethod,
   type JsonResult,
+  type PageRequest,
   type Permission,
   type RouteDefinition,
   type Router,
@@ -41,6 +45,7 @@ export {
   clientIp,
   resolveApiKeyContext,
   resolvePlatformContext,
+  resolvePrivacyCentreContext,
   resolveSession,
   resolveSiteKeyContext,
   resolveTenantContext,

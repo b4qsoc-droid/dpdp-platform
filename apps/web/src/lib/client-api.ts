@@ -10,6 +10,8 @@ export interface ClientResult<T> {
   message: string | null;
   /** `error.details` of our REST API (field or row codes, never submitted values), when present. */
   details?: unknown;
+  /** The parsed response body as sent (an error body may carry extra top-level fields). */
+  raw?: unknown;
 }
 
 export async function send<T = unknown>(
@@ -61,6 +63,7 @@ export async function send<T = unknown>(
     code,
     message,
     details: record.error?.details ?? null,
+    raw: parsed,
   };
 }
 

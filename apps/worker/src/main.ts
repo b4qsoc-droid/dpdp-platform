@@ -20,6 +20,7 @@ import { scheduleGovernanceDeadlineScan } from './governance-reminders.js';
 import { startHealthServer } from './health.js';
 import { log } from './log.js';
 import { createQueues } from './queues.js';
+import { scheduleCaseDeadlines } from './case-deadlines.js';
 import { scheduleReminders } from './reminders.js';
 import { bullPublisher, startRelay } from './relay.js';
 import { scheduleFileScanSweep, startWorkers, type WorkerExtras } from './workers.js';
@@ -64,6 +65,7 @@ const workers = startWorkers(env, connection, queues, mailer, collaborators);
 if (collaborators.files) await scheduleFileScanSweep(env, queues);
 
 await scheduleReminders(env, queues);
+await scheduleCaseDeadlines(env, queues);
 await scheduleGovernanceDeadlineScan(env, queues);
 await scheduleGovernanceJobs(env, queues);
 const relay = startRelay(env, bullPublisher(env, queues));

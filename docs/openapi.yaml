@@ -54,6 +54,13 @@ components:
       type: http
       scheme: bearer
       description: Server API key `dpdp_<live|test>_<prefix>_<secret>`. Never used in browsers.
+    portalSession:
+      type: apiKey
+      in: cookie
+      name: dpdp.portal_session
+      description: >
+        Privacy-centre session of a Data Principal after one-time-code verification. Scoped to one
+        tenant and one subject. Cannot call any staff or server-key route.
     siteKey:
       type: apiKey
       in: header
@@ -905,62 +912,854 @@ components:
       required: [id]
       properties:
         id: { type: string, format: uuid }
+    # ---- M14 Privacy centre and Data Principal identity (D2, implemented) ----
+    PrivacyCentreBranding:
+      type: object
+      additionalProperties: false
+      description: Allow-list only. No HTML, CSS, URLs or free text.
+      properties:
+        logo_file_id: { type: string, format: uuid }
+        primary_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        accent_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+    PrivacyCentreSettings:
+      type: object
+      required: [id, slug, display_name, branding, is_published, published_at]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        display_name: { type: string }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+        is_published: { type: boolean }
+        published_at: { type: [string, 'null'], format: date-time }
+    UpdatePrivacyCentreRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, display_name]
+      properties:
+        slug:
+          {
+            type: string,
+            minLength: 3,
+            maxLength: 40,
+            pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$',
+          }
+        display_name: { type: string, minLength: 2, maxLength: 120 }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+    PublicPrivacyCentre:
+      type: object
+      required: [display_name, branding, privacy_contact, notices, grievance_sla_days]
+      properties:
+        display_name: { type: string }
+        branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+        privacy_contact:
+          type: object
+          required: [name, email, phone]
+          properties:
+            name: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
+            phone: { type: [string, 'null'] }
+        notices:
+          type: array
+          items:
+            type: object
+            required: [id, title, locale, version]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+              locale: { type: string }
+              version: { type: integer }
+        grievance_sla_days:
+          type: integer
+          description: Configured grievance response period in days (at most 90). A number, not legal text.
+    PublicNoticeVersion:
+      type: object
+      required: [id, title, locale, version, published_at, content]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        locale: { type: string }
+        version: { type: integer }
+        published_at: { type: [string, 'null'], format: date-time }
+        content:
+          {
+            type: object,
+            additionalProperties: true,
+            description: Exact stored structured content.,
+          }
+    PortalVerifyStartRequest:
+      type: object
+      additionalProperties: false
+      required: [email, purpose]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        purpose: { type: string, enum: [manage_consent, privacy_request, grievance] }
+        method: { type: string, enum: [EMAIL_OTP, PHONE_OTP], default: EMAIL_OTP }
+    PortalVerifyStartResponse:
+      type: object
+      required: [verification_id, expires_in_seconds, expires_at, attempts_remaining]
+      properties:
+        verification_id: { type: string, format: uuid }
+        expires_in_seconds: { type: integer }
+        expires_at:
+          {
+            type: string,
+            format: date-time,
+            description: When the code stops working (10 minutes after it was sent).,
+          }
+        attempts_remaining:
+          {
+            type: integer,
+            minimum: 0,
+            description: Wrong codes allowed before this verification fails for good (5 at the start).,
+          }
+    PortalVerifyCompleteRequest:
+      type: object
+      additionalProperties: false
+      required: [verification_id, code]
+      properties:
+        verification_id: { type: string, format: uuid }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+    PortalSession:
+      type: object
+      required: [csrf_token, purpose, expires_in_seconds]
+      properties:
+        csrf_token:
+          { type: string, description: Send as X-CSRF-Token on every state-changing call. }
+        purpose: { type: string, enum: [manage_consent, privacy_request, grievance] }
+        expires_in_seconds: { type: integer }
+    PortalConsentList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [purpose_id, purpose_key, purpose_name, purpose_version, decision, decided_at]
+            properties:
+              purpose_id: { type: string, format: uuid }
+              purpose_key: { type: string }
+              purpose_name: { type: string }
+              purpose_version: { type: integer }
+              decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+              decided_at: { type: string, format: date-time }
+    # ---- M07 Applications and keys, M08 Purposes, M09 Notices (D2, implemented) ----
+    ApplicationEnvironment:
+      type: string
+      enum: [DEVELOPMENT, STAGING, PRODUCTION]
+    DomainVerificationMethod:
+      type: string
+      enum: [DNS_TXT, HTTP_FILE]
+    DomainStatus:
+      type: string
+      enum: [PENDING, VERIFIED, FAILED, REVOKED]
+    ApiKeyScope:
+      type: string
+      enum: [consent:read, consent:write, notices:read]
     CreateApplicationRequest:
       type: object
       additionalProperties: false
-      required: [name, environment, domains]
+      required: [name, environment]
       properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+    ApplicationDomain:
+      type: object
+      required: [id, hostname, method, status, verified_at, last_checked_at]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verified_at: { type: [string, 'null'], format: date-time }
+        last_checked_at: { type: [string, 'null'], format: date-time }
+    ApiKeySummary:
+      type: object
+      required: [id, name, prefix, scopes, expires_at, revoked_at, rotated_from_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
         name: { type: string }
-        environment: { type: string, enum: [DEVELOPMENT, STAGING, PRODUCTION] }
-        domains:
-          { type: array, items: { type: string, description: Lower-case hostname. }, minItems: 1 }
+        prefix: { type: string, description: Public lookup handle. Not the secret. }
+        scopes: { type: array, items: { $ref: '#/components/schemas/ApiKeyScope' } }
+        expires_at: { type: [string, 'null'], format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+    Application:
+      type: object
+      required: [id, name, environment, status, site_key, created_at, domains, api_keys]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        environment: { $ref: '#/components/schemas/ApplicationEnvironment' }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        site_key:
+          { type: string, description: Public identifier for the SDK script tag. Not a secret. }
+        created_at: { type: string, format: date-time }
+        domains: { type: array, items: { $ref: '#/components/schemas/ApplicationDomain' } }
+        api_keys: { type: array, items: { $ref: '#/components/schemas/ApiKeySummary' } }
+    ApplicationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Application' } }
+    CreateDomainRequest:
+      type: object
+      additionalProperties: false
+      required: [hostname, method]
+      properties:
+        hostname:
+          type: string
+          description: Host name only. No scheme, port or path. Lower-cased by the server. IP literals and localhost are refused for PRODUCTION applications.
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+    DomainCreated:
+      type: object
+      required:
+        [
+          id,
+          hostname,
+          method,
+          status,
+          verification_token,
+          dns_txt_record_name,
+          dns_txt_record_value,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        method: { $ref: '#/components/schemas/DomainVerificationMethod' }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verification_token: { type: string, description: Shown once. Only its SHA-256 is stored. }
+        dns_txt_record_name:
+          { type: string, description: 'TXT record name, `_dpdp-verify.<hostname>`.' }
+        dns_txt_record_value:
+          { type: string, description: 'TXT record value, `dpdp-verify=<token>`.' }
+    DomainVerifyResult:
+      type: object
+      required: [id, hostname, status, verified, last_checked_at]
+      properties:
+        id: { type: string, format: uuid }
+        hostname: { type: string }
+        status: { $ref: '#/components/schemas/DomainStatus' }
+        verified: { type: boolean }
+        last_checked_at: { type: string, format: date-time }
+    ApiKeyCreate:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ApiKeyScope' }
+        expires_at:
+          { type: [string, 'null'], format: date-time, description: Must be in the future. }
+    ApiKeyCreated:
+      type: object
+      required: [id, application_id, name, prefix, scopes, expires_at, rotated_from_id, secret]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string }
+        scopes: { type: array, items: { $ref: '#/components/schemas/ApiKeyScope' } }
+        expires_at: { type: [string, 'null'], format: date-time }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        secret:
+          type: string
+          description: Full key `dpdp_<live|test>_<prefix>_<secret>`. Shown once; only an HMAC is stored.
+    ApiKeyRevoked:
+      type: object
+      required: [id, status, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+        revoked_at: { type: string, format: date-time }
+    SubjectSigningSecret:
+      type: object
+      description: |
+        A per-application secret with which the CLIENT'S OWN BACKEND signs the short-lived subject token
+        that a browser withdrawal (`POST /consent/withdraw` with a site key) must carry. The secret itself
+        is never listed; it is stored encrypted (the server must recompute the HMAC) and shown once, at
+        creation or rotation.
+      required: [id, application_id, kid, prefix, status, rotated_from_id, created_at, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        kid:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+          description: Non-secret key id. It goes into the token header so the server finds the secret.
+        prefix: { type: string, description: 'For display only, e.g. `sss_1a2b3c4d`.' }
+        status: { type: string, enum: [ACTIVE, REVOKED] }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+    SubjectSigningSecretCreated:
+      type: object
+      required:
+        [id, application_id, kid, prefix, status, rotated_from_id, created_at, revoked_at, secret]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        kid: { type: string, pattern: '^[0-9a-f]{16}$' }
+        prefix: { type: string }
+        status: { type: string, const: ACTIVE }
+        rotated_from_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: 'null' }
+        secret:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: 64 hex characters (the HMAC key is this string as UTF-8). Shown once, never again. Keep it on the client's server; never in a browser or an app.
+    SubjectSigningSecretList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/SubjectSigningSecret' } }
+    SubjectSigningSecretRevoked:
+      type: object
+      required: [id, status, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: REVOKED }
+        revoked_at: { type: string, format: date-time }
+    CookieCategory:
+      type: object
+      required:
+        [
+          id,
+          application_id,
+          key,
+          name,
+          description,
+          essential,
+          purpose_id,
+          display_order,
+          created_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        key:
+          {
+            type: string,
+            description: 'snake_case, unique per application. Publishers tag scripts with it (data-dpdp-category).',
+          }
+        name: { type: string }
+        description: { type: string }
+        essential:
+          type: boolean
+          description: Essential categories are never blocked and cannot be switched off by the visitor. They carry no purpose.
+        purpose_id:
+          type: [string, 'null']
+          format: uuid
+          description: The consent purpose that controls a non-essential category. Null only for essential categories.
+        display_order: { type: integer }
+        created_at: { type: string, format: date-time }
+    CookieCategoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/CookieCategory' } }
+    CreateCookieCategoryRequest:
+      type: object
+      additionalProperties: false
+      required: [key, name, description, essential]
+      properties:
+        key: { type: string, pattern: '^[a-z][a-z0-9_]{1,62}$' }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, minLength: 2, maxLength: 1000 }
+        essential: { type: boolean }
+        purpose_id:
+          type: [string, 'null']
+          format: uuid
+          description: Required when `essential` is false. The purpose must be ACTIVE and have an APPROVED version with lawful_ground CONSENT (400 otherwise). Must be absent or null when `essential` is true (400).
+        display_order: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+    UpdateCookieCategoryRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: '`key` and `essential` cannot be changed (that would silently change what is blocked); create a new category instead.'
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, minLength: 2, maxLength: 1000 }
+        purpose_id:
+          {
+            type: [string, 'null'],
+            format: uuid,
+            description: 'Same rules as on create. Refused (400) for an essential category.',
+          }
+        display_order: { type: integer, minimum: 0, maximum: 10000 }
+    Tracker:
+      type: object
+      required: [id, category_id, name, provider, type, pattern, description, is_active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        category_id: { type: string, format: uuid }
+        name: { type: string }
+        provider: { type: [string, 'null'] }
+        type: { $ref: '#/components/schemas/ConfigurableTrackerType' }
+        pattern: { type: string }
+        description: { type: [string, 'null'] }
+        is_active: { type: boolean, description: Only active trackers reach GET /sdk/config. }
+        created_at: { type: string, format: date-time }
+    ConfigurableTrackerType:
+      type: string
+      enum: [COOKIE, SCRIPT]
+      description: |
+        The only tracker types the SDK can enforce. PIXEL, LOCAL_STORAGE and OTHER exist in the
+        database enum but are rejected here: nothing would block them, and the product must not imply otherwise.
+    TrackerPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Tracker' } }
+    CreateTrackerRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type, pattern]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        provider: { type: [string, 'null'], maxLength: 120 }
+        type: { $ref: '#/components/schemas/ConfigurableTrackerType' }
+        pattern:
+          type: string
+          maxLength: 512
+          description: |
+            COOKIE: an exact cookie name, or a prefix ending in a single `*` (for example `_ga*`).
+            Cookie names starting with `dpdp_` are reserved.
+            SCRIPT: `https://host[/path]` or `host[/path]`, matched as a prefix of the script URL's host and path
+            (query and fragment are ignored). No regular expressions, wildcards, query strings or whitespace.
+        description: { type: [string, 'null'], maxLength: 500 }
+        is_active: { type: boolean, default: true }
+    UpdateTrackerRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: "`type` cannot be changed. `pattern` is validated against the tracker's existing type."
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        provider: { type: [string, 'null'], maxLength: 120 }
+        pattern: { type: string, maxLength: 512 }
+        description: { type: [string, 'null'], maxLength: 500 }
+        is_active: { type: boolean }
+    CreateDataElementRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 500 }
+    DataElement:
+      type: object
+      required: [id, name, description, is_active, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+    DataElementPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/DataElement' } }
+    PurposeVersionStatus:
+      type: string
+      enum: [DRAFT, PENDING_APPROVAL, APPROVED, RETIRED]
     CreatePurposeRequest:
       type: object
       additionalProperties: false
-      required: [name, description, ground]
+      required: [key, name, description, lawful_ground, data_element_ids]
       properties:
+        key:
+          {
+            type: string,
+            pattern: '^[a-z][a-z0-9_]{1,62}$',
+            description: Stable snake_case key,
+            unique per tenant.,
+          }
+        name: { type: string, minLength: 2, maxLength: 160 }
+        description: { type: string, minLength: 2, maxLength: 2000 }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause: { $ref: '#/components/schemas/LegitimateUseClause' }
+        ground_rationale:
+          {
+            type: string,
+            maxLength: 2000,
+            description: Required with LEGITIMATE_USE. Refused with CONSENT.,
+          }
+        data_element_ids: { type: array, items: { type: string, format: uuid }, uniqueItems: true }
+        retention_summary: { type: [string, 'null'], maxLength: 1000 }
+        owner_user_id:
+          {
+            type: string,
+            format: uuid,
+            description: An ACTIVE member of the workspace. Defaults to the caller.,
+          }
+    PurposeVersionOverrides:
+      type: object
+      additionalProperties: false
+      description: Every field optional. Omitted fields are copied from the latest version.
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        description: { type: string, minLength: 2, maxLength: 2000 }
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause: { $ref: '#/components/schemas/LegitimateUseClause' }
+        ground_rationale: { type: string, maxLength: 2000 }
+        data_element_ids: { type: array, items: { type: string, format: uuid }, uniqueItems: true }
+        retention_summary: { type: [string, 'null'], maxLength: 1000 }
+    PurposeCreated:
+      type: object
+      required: [id, key, version_id, version, status]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        version_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
+    PurposeVersionCreated:
+      type: object
+      required: [id, purpose_id, version, status]
+      properties:
+        id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        version: { type: integer }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
+    PurposeVersionTransition:
+      $ref: '#/components/schemas/PurposeVersionCreated'
+    PurposeRetired:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, const: RETIRED }
+    PurposeVersion:
+      type: object
+      required:
+        [
+          id,
+          version,
+          name,
+          description,
+          lawful_ground,
+          legitimate_use_clause,
+          ground_rationale,
+          retention_summary,
+          status,
+          data_element_ids,
+          created_by_id,
+          approved_by_id,
+          approved_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
         name: { type: string }
         description: { type: string }
-        ground:
-          type: string
-          enum: [CONSENT, LEGITIMATE_USE]
-          description: Legitimate use needs an approved, scoped basis (blueprint). Values mirror the schema enum.
+        lawful_ground: { $ref: '#/components/schemas/LawfulGround' }
+        legitimate_use_clause:
+          { oneOf: [{ $ref: '#/components/schemas/LegitimateUseClause' }, { type: 'null' }] }
+        ground_rationale: { type: [string, 'null'] }
+        retention_summary: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/PurposeVersionStatus' }
         data_element_ids: { type: array, items: { type: string, format: uuid } }
+        created_by_id: { type: string, format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        approved_at: { type: [string, 'null'], format: date-time }
+    Purpose:
+      type: object
+      required: [id, key, status, owner_user_id, created_at, versions]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        status: { type: string, enum: [ACTIVE, RETIRED] }
+        owner_user_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        versions: { type: array, items: { $ref: '#/components/schemas/PurposeVersion' } }
+    PurposePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Purpose' } }
+    NoticeChannel:
+      type: string
+      enum: [WEB, MOBILE_APP, EMAIL, SMS, PAPER, IN_PERSON, OTHER]
+    NoticeCreate:
+      type: object
+      additionalProperties: false
+      required: [name, channel]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        channel: { $ref: '#/components/schemas/NoticeChannel' }
+        application_id: { type: string, format: uuid }
+        is_legacy_notice: { type: boolean, default: false }
+    NoticeLink:
+      type: object
+      additionalProperties: false
+      required: [label, href, kind]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120 }
+        href:
+          {
+            type: string,
+            maxLength: 2000,
+            description: An absolute https URL or a relative path starting with a single slash. Nothing else is accepted.,
+          }
+        kind: { type: string, enum: [WITHDRAWAL, RIGHTS, GRIEVANCE, BOARD, OTHER] }
+    NoticeSection:
+      type: object
+      additionalProperties: false
+      required: [heading, paragraphs]
+      properties:
+        heading: { type: string, minLength: 1, maxLength: 200 }
+        paragraphs:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 20,
+            items: { type: string, minLength: 1, maxLength: 4000 },
+          }
+        links: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/NoticeLink' } }
+    NoticeContent:
+      type: object
+      additionalProperties: false
+      description: Structured, escaped-on-render content. Raw HTML (any `<` or `>`) is refused. There is no "default checked" field, so consent is never pre-selected.
+      required: [sections]
+      properties:
+        sections:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 30,
+            items: { $ref: '#/components/schemas/NoticeSection' },
+          }
+    NoticePurposeLink:
+      type: object
+      additionalProperties: false
+      required: [purpose_version_id]
+      properties:
+        purpose_version_id: { type: string, format: uuid }
+        is_optional: { type: boolean, default: true }
+        display_order: { type: integer, minimum: 0, maximum: 1000, default: 0 }
+    NoticeVersionCreate:
+      type: object
+      additionalProperties: false
+      required: [locale, title, content, purposes]
+      properties:
+        locale: { type: string, description: 'BCP 47 style tag such as `en-IN` or `hi`.' }
+        title: { type: string, minLength: 2, maxLength: 200 }
+        content: { $ref: '#/components/schemas/NoticeContent' }
+        purposes:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 50,
+            items: { $ref: '#/components/schemas/NoticePurposeLink' },
+          }
+    NoticeVersionStatus:
+      type: string
+      enum: [DRAFT, APPROVED, PUBLISHED, SUPERSEDED]
+    NoticeVersionSummary:
+      type: object
+      required: [id, notice_id, version, locale, status, content_hash]
+      properties:
+        id: { type: string, format: uuid }
+        notice_id: { type: string, format: uuid }
+        version: { type: integer }
+        locale: { type: string }
+        status: { $ref: '#/components/schemas/NoticeVersionStatus' }
+        content_hash: { type: [string, 'null'], description: Set on approval. }
+    NoticeVersion:
+      allOf:
+        - $ref: '#/components/schemas/NoticeVersionSummary'
+        - type: object
+          required: [title, content, purposes, approved_at, published_at, superseded_at, created_at]
+          properties:
+            title: { type: string }
+            content: { $ref: '#/components/schemas/NoticeContent' }
+            purposes:
+              type: array
+              items:
+                type: object
+                required: [purpose_version_id, is_optional, display_order]
+                properties:
+                  purpose_version_id: { type: string, format: uuid }
+                  is_optional: { type: boolean }
+                  display_order: { type: integer }
+            approved_at: { type: [string, 'null'], format: date-time }
+            published_at: { type: [string, 'null'], format: date-time }
+            superseded_at: { type: [string, 'null'], format: date-time }
+            created_at: { type: string, format: date-time }
+    NoticeListItem:
+      type: object
+      required: [id, name, channel, application_id, is_legacy_notice, created_at, versions]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        channel: { $ref: '#/components/schemas/NoticeChannel' }
+        application_id: { type: [string, 'null'], format: uuid }
+        is_legacy_notice: { type: boolean }
+        created_at: { type: string, format: date-time }
+        versions:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/NoticeVersionSummary'
+              - type: object
+                required:
+                  [title, created_by_id, approved_at, published_at, superseded_at, created_at]
+                properties:
+                  title: { type: string }
+                  created_by_id: { type: string, format: uuid }
+                  approved_at: { type: [string, 'null'], format: date-time }
+                  published_at: { type: [string, 'null'], format: date-time }
+                  superseded_at: { type: [string, 'null'], format: date-time }
+                  created_at: { type: string, format: date-time }
+    NoticePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/NoticeListItem' } }
+    PublishNoticeRequest:
+      type: object
+      additionalProperties: false
+      required: [notice_version_id]
+      properties:
+        notice_version_id: { type: string, format: uuid }
+    NoticePublished:
+      type: object
+      required: [id, notice_id, locale, status, superseded_version_id]
+      properties:
+        id: { type: string, format: uuid }
+        notice_id: { type: string, format: uuid }
+        locale: { type: string }
+        status: { type: string, const: PUBLISHED }
+        superseded_version_id: { type: [string, 'null'], format: uuid }
+
     SdkConfig:
       type: object
       description: Published, safe notice and purpose metadata only.
-      required: [application_id, notice_version_id, purposes]
+      required: [application_id, notice_version_id, title, purposes]
       properties:
         application_id: { type: string, format: uuid }
         notice_version_id: { type: string, format: uuid }
+        title: { type: string, description: The notice title shown in the banner. }
         locale: { type: string }
+        sdk_token:
+          type: string
+          description: Signed token bound to the site key, origin and notice version. Expires in minutes. Carry it in POST /consent/events.
+        sdk_token_expires_at: { type: string, format: date-time }
+        notice_url:
+          {
+            type: [string, 'null'],
+            description: Standalone notice page with withdrawal and rights links. Null until the privacy centre (M14) serves one.,
+          }
+        cookie_categories:
+          type: array
+          description: |
+            Only explicitly configured categories and ACTIVE trackers (COOKIE and SCRIPT). Nothing else is ever blocked.
+            Essential categories come first, then by display order.
+          items:
+            type: object
+            required: [key, name, essential, trackers]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              description: { type: string }
+              essential: { type: boolean }
+              purpose_id: { type: [string, 'null'], format: uuid }
+              trackers:
+                type: array
+                items:
+                  type: object
+                  required: [type, pattern]
+                  properties:
+                    type: { type: string, enum: [COOKIE, SCRIPT, PIXEL, LOCAL_STORAGE, OTHER] }
+                    pattern: { type: string }
         purposes:
           type: array
           items:
             type: object
-            required: [purpose_id, purpose_version_id, title, required]
+            required: [purpose_id, purpose_key, purpose_version_id, title, required]
             properties:
               purpose_id: { type: string, format: uuid }
+              purpose_key:
+                {
+                  type: string,
+                  description: Stable machine key; the SDK exposes decisions by this key.,
+                }
               purpose_version_id: { type: string, format: uuid }
               title: { type: string }
+              description: { type: string }
               required: { type: boolean, description: Optional choices are never preselected. }
+    ConsentDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [purpose_version_id, decision]
+      properties:
+        purpose_version_id:
+          type: string
+          format: uuid
+          description: Must be a purpose version listed in `notice_version_id`. Anything else is a 400.
+        decision:
+          type: string
+          enum: [GRANTED, DECLINED]
+          description: Mirrors the ledger enum. Withdrawal uses POST /consent/withdraw. Optional purposes are never pre-selected.
     ConsentEventRequest:
       type: object
       additionalProperties: false
-      required: [subject_ref, purpose_version_id, notice_version_id, decision, nonce]
+      required: [subject_ref, notice_version_id, occurred_at, nonce, decisions]
       properties:
         subject_ref:
-          {
-            type: string,
-            description: Client's pseudonymous subject identifier. Hashed before storage.,
-          }
-        purpose_version_id: { type: string, format: uuid }
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Client's pseudonymous subject identifier. Hashed before storage. With a site key it must equal the subject in `sdk_token`.
         notice_version_id: { type: string, format: uuid }
-        decision: { type: string, enum: [GRANTED, DENIED] }
-        nonce: { type: string, description: Single-use anti-replay value. }
+        occurred_at:
+          type: string
+          format: date-time
+          description: Time of the Data Principal's action as reported by the channel. Server receipt time (`recorded_at`) is authoritative for ordering.
+        sdk_token:
+          type: string
+          description: Short-lived signed token from GET /sdk/config. Required with a site key, ignored with a server key.
+        nonce:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{16,64}$'
+          description: Single-use anti-replay value, consumed server-side (Redis SET NX, TTL = token lifetime). A reused nonce with a different body returns 409.
+        decisions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: One entry per purpose shown in the banner. No two entries may share a `purpose_version_id`.
+          items: { $ref: '#/components/schemas/ConsentDecisionInput' }
+    ConsentDecisionEcho:
+      type: object
+      required: [purpose_key, purpose_version, decision]
+      properties:
+        purpose_key: { type: string }
+        purpose_version: { type: integer, minimum: 1 }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
     ConsentReceipt:
       type: object
-      required: [receipt_id, subject_id, recorded_at]
+      required: [receipt_id, subject_id, notice_version_id, recorded_at, decisions]
       properties:
         receipt_id: { type: string, format: uuid }
         subject_id:
@@ -969,7 +1768,16 @@ components:
             format: uuid,
             description: Pseudonymous subject id used in events as subject_ref.,
           }
+        notice_version_id:
+          {
+            type: [string, 'null'],
+            format: uuid,
+            description: The exact notice version shown. Publishing a later version never changes it.,
+          }
         recorded_at: { type: string, format: date-time }
+        decisions:
+          type: array
+          items: { $ref: '#/components/schemas/ConsentDecisionEcho' }
     ProcessingValidateRequest:
       type: object
       additionalProperties: false
@@ -980,59 +1788,867 @@ components:
         purpose_id: { type: string, format: uuid }
     ProcessingDecision:
       type: object
-      required: [decision, decision_id]
+      required: [decision, decision_id, reason]
       properties:
         decision: { type: string, enum: [ALLOW, DENY, REVIEW] }
         decision_id: { type: string, format: uuid }
+        reason:
+          type: string
+          enum:
+            [
+              CONSENT_GRANTED,
+              CONSENT_WITHDRAWN,
+              CONSENT_DECLINED,
+              NO_CONSENT,
+              PURPOSE_RETIRED,
+              LEGITIMATE_USE_APPROVED,
+              NO_APPROVED_PURPOSE_VERSION,
+            ]
+          description: Why. Every call is recorded; `decision_id` identifies that record.
     ConsentWithdrawRequest:
       type: object
       additionalProperties: false
       required: [purpose_id]
       properties:
         purpose_id: { type: string, format: uuid }
-    PrivacyRequestCreate:
+        sdk_token:
+          type: string
+          description: Required with a site key. Binds the request to the application, tenant and origin it was issued for. It no longer identifies the subject, which is the job of the `X-Subject-Token` header.
+        subject_ref:
+          type: string
+          description: Required with a server key. With a site key and an `X-Subject-Token` it must be omitted or equal its `sub`, otherwise 403 `subject_mismatch`; without a token it must be the SDK's anonymous form (`anon_` + 32 hex). Hashed before storage.
+    ConsentImportStatus:
+      type: string
+      enum: [UPLOADED, VALIDATING, VALIDATED, APPROVED, IMPORTED, FAILED, REJECTED]
+    ConsentImportCreate:
       type: object
       additionalProperties: false
-      required: [type, contact_email]
+      required: [provenance, csv]
+      description: |
+        CSV text with the header `subject_ref,ref_type,purpose_key,purpose_version,decision,occurred_at`
+        (decision is GRANTED, DECLINED or WITHDRAWN; at most 10,000 rows). File upload by id is not
+        available yet: there is no file storage service. `ref_type` is `CLIENT_REF` for subjects
+        that are also recorded through the API.
       properties:
-        type: { type: string, enum: [ACCESS, CORRECTION, ERASURE, NOMINATION, GRIEVANCE] }
-        contact_email: { type: string, format: email, description: Encrypted at rest. }
-        details: { type: string, maxLength: 4000 }
-    PrivacyRequestUpdate:
+        application_id: { type: [string, 'null'], format: uuid }
+        provenance:
+          {
+            type: string,
+            minLength: 10,
+            maxLength: 2000,
+            description: How and when the legacy consent was originally collected.,
+          }
+        csv: { type: string, maxLength: 2000000 }
+    ConsentImportReport:
+      type: object
+      required: [row_count, error_count, errors]
+      description: Row numbers (1 = first data row) and error codes only. Never subject values.
+      properties:
+        row_count: { type: integer }
+        error_count: { type: integer }
+        errors_truncated: { type: boolean }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [row, code]
+            properties:
+              row: { type: integer, minimum: 0, description: '0 = the file or header.' }
+              code:
+                type: string
+                enum:
+                  [
+                    BAD_HEADER,
+                    TOO_MANY_ROWS,
+                    BAD_COLUMN_COUNT,
+                    BAD_SUBJECT_REF,
+                    RESERVED_SUBJECT_REF,
+                    BAD_REF_TYPE,
+                    UNKNOWN_PURPOSE,
+                    UNKNOWN_PURPOSE_VERSION,
+                    PURPOSE_VERSION_NOT_APPROVED,
+                    BAD_DECISION,
+                    BAD_OCCURRED_AT,
+                    OCCURRED_AT_IN_FUTURE,
+                    DUPLICATE_ROW,
+                  ]
+    ConsentImport:
+      type: object
+      required:
+        [
+          id,
+          status,
+          provenance,
+          row_count,
+          accepted_count,
+          rejected_count,
+          uploaded_by_id,
+          approved_by_id,
+          created_at,
+          approved_at,
+          completed_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/ConsentImportStatus' }
+        provenance: { type: string }
+        row_count: { type: integer }
+        accepted_count: { type: integer, description: Events written to the ledger. }
+        rejected_count:
+          {
+            type: integer,
+            description: 'Rows with a validation error (batch REJECTED), or rows skipped at import because the subject already has a newer decision for the purpose.',
+          }
+        uploaded_by_id: { type: string, format: uuid }
+        approved_by_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        approved_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        validation_report:
+          { oneOf: [{ $ref: '#/components/schemas/ConsentImportReport' }, { type: 'null' }] }
+    ConsentLedgerEvent:
+      type: object
+      required:
+        [
+          id,
+          seq,
+          subject_id,
+          purpose_id,
+          purpose_version_id,
+          notice_version_id,
+          application_id,
+          receipt_id,
+          import_batch_id,
+          decision,
+          source,
+          actor_type,
+          occurred_at,
+          recorded_at,
+          hash,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: string, description: Position in the subject's hash chain (decimal string). }
+        subject_id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        purpose_version_id: { type: string, format: uuid }
+        notice_version_id: { type: [string, 'null'], format: uuid }
+        application_id: { type: [string, 'null'], format: uuid }
+        receipt_id: { type: [string, 'null'], format: uuid }
+        import_batch_id: { type: [string, 'null'], format: uuid }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+        source:
+          { type: string, enum: [WEB_SDK, SERVER_API, PRIVACY_CENTRE, ADMIN_ENTRY, LEGACY_IMPORT] }
+        actor_type:
+          { type: string, enum: [USER, PLATFORM_STAFF, API_KEY, WEB_SDK, DATA_PRINCIPAL, SYSTEM] }
+        occurred_at: { type: string, format: date-time }
+        recorded_at: { type: string, format: date-time }
+        hash: { type: string }
+    ConsentLedgerEventPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ConsentLedgerEvent' } }
+        next_cursor: { type: [string, 'null'] }
+    ConsentSubjectLookupRequest:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [subject_ref]
       properties:
-        status: { type: string, description: Next state; transitions are guarded server-side. }
-        note: { type: string, maxLength: 4000 }
+        subject_ref: { type: string, minLength: 1, maxLength: 256 }
+        ref_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,31}$', default: CLIENT_REF }
+    ConsentSubjectLookup:
+      type: object
+      required: [subject_id, ref_type]
+      properties:
+        subject_id: { type: string, format: uuid }
+        ref_type: { type: string }
+    ConsentChainVerification:
+      type: object
+      required: [subject_id, ok, checked, first_bad_seq]
+      properties:
+        subject_id: { type: string, format: uuid }
+        ok: { type: boolean }
+        checked: { type: integer, minimum: 0, description: Number of events verified. }
+        first_bad_seq:
+          {
+            type: [string, 'null'],
+            description: Sequence number (as a string) of the first event that does not verify.,
+          }
+    ConsentReceiptDetail:
+      allOf:
+        - $ref: '#/components/schemas/ConsentReceipt'
+        - type: object
+          required: [receipt_number, application_id, source, receipt_hash]
+          properties:
+            receipt_number: { type: string }
+            application_id: { type: [string, 'null'], format: uuid }
+            source:
+              {
+                type: string,
+                enum: [WEB_SDK, SERVER_API, PRIVACY_CENTRE, ADMIN_ENTRY, LEGACY_IMPORT],
+              }
+            receipt_hash:
+              { type: string, description: 'SHA-256 over the canonical receipt payload.' }
+    ConsentStateItem:
+      type: object
+      required: [subject_id, purpose_id, decision, last_event_id, decided_at]
+      properties:
+        subject_id: { type: string, format: uuid }
+        purpose_id: { type: string, format: uuid }
+        decision: { type: string, enum: [GRANTED, DECLINED, WITHDRAWN] }
+        last_event_id: { type: string, format: uuid }
+        decided_at: { type: string, format: date-time }
+    ConsentStatePage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ConsentStateItem' } }
+        next_cursor: { type: [string, 'null'] }
     GenericCreate:
       type: object
       description: Planned. Fields are defined by the owning module's PR.
       additionalProperties: true
+    WebhookEventType:
+      type: string
+      description: 'Events a webhook endpoint may subscribe to (the Webhook = yes rows of docs/events.md).'
+      enum:
+        - consent.granted
+        - consent.declined
+        - consent.withdrawn
+        - notice.published
+        - privacy_request.created
+        - privacy_request.status_changed
+        - grievance.created
+        - grievance.status_changed
     WebhookCreate:
       type: object
       additionalProperties: false
       required: [url, event_types]
       properties:
         url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: HTTPS only. Hosts that resolve to private, loopback, link-local, carrier-grade NAT, metadata or other non-public addresses are refused, here and again at every delivery.
+        description: { type: string, minLength: 1, maxLength: 200 }
+        event_types:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookEventType' }
+          minItems: 1
+          uniqueItems: true
+        application_id:
+          type: string
+          format: uuid
+          description: Deliver only events of this application. Events without an application (for example `notice.published`) are not delivered to an endpoint with an application.
+    WebhookUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        event_types:
+          type: array
+          items: { $ref: '#/components/schemas/WebhookEventType' }
+          minItems: 1
+          uniqueItems: true
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+          description: Re-activating an endpoint resets its failure counter.
+    Webhook:
+      type: object
+      required:
+        [
+          id,
+          url,
+          description,
+          event_types,
+          application_id,
+          status,
+          consecutive_failures,
+          previous_secret_valid_until,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        description: { type: [string, 'null'] }
+        event_types: { type: array, items: { $ref: '#/components/schemas/WebhookEventType' } }
+        application_id: { type: [string, 'null'], format: uuid }
+        status: { type: string, enum: [ACTIVE, DISABLED] }
+        consecutive_failures: { type: integer }
+        previous_secret_valid_until:
+          type: [string, 'null']
+          format: date-time
+          description: While in the future, deliveries carry a second signature made with the previous secret.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WebhookCreated:
+      allOf:
+        - $ref: '#/components/schemas/Webhook'
+        - type: object
+          required: [signing_secret]
+          properties:
+            signing_secret:
+              type: string
+              description: Shown once. Store it; it cannot be read again.
+    WebhookPage:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Webhook' } }
+        next_cursor: { type: [string, 'null'] }
+    WebhookSecretRotated:
+      type: object
+      required: [id, signing_secret, previous_secret_valid_until]
+      properties:
+        id: { type: string, format: uuid }
+        signing_secret:
+          { type: string, description: Shown once. Store it; it cannot be read again. }
+        previous_secret_valid_until:
+          type: string
+          format: date-time
+          description: The old secret keeps signing (alongside the new one) until this time, 24 hours after rotation.
+    WebhookDelivery:
+      type: object
+      required:
+        [
+          id,
+          event_id,
+          event_type,
+          attempt,
+          status,
+          response_status,
+          response_excerpt,
+          error,
+          duration_ms,
+          next_attempt_at,
+          delivered_at,
+          created_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        event_id:
+          { type: string, format: uuid, description: The `X-DPDP-Event-Id` of the delivery. }
+        event_type: { type: string }
+        attempt:
           {
-            type: string,
-            format: uri,
-            description: HTTPS only; private and loopback targets are rejected.,
+            type: integer,
+            description: 'Attempt number for this event and endpoint. A redelivery continues the numbering.',
           }
-        event_types: { type: array, items: { $ref: '#/components/schemas/EventType' }, minItems: 1 }
-        application_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [PENDING, RETRYING, SUCCEEDED, FAILED, DEAD_LETTERED]
+          description: RETRYING = this attempt failed and a later one is scheduled. FAILED = refused for good (4xx, redirect, blocked address, endpoint disabled). DEAD_LETTERED = every attempt failed.
+        response_status: { type: [integer, 'null'] }
+        response_excerpt:
+          {
+            type: [string, 'null'],
+            description: 'First 1 KB of the receiver response, for diagnostics.',
+          }
+        error: { type: [string, 'null'], description: A short machine code, never a message. }
+        duration_ms: { type: [integer, 'null'] }
+        next_attempt_at: { type: [string, 'null'], format: date-time }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    WebhookDeliveryList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }
+        next_cursor: { type: [string, 'null'] }
+    WebhookQueued:
+      type: object
+      required: [status, event_id]
+      properties:
+        status: { type: string, const: QUEUED }
+        event_id:
+          type: string
+          format: uuid
+          description: 'The event the receiver will get (header X-DPDP-Event-Id): the new webhook.test event, or the original event for a redelivery.'
+    WebhookEndpointData:
+      type: object
+      required: [endpoint_id]
+      properties:
+        endpoint_id: { type: string, format: uuid }
+    WebhookRedeliveryData:
+      type: object
+      required: [endpoint_id, event_id]
+      properties:
+        endpoint_id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+    # ---- M15 Rights requests and M16 Grievances (D2, implemented) ----
+    PrivacyRequestType:
+      type: string
+      enum: [ACCESS, CORRECTION, COMPLETION, UPDATING, ERASURE, NOMINATION]
+    PrivacyRequestStatus:
+      type: string
+      enum:
+        [
+          RECEIVED,
+          IDENTITY_PENDING,
+          VERIFIED,
+          ASSIGNED,
+          IN_PROGRESS,
+          ACTION_APPROVED,
+          REFUSED,
+          RESPONDED,
+          CLOSED,
+        ]
+    GrievanceStatus:
+      type: string
+      description: >
+        ESCALATED exists in the database enum but the workflow never moves a grievance into it:
+        escalation keeps the status and sets `is_escalated`.
+      enum: [RECEIVED, ASSIGNED, IN_PROGRESS, RESOLVED, ESCALATED, CLOSED]
+    GrievanceCategory:
+      type: string
+      enum: [NOTICE, CONSENT, RIGHTS_REQUEST, DATA_ACCURACY, SECURITY, OTHER]
+    NomineeInput:
+      type: object
+      additionalProperties: false
+      required: [name, contact]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200, description: Encrypted at rest. }
+        contact: { type: string, minLength: 1, maxLength: 254, description: Encrypted at rest. }
+        relationship: { type: string, maxLength: 100 }
+    PortalPrivacyRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        details: { type: string, maxLength: 5000, description: Plain text. Encrypted at rest. }
+        nominee:
+          allOf: [{ $ref: '#/components/schemas/NomineeInput' }]
+          description: Required for NOMINATION, refused for every other type.
+    PortalPrivacyRequest:
+      type: object
+      required: [id, reference, type, status, received_at, due_at, sla_configured]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, pattern: '^PR-[0-9]{4}-[0-9]{6}$' }
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        status: { $ref: '#/components/schemas/PrivacyRequestStatus' }
+        received_at: { type: string, format: date-time }
+        due_at: { type: [string, 'null'], format: date-time }
+        sla_configured:
+          { type: boolean, description: False while the tenant has not set its response period. }
+        responded_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+    PortalCommunication:
+      type: object
+      required: [id, subject_line, body, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        subject_line: { type: string }
+        body: { type: string, description: Shown only in the portal; never emailed. }
+        occurred_at: { type: string, format: date-time }
+    PortalPrivacyRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/PortalPrivacyRequest'
+        - type: object
+          required: [communications]
+          properties:
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/PortalCommunication' } }
+    PortalPrivacyRequestList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalPrivacyRequest' } }
+        next_cursor: { type: [string, 'null'] }
+    PortalNomination:
+      type: object
+      required: [id, status, nominee_name, nominee_contact, relationship, effective_at, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE, REVOKED, INVOKED] }
+        nominee_name: { type: string }
+        nominee_contact: { type: string }
+        relationship: { type: [string, 'null'] }
+        effective_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+    PortalNominationList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalNomination' } }
+    PortalGrievanceCreate:
+      type: object
+      additionalProperties: false
+      required: [category, description]
+      properties:
+        category: { $ref: '#/components/schemas/GrievanceCategory' }
+        description:
+          { type: string, minLength: 1, maxLength: 5000, description: Encrypted at rest. }
+        privacy_request_id:
+          { type: string, format: uuid, description: Must be one of the caller's own requests. }
+    PortalGrievance:
+      type: object
+      required: [id, reference, category, status, received_at, due_at]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, pattern: '^GR-[0-9]{4}-[0-9]{6}$' }
+        category: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/GrievanceStatus' }
+        received_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        closed_at: { type: [string, 'null'], format: date-time }
+    PortalGrievanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/PortalGrievance'
+        - type: object
+          required: [communications]
+          properties:
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/PortalCommunication' } }
+    PortalGrievanceList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PortalGrievance' } }
+        next_cursor: { type: [string, 'null'] }
+    PrivacyRequestIntake:
+      type: object
+      additionalProperties: false
+      required: [type, channel, requester_name]
+      description: >
+        Manual intake by staff. Needs at least one of requester_email and requester_phone. Starts at
+        IDENTITY_PENDING. Documents are not uploaded in Phase 1: record what was reviewed in the
+        `verify_identity` note.
+      properties:
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        channel: { type: string, enum: [EMAIL, PHONE, POST, IN_PERSON] }
+        requester_name: { type: string, minLength: 1, maxLength: 200 }
+        requester_email: { type: string, format: email, maxLength: 254 }
+        requester_phone: { type: string, minLength: 3, maxLength: 32 }
+        details: { type: string, maxLength: 5000 }
+        nomination_id:
+          type: string
+          format: uuid
+          description: Set when a nominee acts for the Data Principal (S14). Must be an ACTIVE nomination.
+    PrivacyRequestSummary:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          type,
+          status,
+          channel,
+          received_at,
+          due_at,
+          sla_configured,
+          is_overdue,
+          is_escalated,
+          assignee_user_id,
+          reopen_count,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        type: { $ref: '#/components/schemas/PrivacyRequestType' }
+        status: { $ref: '#/components/schemas/PrivacyRequestStatus' }
+        channel: { type: string, enum: [PRIVACY_CENTRE, EMAIL, API, PHONE, POST, IN_PERSON] }
+        received_at: { type: string, format: date-time }
+        due_at: { type: [string, 'null'], format: date-time }
+        sla_configured: { type: boolean }
+        is_overdue: { type: boolean }
+        is_escalated: { type: boolean }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+        reopen_count: { type: integer }
+    PrivacyRequestList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PrivacyRequestSummary' } }
+        next_cursor: { type: [string, 'null'] }
+    PrivacyCaseEvent:
+      type: object
+      required: [id, event_type, from_status, to_status, actor_type, actor_id, note, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_type: { type: string }
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        actor_type: { type: string }
+        actor_id: { type: [string, 'null'], format: uuid }
+        note: { type: [string, 'null'], description: Decrypted for permitted roles only. }
+        occurred_at: { type: string, format: date-time }
+    CaseCommunication:
+      type: object
+      required: [id, direction, subject_line, body, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        direction: { type: string, enum: [INBOUND, OUTBOUND] }
+        subject_line: { type: string }
+        body: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+    PrivacyRequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/PrivacyRequestSummary'
+        - type: object
+          required:
+            - details
+            - requester
+            - verified_at
+            - responded_at
+            - closed_at
+            - refusal_reason
+            - events
+            - actions
+            - identity_verifications
+            - communications
+          properties:
+            details: { type: [string, 'null'], description: Decrypted. Every read is audited. }
+            requester:
+              type: object
+              required: [name, email, phone]
+              properties:
+                name: { type: [string, 'null'] }
+                email: { type: [string, 'null'] }
+                phone: { type: [string, 'null'] }
+            verified_at: { type: [string, 'null'], format: date-time }
+            responded_at: { type: [string, 'null'], format: date-time }
+            closed_at: { type: [string, 'null'], format: date-time }
+            refusal_reason: { type: [string, 'null'] }
+            events: { type: array, items: { $ref: '#/components/schemas/PrivacyCaseEvent' } }
+            actions:
+              type: array
+              items:
+                type: object
+                required: [id, action_type, description, performed_by_id, performed_at]
+                properties:
+                  id: { type: string, format: uuid }
+                  action_type: { type: string }
+                  description: { type: [string, 'null'] }
+                  performed_by_id: { type: string, format: uuid }
+                  performed_at: { type: string, format: date-time }
+            identity_verifications:
+              type: array
+              items:
+                type: object
+                required: [id, method, status, verified_at, notes]
+                properties:
+                  id: { type: string, format: uuid }
+                  method:
+                    {
+                      type: string,
+                      enum:
+                        [
+                          EMAIL_OTP,
+                          PHONE_OTP,
+                          AUTHENTICATED_ACCOUNT,
+                          DOCUMENT_REVIEW,
+                          MANUAL_OTHER,
+                        ],
+                    }
+                  status: { type: string }
+                  verified_at: { type: [string, 'null'], format: date-time }
+                  notes: { type: [string, 'null'] }
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
+    PrivacyRequestUpdate:
+      description: >
+        One action per call. Invalid transitions return 409 `invalid_transition` with the current
+        status. DEPARTMENT_OWNER may use `start`, `approve_action` and `escalate` on requests
+        assigned to them.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, method, note]
+          properties:
+            action: { type: string, const: verify_identity }
+            method: { type: string, enum: [DOCUMENT_REVIEW, MANUAL_OTHER] }
+            note: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, assignee_user_id]
+          properties:
+            action: { type: string, const: assign }
+            assignee_user_id: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: start }
+        - type: object
+          additionalProperties: false
+          required: [action, summary]
+          properties:
+            action: { type: string, const: approve_action }
+            summary: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: refuse }
+            reason: { type: string, minLength: 20, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action, message]
+          properties:
+            action: { type: string, const: respond }
+            message: { type: string, minLength: 1, maxLength: 5000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: close }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: reopen }
+            reason: { type: string, minLength: 1, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: escalate }
+            reason: { type: string, maxLength: 2000 }
+      discriminator: { propertyName: action }
+    GrievanceSummary:
+      type: object
+      required:
+        [
+          id,
+          reference,
+          category,
+          status,
+          channel,
+          received_at,
+          due_at,
+          is_overdue,
+          is_escalated,
+          escalated_at,
+          assignee_user_id,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        category: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/GrievanceStatus' }
+        channel: { type: string }
+        received_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        is_overdue: { type: boolean }
+        is_escalated: { type: boolean }
+        escalated_at: { type: [string, 'null'], format: date-time }
+        assignee_user_id: { type: [string, 'null'], format: uuid }
+    GrievanceList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/GrievanceSummary' } }
+        next_cursor: { type: [string, 'null'] }
+    GrievanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/GrievanceSummary'
+        - type: object
+          required:
+            [
+              description,
+              complainant_email,
+              privacy_request_id,
+              resolved_at,
+              closed_at,
+              events,
+              communications,
+            ]
+          properties:
+            description: { type: [string, 'null'], description: Decrypted. Every read is audited. }
+            complainant_email: { type: [string, 'null'] }
+            privacy_request_id: { type: [string, 'null'], format: uuid }
+            resolved_at: { type: [string, 'null'], format: date-time }
+            closed_at: { type: [string, 'null'], format: date-time }
+            events: { type: array, items: { $ref: '#/components/schemas/PrivacyCaseEvent' } }
+            communications:
+              { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
+    GrievanceIntake:
+      type: object
+      additionalProperties: false
+      required: [channel, category, description]
+      description: Manual intake by staff of a grievance received outside the privacy centre.
+      properties:
+        channel: { type: string, enum: [EMAIL, PHONE, POST, IN_PERSON] }
+        category:
+          { type: string, enum: [NOTICE, CONSENT, RIGHTS_REQUEST, DATA_ACCURACY, SECURITY, OTHER] }
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        complainant_email: { type: string, format: email, maxLength: 254 }
+        privacy_request_id: { type: string, format: uuid }
+    GrievanceUpdate:
+      description: >
+        One action per call. Invalid transitions return 409 `invalid_transition` with the current
+        status.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, assignee_user_id]
+          properties:
+            action: { type: string, const: assign }
+            assignee_user_id: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: start }
+        - type: object
+          additionalProperties: false
+          required: [action, summary]
+          properties:
+            action: { type: string, const: resolve }
+            summary: { type: string, minLength: 1, maxLength: 5000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: escalate }
+            reason: { type: string, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { type: string, const: close }
+        - type: object
+          additionalProperties: false
+          required: [action, reason]
+          properties:
+            action: { type: string, const: reopen }
+            reason: { type: string, minLength: 1, maxLength: 2000 }
+      discriminator: { propertyName: action }
+    ErasureApprovedData:
+      type: object
+      required: [case_id, case_type, subject_id]
+      properties:
+        case_id: { type: string, format: uuid }
+        case_type: { type: string, const: ERASURE }
+        subject_id: { type: [string, 'null'], format: uuid }
+    PrivacyRequestErasureApprovedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: privacy_request.erasure_approved }
+            data: { $ref: '#/components/schemas/ErasureApprovedData' }
 
     # ---- Events (outbox envelope, see docs/events.md) ----
     EventType:
       type: string
       enum:
         - consent.granted
-        - consent.denied
+        - consent.declined
         - consent.withdrawn
         - notice.published
         - privacy_request.created
         - privacy_request.status_changed
+        - privacy_request.erasure_approved
         - grievance.created
         - grievance.status_changed
         - incident.created
@@ -1056,6 +2672,8 @@ components:
         - control.status_changed
         - task.status_changed
         - readiness.snapshot_created
+        - webhook.test
+        - webhook.redelivery_requested
     EventActor:
       type: object
       required: [type, id]
@@ -1231,13 +2849,13 @@ components:
           properties:
             type: { type: string, const: consent.granted }
             data: { $ref: '#/components/schemas/ConsentEventData' }
-    ConsentDeniedEvent:
+    ConsentDeclinedEvent:
       allOf:
         - $ref: '#/components/schemas/EventEnvelopeBase'
         - type: object
           required: [type, data]
           properties:
-            type: { type: string, const: consent.denied }
+            type: { type: string, const: consent.declined }
             data: { $ref: '#/components/schemas/ConsentEventData' }
     ConsentWithdrawnEvent:
       allOf:
@@ -4223,6 +5841,22 @@ components:
           properties:
             type: { type: string, const: readiness.snapshot_created }
             data: { $ref: '#/components/schemas/ReadinessSnapshotCreatedData' }
+    WebhookTestEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: webhook.test }
+            data: { $ref: '#/components/schemas/WebhookEndpointData' }
+    WebhookRedeliveryRequestedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelopeBase'
+        - type: object
+          required: [type, data]
+          properties:
+            type: { type: string, const: webhook.redelivery_requested }
+            data: { $ref: '#/components/schemas/WebhookRedeliveryData' }
 
     # ---- M28 templates and documents ------------------------------------------------------------
     TemplateStatus:
@@ -4959,6 +6593,707 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  # ---- M07 Applications and keys, M08 Purposes, M09 Notices, M10/M11 consent (D2, implemented) ----
+  /applications:
+    get:
+      operationId: listApplications
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: tenant_admin }
+      summary: 'List applications with their domains and key metadata. Secrets are never returned.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/ApplicationPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createApplication
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Create an application and its public site key (server-generated).'
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json: { schema: { $ref: '#/components/schemas/CreateApplicationRequest' } },
+          }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Application' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/domains:
+    post:
+      operationId: createApplicationDomain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Register a domain. The verification token is returned once; only its SHA-256 is stored.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/CreateDomainRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DomainCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/domains/{domainId}/verify:
+    post:
+      operationId: verifyApplicationDomain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Check the domain proof. DNS_TXT is implemented. HTTP_FILE returns 501 (not implemented).'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DomainVerifyResult' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '501':
+          description: Not implemented. The response says so; nothing is faked.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+  /applications/{id}/api-keys:
+    post:
+      operationId: createApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Create a scoped server key. The secret is returned once; only an HMAC is stored.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api-keys/{id}/rotate:
+    post:
+      operationId: rotateApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyCreated' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api-keys/{id}/revoke:
+    post:
+      operationId: revokeApiKey
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Revoke a key immediately.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiKeyRevoked' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/subject-signing-secrets:
+    get:
+      operationId: listSubjectSigningSecrets
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: "List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned."
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubjectSigningSecretList' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createSubjectSigningSecret
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Create a subject-signing secret. It is returned once; the server keeps it encrypted.'
+      description: |
+        The client's backend signs a short-lived subject token with this secret for every browser
+        withdrawal (see `POST /consent/withdraw`). At most two secrets of an application are ACTIVE at
+        once (one for rotation); a third returns 409 `max_active_secrets`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201':
+          description: Created
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubjectSigningSecretCreated' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /subject-signing-secrets/{id}/rotate:
+    post:
+      operationId: rotateSubjectSigningSecret
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Issue a replacement secret (rotated_from_id set). The old secret keeps working until it is revoked.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201':
+          description: Created
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubjectSigningSecretCreated' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /subject-signing-secrets/{id}/revoke:
+    post:
+      operationId: revokeSubjectSigningSecret
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Revoke a secret immediately. Tokens signed with it are refused from this moment.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/SubjectSigningSecretRevoked' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /applications/{id}/cookie-categories:
+    get:
+      operationId: listCookieCategories
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'List the applications cookie categories (by creation order).'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CookieCategoryPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createCookieCategory
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: 'Create a category. A non-essential category needs a CONSENT purpose with an APPROVED version; an essential one must have no purpose.'
+      description: |
+        At most 50 categories per application (409 `category_limit`). Audited as `cookie_category.created`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/CreateCookieCategoryRequest' } },
+          }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CookieCategory' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /cookie-categories/{id}:
+    patch:
+      operationId: updateCookieCategory
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: 'Change a categorys name, description, purpose or display order.'
+      description: |
+        Audited as `cookie_category.updated` (field names only).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/UpdateCookieCategoryRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/CookieCategory' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /cookie-categories/{id}/trackers:
+    get:
+      operationId: listTrackers
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'List the trackers of a category.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/TrackerPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createTracker
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: 'Add a tracker the SDK should block until the category is granted. Only COOKIE and SCRIPT are accepted.'
+      description: |
+        At most 200 trackers per category (409 `tracker_limit`). An identical type and pattern in the category is 409 `tracker_exists`.
+        Audited as `tracker.created`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/CreateTrackerRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Tracker' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /trackers/{id}:
+    patch:
+      operationId: updateTracker
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: 'Edit a tracker or switch it off with `is_active: false`.'
+      description: |
+        Audited as `tracker.updated` (field names, and the new `is_active` value).
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/UpdateTrackerRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Tracker' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /data-elements:
+    get:
+      operationId: listDataElements
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'List personal data elements.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/DataElementPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createDataElement
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: 'Create a personal data element.'
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json: { schema: { $ref: '#/components/schemas/CreateDataElementRequest' } },
+          }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/DataElement' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes:
+    get:
+      operationId: listPurposes
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'List purposes with their versions.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposePage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createPurpose
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: 'Create a purpose and its first version as DRAFT.'
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } }
+      responses:
+        '201':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes/{id}/versions:
+    post:
+      operationId: createPurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: consent }
+      summary: 'Create a new DRAFT version from the latest one. Send {} to copy it unchanged, or only the fields to change.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionOverrides' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PurposeVersionCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purposes/{id}/retire:
+    post:
+      operationId: retirePurpose
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: 'Retire a purpose and all its versions. Refused while a PUBLISHED notice version still lists it.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PurposeRetired' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purpose-versions/{id}/submit:
+    post:
+      operationId: submitPurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: 'DRAFT to PENDING_APPROVAL.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PurposeVersionTransition' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /purpose-versions/{id}/approve:
+    post:
+      operationId: approvePurposeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: 'PENDING_APPROVAL to APPROVED. The approver must differ from the creator. Immutable afterwards.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PurposeVersionTransition' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices:
+    get:
+      operationId: listNotices
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: notices }
+      summary: 'List notices with a summary of each version (no content).'
+      description: 'Added for the notice screens. Use `GET /notices/{id}/versions/{versionId}` for the content of one version.'
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticePage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createNotice
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: notices }
+      summary: 'Create a notice (identity only). Content is added with POST /notices/{id}/versions.'
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/NoticeCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/versions:
+    post:
+      operationId: createNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: notices }
+      summary: 'Create a DRAFT notice version. Only APPROVED purpose versions may be linked. Structured content only, no HTML.'
+      description: |
+        `locale` must be a language the workspace may publish in (its default plus the languages it enabled, each
+        approved by the platform); it is stored in canonical form (`hi-IN`). Otherwise 400 with
+        `invalid_locale`, `language_not_available` or `language_not_enabled`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/versions/{versionId}:
+    get:
+      operationId: getNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: notices }
+      summary: 'The exact stored version: content, hash and purpose links.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: versionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/NoticeVersion' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notice-versions/{id}/approve:
+    post:
+      operationId: approveNoticeVersion
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: notices }
+      summary: 'DRAFT to APPROVED. Needs a withdrawal link and a rights or grievance link. Fixes content_hash.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/NoticeVersionSummary' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /notices/{id}/publish:
+    post:
+      operationId: publishNotice
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: notices }
+      summary: 'APPROVED to PUBLISHED. The previous PUBLISHED version for the same locale becomes SUPERSEDED in the same transaction. Emits notice.published.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PublishNoticeRequest' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/NoticePublished' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   # ---- M02 client onboarding (implemented) ----
   /terms/current:
     get:
@@ -7053,79 +9388,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /applications:
-    post:
-      operationId: createApplication
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content:
-            {
-              application/json:
-                { schema: { $ref: '#/components/schemas/CreateApplicationRequest' } },
-            },
-        }
-      responses:
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /purposes:
-    post:
-      operationId: createPurpose
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/CreatePurposeRequest' } } },
-        }
-      responses:
-        '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /notices/{id}/publish:
-    post:
-      operationId: publishNotice
-      tags: [consent]
-      x-status: planned
-      x-owner: D2
-      summary: Approver publishes a notice version; the version is immutable afterwards.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '200':
-          {
-            description: Published,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
   /sdk/config:
     get:
       operationId: getSdkConfig
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: read, module: notices }
+      summary: Published, safe metadata for the SDK. The `Origin` must be a VERIFIED domain of the application.
+      description: |
+        Returns the most recently published WEB notice of the application (not a legacy notice).
+        The language follows the M35 notice-locale contract (docs/ARCHITECTURE.md §5.13): `locale`
+        (the SDK's `data-locale`) if that language is published and usable by the workspace, else the
+        first matching `Accept-Language` entry, else the workspace's default locale. A language the
+        platform has not approved, or the workspace has not enabled, is never returned. Only APPROVED purpose versions are listed. The response also carries a signed,
+        short-lived `sdk_token` (at most 15 minutes) bound to the application, tenant, origin and
+        notice version. If `X-Subject-Ref` is sent, the token is bound to that subject too (only an
+        HMAC of it is inside the token). That binding is a convenience only: it does not authorise a
+        withdrawal. POST /consent/withdraw with a site key needs a subject token signed by the client's
+        backend (`X-Subject-Token`).
+        Responses carry `Cache-Control: private, max-age=60` and `Vary: Origin, X-Site-Key, X-Subject-Ref, Accept-Language`.
       security: [{ siteKey: [] }]
+      parameters:
+        - { name: locale, in: query, required: false, schema: { type: string, maxLength: 35 } }
+        - name: X-Subject-Ref
+          in: header
+          required: false
+          description: Client's pseudonymous subject identifier (never an email or phone number). Binds the token to this subject.
+          schema: { type: string, minLength: 1, maxLength: 256 }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: OK,
@@ -7135,11 +9431,36 @@ paths:
     post:
       operationId: recordConsentEvent
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
-      summary: Record a consent decision (scoped SDK token or server key).
+      x-permission: { action: create, module: consent }
+      summary: Record the decisions of one banner submission (one receipt, one ledger event per purpose).
+      description: |
+        Site keys may call only `GET /sdk/config`, `POST /consent/events` and `POST /consent/withdraw`.
+        Each decision becomes one ledger event. Its stored idempotency key is an HMAC over the
+        application, the `Idempotency-Key` header and the purpose version, never the raw header.
+        Retrying the whole request returns the original receipt with 200 and creates no event.
+        The same key with a different body returns 409. A reused `nonce` with a different body returns 409.
+
+        **Declining something already granted (site key).** A `DECLINED` decision over an existing
+        `GRANTED` state of the same subject and purpose is a withdrawal and needs the same proof of who the
+        subject is as `POST /consent/withdraw`: for an anonymous `subject_ref` (exactly `anon_` plus 32
+        lower-case hex characters, the SDK's own random visitor id) an `sdk_token` bound to that subject
+        (`X-Subject-Ref` on `GET /sdk/config`), else 403 `subject_mismatch`; for any other `subject_ref`
+        an `X-Subject-Token` (401 `subject_token_required` without it, and nothing is written). A first
+        `DECLINED` (no earlier `GRANTED`) needs no token. If `X-Subject-Token` is sent it is always verified.
+
+        **Reserved prefix.** A `subject_ref` starting with `anon_` is refused with 422
+        `reserved_subject_ref`, except the exact anonymous form sent with a site key, so that a known id
+        can never pass as anonymous.
       security: [{ siteKey: [] }, { apiKey: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - name: X-Subject-Token
+          in: header
+          required: false
+          description: Site key only. Required to decline a purpose already granted by an identified (non-anonymous) subject; see the description.
+          schema: { type: string, maxLength: 2048 }
       requestBody:
         {
           required: true,
@@ -7147,6 +9468,12 @@ paths:
             { application/json: { schema: { $ref: '#/components/schemas/ConsentEventRequest' } } },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Recorded,
@@ -7154,12 +9481,20 @@ paths:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
         '402': { $ref: '#/components/responses/PaymentRequired' }
+        '200':
+          {
+            description: Replay of an earlier identical request. The original receipt is returned.,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
   /processing/validate:
     post:
       operationId: validateProcessing
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: Server-side check before processing. Server key only; a site key is rejected with 403.
       security: [{ apiKey: [] }]
       requestBody:
         {
@@ -7171,6 +9506,10 @@ paths:
             },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '200':
           {
             description: Decision,
@@ -7181,10 +9520,65 @@ paths:
     post:
       operationId: withdrawConsent
       tags: [consent]
-      x-status: planned
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: update, module: consent }
       summary: Verified subject withdraws consent; appends a withdrawal event and a transactional outbox event.
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      description: |
+        **Server key:** names the subject itself (`subject_ref`).
+
+        **Site key (browser), anonymous subject.** If `subject_ref` is exactly the SDK's own anonymous
+        form (`anon_` plus 32 lower-case hex characters: 128 random bits in a first-party cookie, so it
+        cannot be guessed), the request needs only an `sdk_token` bound to that same subject
+        (`X-Subject-Ref` on `GET /sdk/config`), else 403 `subject_mismatch`. No `X-Subject-Token` is
+        needed; if one is sent it is verified.
+
+        **Site key (browser), identified subject (any other `subject_ref`, or none):** the withdrawal must
+        carry `X-Subject-Token`, a short-lived token that
+        the client's OWN BACKEND signs with a subject-signing secret (`POST
+        /applications/{id}/subject-signing-secrets`). Holding the public site key is not enough to
+        withdraw anyone's consent. The `sdk_token` is still required, but only to bind the request to
+        the application, tenant and origin; it no longer identifies the subject.
+
+        A `subject_ref` starting with `anon_` that is not the exact anonymous form, and any `anon_`
+        reference sent with a server key, is refused with 422 `reserved_subject_ref`.
+
+        Token format: the standard JWS compact serialisation with HS256, so any JWT library that supports
+        HS256 can sign it, as can `node:crypto`. The server accepts only `alg` = `HS256`:
+
+        ```
+        base64url(JSON header) "." base64url(JSON claims) "." base64url(HMAC-SHA-256(secret, first + "." + second))
+        header = { "alg": "HS256", "kid": "<kid of the secret>" }
+        claims = { "tid": tenant id, "aid": application id, "sub": subject ref as the client knows it,
+                   "iat": seconds since epoch, "exp": iat + at most 600, "jti": random, at least 128 bits }
+        ```
+
+        `secret` is the 64-hex string shown once at creation, used as the HMAC key in UTF-8. `sub` is
+        hashed by the server like any `subject_ref`; it is never stored. `exp - iat` may be at most 10
+        minutes (a default we chose; it may become configurable). `iat` may be at most 60 seconds in
+        the future (clock skew). The `jti` is single use: a replay is refused, and when the check
+        store (Redis) is unavailable the withdrawal is refused (fail closed), never allowed. A retry
+        needs a freshly signed token; the same `Idempotency-Key` still makes the retry safe.
+
+        Errors of the token, all 401 unless stated: `subject_token_required` (header missing),
+        `subject_token_invalid` (malformed, wrong claims or lifetime above 10 minutes),
+        `subject_token_bad_signature`, `subject_token_unknown_key` (unknown or revoked `kid`, or one of
+        another application or tenant), `subject_token_wrong_tenant`, `subject_token_wrong_application`
+        (the claims name another tenant or application), `subject_token_expired`,
+        `subject_token_not_yet_valid` (iat in the future beyond 60 seconds), `subject_token_replayed`.
+        A `subject_ref` in the body that is not the token's `sub` returns 403 `subject_mismatch`. If the
+        single-use store is down: 503 `subject_token_check_unavailable`.
+
+        Validation returns DENY from the commit of the withdrawal. A retry with the same
+        `Idempotency-Key` returns the original receipt and writes no second event.
+      security: [{ siteKey: [] }, { apiKey: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - name: X-Subject-Token
+          in: header
+          required: false
+          description: Required with a site key unless `subject_ref` is the SDK's anonymous form (401 `subject_token_required` without it). Not used with a server key.
+          schema: { type: string, maxLength: 2048 }
       requestBody:
         {
           required: true,
@@ -7194,55 +9588,962 @@ paths:
             },
         }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '201':
           {
             description: Recorded,
             content:
               { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
           }
-  /privacy-requests:
+        '200':
+          {
+            description: Replay of an earlier identical request. The original receipt is returned.,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } },
+          }
+  /consent/imports:
     post:
-      operationId: createPrivacyRequest
-      tags: [privacy]
-      x-status: planned
+      operationId: createConsentImport
+      tags: [consent]
+      x-status: implemented
       x-owner: D2
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      x-permission: { action: create, module: consent }
+      summary: 'Upload a legacy consent CSV (staged, encrypted at rest). Nothing reaches the ledger until a different user approves.'
+      security: [{ session: [] }]
       requestBody:
         {
           required: true,
           content:
-            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestCreate' } } },
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentImportCreate' } } },
         }
       responses:
         '201':
           {
             description: Created,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } },
           }
-  /privacy-requests/{id}:
-    patch:
-      operationId: updatePrivacyRequest
-      tags: [privacy]
-      x-status: planned
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/imports/{id}:
+    get:
+      operationId: getConsentImport
+      tags: [consent]
+      x-status: implemented
       x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'Import status and validation report (row numbers and codes only).'
       security: [{ session: [] }]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } },
-        }
       responses:
         '200':
           {
-            description: Updated,
+            description: OK,
             content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } },
           }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
+  /consent/imports/{id}/validate:
+    post:
+      operationId: validateConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: consent }
+      summary: 'Validate every row. Any error rejects the batch (REJECTED); a clean batch becomes VALIDATED.'
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/imports/{id}/approve:
+    post:
+      operationId: approveConsentImport
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: approve, module: consent }
+      summary: 'CLIENT_ADMIN approves a VALIDATED batch (not the uploader) and the events are written to the ledger.'
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentImport' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/subjects/{subject_id}/events:
+    get:
+      operationId: listSubjectConsentEvents
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'Ledger events of one subject, oldest first.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: subject_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ConsentLedgerEventPage' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/subjects/lookup:
+    post:
+      operationId: lookupConsentSubject
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: Finds the pseudonymous subject of a client reference, to open its ledger.
+      description: |
+        The reference is hashed with the workspace lookup key exactly as when consent was recorded; the
+        server never stores or logs it. `ref_type` defaults to `CLIENT_REF` (what the API and the SDK record);
+        legacy imports may name another type. An unknown reference is 404, the same answer as for a
+        reference of another workspace. The workspace comes from the session, never from the request.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/ConsentSubjectLookupRequest' } },
+          }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/ConsentSubjectLookup' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /consent/subjects/{subject_id}/chain:
+    get:
+      operationId: verifyConsentSubjectChain
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: Re-computes the hash chain of one subject's ledger and reports whether it is intact.
+      description: |
+        Runs the database verifier (`app_verify_consent_chain`) as the caller, so row-level security applies.
+        `ok` is false if any event was altered, removed or re-ordered; `first_bad_seq` is then the first
+        sequence number that does not verify. This is a check of the stored chain, not a legal attestation.
+      security: [{ session: [] }]
+      parameters:
+        - { name: subject_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json:
+                  { schema: { $ref: '#/components/schemas/ConsentChainVerification' } },
+              },
+          }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /consent/receipts/{id}:
+    get:
+      operationId: getConsentReceipt
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'One consent receipt.'
+      security: [{ session: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              {
+                application/json: { schema: { $ref: '#/components/schemas/ConsentReceiptDetail' } },
+              },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /consent/states:
+    get:
+      operationId: listConsentStates
+      tags: [consent]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: consent }
+      summary: 'Current decision per subject and purpose.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: purpose_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          {
+            description: OK,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ConsentStatePage' } } },
+          }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  # ---- M14 Privacy centre and Data Principal identity (D2, implemented) ----
+  /privacy-centre:
+    get:
+      operationId: getPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'The tenants privacy centre settings.'
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: putPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Create or change the privacy centre (slug, display name, branding).'
+      description: |
+        The slug cannot change while the centre is published (409). Branding is validated against an allow-list.
+        Audited as `privacy_centre.updated`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/UpdatePrivacyCentreRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /privacy-centre/publish:
+    post:
+      operationId: publishPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Publish the privacy centre.'
+      description: |
+        400 unless the tenant has a privacy contact (name and email) and at least one PUBLISHED notice. Audited.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /privacy-centre/unpublish:
+    post:
+      operationId: unpublishPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      summary: 'Take the privacy centre offline.'
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyCentreSettings' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /public/privacy-centres/{slug}:
+    get:
+      operationId: getPublicPrivacyCentre
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Public, tenant-branded privacy centre.'
+      description: |
+        No session. Unknown and unpublished slugs return the same 404. Rate limited per IP hash and per slug.
+        Each notice is listed once, as its PUBLISHED version in the visitor's language (M35 contract):
+        `locale`, else `Accept-Language`, else the workspace default. A notice with no usable published
+        language is left out.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: locale, in: query, required: false, schema: { type: string, maxLength: 35 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PublicPrivacyCentre' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/notices/{noticeVersionId}:
+    get:
+      operationId: getPublicNoticeVersion
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Exact stored content of a PUBLISHED notice version.'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - {
+            name: noticeVersionId,
+            in: path,
+            required: true,
+            schema: { type: string, format: uuid },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PublicNoticeVersion' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/verify/start:
+    post:
+      operationId: startPortalVerification
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Send a one-time code to an email address.'
+      description: |
+        Always 202 with the same body shape whether or not the email is known. Only EMAIL_OTP exists in Phase 1; PHONE_OTP returns 501.
+        Code: 6 digits, valid 10 minutes, 5 attempts.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json: { schema: { $ref: '#/components/schemas/PortalVerifyStartRequest' } },
+          }
+      responses:
+        '202':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalVerifyStartResponse' } },
+            }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '501':
+          {
+            description: PHONE_OTP is not implemented,
+            content:
+              { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+          }
+  /public/privacy-centres/{slug}/verify/complete:
+    post:
+      operationId: completePortalVerification
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Exchange the code for a 30 minute portal session.'
+      description: |
+        Sets an HttpOnly, Secure, SameSite=Strict cookie `dpdp_portal`. State-changing calls need `X-CSRF-Token`.
+
+        A **wrong code** is 401 `verification_failed` with two extra top-level fields, `attempts_remaining` and
+        `expires_at`, so the page can show the real numbers. Every other refusal (unknown id, expired, already used,
+        no attempts left) is the same 401 without them.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/PortalVerifyCompleteRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/PortalSession' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/consents:
+    get:
+      operationId: listPortalConsents
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Current consent decisions of the verified Data Principal.'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalConsentList' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/consents/{purposeId}/withdraw:
+    post:
+      operationId: withdrawPortalConsent
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Withdraw consent for one purpose (verified portal session).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. Source PRIVACY_CENTRE; stays available while a tenant is suspended.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: purposeId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConsentReceipt' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  # ------------------------------------------------------------------ M15 / M16 (D2)
+  /public/privacy-centres/{slug}/me/requests:
+    get:
+      operationId: listPortalPrivacyRequests
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The verified Data Principal's own rights requests."
+      description: |
+        Portal session verified for `privacy_request`. Only requests of that identity are returned.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalPrivacyRequestList' } },
+            }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createPortalPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Open a rights request (verified portal session).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. The session is the identity proof, so the request starts
+        at VERIFIED and an EMAIL_OTP identity verification is recorded. `NOMINATION` also creates the
+        nomination (one ACTIVE per Data Principal, else 409 `active_nomination_exists`). Stays
+        available while a tenant is suspended. Emits `privacy_request.created`.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/PortalPrivacyRequestCreate' } },
+          }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalPrivacyRequest' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/requests/{id}:
+    get:
+      operationId: getPortalPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "One of the caller's own requests, with the responses staff sent."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PortalPrivacyRequestDetail' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/nominations:
+    get:
+      operationId: listPortalNominations
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The caller's nominations (S14)."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalNominationList' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/nominations/{id}/revoke:
+    post:
+      operationId: revokePortalNomination
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Revoke an ACTIVE nomination (portal session plus `X-CSRF-Token`).'
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalNomination' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/grievances:
+    get:
+      operationId: listPortalGrievances
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "The verified Data Principal's own grievances."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      operationId: createPortalGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: 'Open a grievance (verified portal session, purpose `grievance`).'
+      description: |
+        Cookie session plus `X-CSRF-Token`. `due_at` = received + the tenant's published
+        `grievance_sla_days` (1 to 90; 409 `sla_invalid` otherwise). Emits `grievance.created`.
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceCreate' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievance' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /public/privacy-centres/{slug}/me/grievances/{id}:
+    get:
+      operationId: getPortalGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      summary: "One of the caller's own grievances, with the resolution staff sent."
+      security: []
+      parameters:
+        - {
+            name: slug,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: '^[a-z0-9-]{3,40}$' },
+          }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PortalGrievanceDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /privacy-requests:
+    get:
+      operationId: listPrivacyRequests
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: privacy_requests, ownData: true }
+      summary: 'Rights requests (staff session, `privacy_requests` module).'
+      description: |
+        DEPARTMENT_OWNER sees only requests assigned to them.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/PrivacyRequestStatus' },
+          }
+        - {
+            name: type,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/PrivacyRequestType' },
+          }
+        - { name: assignee, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: privacy_requests }
+      summary: 'Manual intake of a request received by email, phone, post or in person.'
+      description: |
+        Starts at IDENTITY_PENDING. No document upload in Phase 1. Emits `privacy_request.created`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestIntake' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /privacy-requests/{id}:
+    get:
+      operationId: getPrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: privacy_requests, ownData: true }
+      summary: 'One rights request with history. Decrypting reads are audited.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updatePrivacyRequest
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: privacy_requests, ownData: true }
+      summary: 'Guarded action on a rights request.'
+      description: |
+        Every action writes a `privacy_request_events` row, an audit event and
+        `privacy_request.status_changed`. `approve_action` on an ERASURE request also emits
+        `privacy_request.erasure_approved`: erasure itself is executed by M23 (D3). `respond` stores an
+        encrypted OUTBOUND communication and queues an email that says only that an update exists.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestUpdate' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/PrivacyRequestSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /grievances:
+    get:
+      operationId: listGrievances
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: grievances }
+      summary: 'Grievances (staff session, `grievances` module).'
+      description: |
+        Grievances are opened by the Data Principal in the privacy centre, or entered by staff (`POST /grievances`).
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - {
+            name: status,
+            in: query,
+            required: false,
+            schema: { $ref: '#/components/schemas/GrievanceStatus' },
+          }
+        - { name: assignee, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: grievances }
+      summary: 'Manual intake of a grievance received by email, phone, post or in person.'
+      description: |
+        Starts at RECEIVED with `due_at` = received + the published `grievance_sla_days` (409 `sla_invalid`
+        when it is not configured). The complainant's name and phone are not stored on a grievance; the optional
+        email is encrypted and is the only address an update email can go to. Emits `grievance.created`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceIntake' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /grievances/{id}:
+    get:
+      operationId: getGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: read, module: grievances }
+      summary: 'One grievance with history. Decrypting reads are audited.'
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: update, module: grievances }
+      summary: 'Guarded action on a grievance.'
+      description: |
+        Writes a `grievance_events` row, an audit event and `grievance.status_changed`. `resolve` stores an
+        encrypted OUTBOUND communication and queues an email that says only that an update exists.
+        `escalate` keeps the status and sets `is_escalated`.
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceUpdate' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  # ------------------------------------------------------------------ planned (blueprint section 15)
   /data-assets:
     get:
       operationId: listDataAssets
@@ -9360,24 +12661,158 @@ paths:
     post:
       operationId: createWebhook
       tags: [integrations]
-      x-status: planned
-      x-owner: D1
-      summary: Subscribe an HTTPS endpoint to signed event delivery.
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
       security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      summary: Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
       requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } },
-        }
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } }
       responses:
         '201':
-          {
-            description: Created,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CreatedResource' } } },
-          }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreated' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    get:
+      operationId: listWebhooks
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: List webhook endpoints (never their secrets).
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /webhooks/{id}:
+    get:
+      operationId: getWebhook
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Webhook' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateWebhook
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Change the description, the subscribed events or the status (ACTIVE or DISABLED).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookUpdate' } } }
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/Webhook' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Rotate the signing secret. The old one keeps signing alongside the new one for 24 hours.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/WebhookSecretRotated' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/{id}/test:
+    post:
+      operationId: testWebhook
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Queue a signed `webhook.test` event to this endpoint only. Needs an ACTIVE endpoint.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202':
+          description: Queued
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookQueued' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /webhooks/{id}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Delivery log, newest first, including retries and dead-lettered attempts. No event payloads.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/WebhookDeliveryList' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /webhooks/deliveries/{id}/redeliver:
+    post:
+      operationId: redeliverWebhookDelivery
+      tags: [integrations]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: tenant_admin }
+      security: [{ session: [] }]
+      summary: Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202':
+          description: Queued
+          content: { application/json: { schema: { $ref: '#/components/schemas/WebhookQueued' } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   # ------------------------------------------------------------------ D3 case engine (planned)
   /cases:
@@ -10004,15 +13439,15 @@ webhooks:
             { application/json: { schema: { $ref: '#/components/schemas/ConsentGrantedEvent' } } },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
-  consent.denied:
+  consent.declined:
     post:
-      operationId: eventConsentDenied
+      operationId: eventConsentDeclined
       x-status: planned
       requestBody:
         {
           required: true,
           content:
-            { application/json: { schema: { $ref: '#/components/schemas/ConsentDeniedEvent' } } },
+            { application/json: { schema: { $ref: '#/components/schemas/ConsentDeclinedEvent' } } },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
   consent.withdrawn:
@@ -10064,6 +13499,20 @@ webhooks:
             {
               application/json:
                 { schema: { $ref: '#/components/schemas/PrivacyRequestStatusChangedEvent' } },
+            },
+        }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  privacy_request.erasure_approved:
+    post:
+      operationId: eventPrivacyRequestErasureApproved
+      x-status: planned
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyRequestErasureApprovedEvent' } },
             },
         }
       responses: { '2XX': { description: Accepted by the receiver. } }
@@ -10366,4 +13815,24 @@ webhooks:
                 { schema: { $ref: '#/components/schemas/ReadinessSnapshotCreatedEvent' } },
             },
         }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  webhook.test:
+    post:
+      operationId: eventWebhookTest
+      x-status: implemented
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WebhookTestEvent' } } }
+      responses: { '2XX': { description: Accepted by the receiver. } }
+  webhook.redelivery_requested:
+    post:
+      operationId: eventWebhookRedeliveryRequested
+      x-status: implemented
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/WebhookRedeliveryRequestedEvent' } },
+          }
       responses: { '2XX': { description: Accepted by the receiver. } }

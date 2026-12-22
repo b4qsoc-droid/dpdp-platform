@@ -1,0 +1,34 @@
+{
+  "name": "@dpdp/consent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Purposes, notices, consent ledger and processing validation. Owner: Developer 2.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed:test-site": "tsx scripts/seed-test-site.ts",
+    "dev:test-site": "tsx scripts/test-site-server.ts"
+  },
+  "dependencies": {
+    "@dpdp/auth": "workspace:*",
+    "@dpdp/crypto": "workspace:*",
+    "@dpdp/database": "workspace:*",
+    "@dpdp/i18n": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "ioredis": "6.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "dotenv": "18.0.10",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

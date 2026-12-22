@@ -29,6 +29,22 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
 
+  // ---- No raw HTML in the web app (notice content and Data Principal text are rendered as text) ----
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXAttribute[name.name='dangerouslySetInnerHTML'], Property[key.name='dangerouslySetInnerHTML'], MemberExpression[property.name='innerHTML']",
+          message:
+            'Raw HTML is not allowed. Render structured content as React elements (components/notice-body.tsx).',
+        },
+      ],
+    },
+  },
+
   // ---- Database access boundaries (CLAUDE.md rule 5) -------------------------------
   // App code reaches Postgres only through @dpdp/database helpers (withTenant & co).
   {
@@ -43,7 +59,7 @@ export default tseslint.config(
   },
   // The worker's tests and the web e2e suite seed the database as the owner role through the test-support helpers.
   {
-    files: ['apps/worker/test/**', 'apps/web/e2e/**'],
+    files: ['apps/worker/test/**', 'apps/web/e2e/**', 'apps/web/test/release-gates/**'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -78,6 +94,37 @@ export default tseslint.config(
     ],
     plugins: { dpdp: dpdpWeb },
     rules: { 'dpdp/no-hardcoded-ui-strings': 'error' },
+  },
+  {
+    // Route tests and the local test-site seed script write through the owner client (test-support);
+    // contexts are still never minted here.
+    files: [
+      'packages/consent/test/**',
+      'packages/consent/scripts/seed-test-site.ts',
+      'packages/privacy/test/**',
+      'packages/webhooks/test/**',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: false, allowTestSupport: true }),
+      ],
+    },
+  },
+  {
+    // Test bootstrap only: points the role-bound clients at the throwaway test database.
+    files: [
+      'packages/consent/test/support/setup.ts',
+      'packages/privacy/test/support/setup.ts',
+      'packages/webhooks/test/support/setup.ts',
+      'apps/web/test/release-gates/support/setup.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        restrictedDbImports({ allowInternal: true, allowTestSupport: true }),
+      ],
+    },
   },
   {
     files: ['packages/auth/src/**'],
