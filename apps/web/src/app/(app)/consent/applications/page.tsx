@@ -23,6 +23,7 @@ import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
+import { sdkSnippet } from '@/lib/sdk-snippet';
 import { requireWorkspace } from '@/lib/session';
 import { getServer } from '@/lib/server';
 import { getT } from '@/i18n/server';
@@ -33,14 +34,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const SCOPES: Schemas['ApiKeyScope'][] = ['consent:read', 'consent:write', 'notices:read'];
-
-/** The install snippet is code, not UI text. */
-const snippet = (siteKey: string, apiBase: string) => `<script
-  src="https://<sdk-host>/dpdp/v1/sdk.js"
-  data-site-key="${siteKey}"
-  data-api-base="${apiBase}"
-  defer
-></script>`;
 
 export default async function ApplicationsPage({
   searchParams,
@@ -160,7 +153,7 @@ export default async function ApplicationsPage({
                 className="overflow-x-auto rounded-md border bg-muted p-3 text-xs"
                 data-testid="install-snippet"
               >
-                {snippet(app.site_key, apiBase)}
+                {sdkSnippet(app.site_key, apiBase)}
               </pre>
             </section>
 

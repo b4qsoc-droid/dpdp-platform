@@ -279,6 +279,19 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(preview).not.toContainText('_ga*');
   });
 
+  test('developer centre: install snippet per application, validate example, no secrets', async ({}, testInfo) => {
+    const shot = screenshotter(admin, testInfo);
+    await admin.goto('/consent/developers');
+    await expect(admin.getByTestId('dev-snippet-E2E site')).toContainText('data-site-key="');
+    await expect(admin.getByTestId('dev-validate-request')).toContainText('/processing/validate');
+    await expect(admin.getByTestId('dev-validate-response')).toContainText('decision_id');
+    await expect(admin.getByText('subject-token.md')).toBeVisible();
+    await expect(admin.locator('body')).not.toContainText(/dpdp_(live|test)_/);
+    await shot('39-developers');
+    await officer.goto('/consent/developers');
+    await expect(officer.getByTestId('access-denied')).toBeVisible();
+  });
+
   test('notices: draft with a live preview, approve, publish; history is read-only', async ({}, testInfo) => {
     const shot = screenshotter(admin, testInfo);
     await admin.goto('/consent/notices');
