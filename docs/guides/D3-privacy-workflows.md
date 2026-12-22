@@ -112,7 +112,7 @@ today. None is presented as working.
 5. **Data discovery (M18) is off.** The platform does not scan systems or classify data automatically.
 6. **Erasure tasks from requests with no consent subject** cannot be checked against subject-level holds; staff
    locate the records manually. (A workspace-wide hold still blocks them.)
-   6a. _Only until the erasure hand-off pull request is merged:_ an approved erasure request from the privacy
+   6a. _Only until the erasure hand-off pull request (PR #18) is merged:_ an approved erasure request from the privacy
    centre creates no task in D3; create it manually from **Erasure**.
 7. **Breach delivery proof is text only**, and nothing is sent to the Board or anyone else by the platform.
 8. **RoPA:** a record cannot be moved out of Draft on screen (API only), and the builder asks for the purpose

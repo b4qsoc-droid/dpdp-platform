@@ -102,7 +102,11 @@ export function sql(statement: string): string {
 }
 
 /** Adds a job by name to a queue the scheduler uses; the real worker picks it up. */
-export function enqueue(queue: 'governance' | 'reminders', name: string, data: object = {}) {
+export function enqueue(
+  queue: 'governance' | 'reminders' | 'outbox-events',
+  name: string,
+  data: object = {},
+) {
   const script = `
     import { Queue } from 'bullmq';
     import { Redis } from 'ioredis';
