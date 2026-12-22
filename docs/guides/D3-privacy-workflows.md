@@ -50,8 +50,9 @@ An erasure task tracks the work of deleting data that is no longer needed. **Era
   The evidence stays attached to the task afterwards.
 
 **Manual in Phase 1:** the deletion itself happens in your systems; the platform tracks and evidences it.
-Erasure requests that data principals raise in the privacy portal do **not** create a task here yet (see known
-limitations).
+When staff approve an erasure request in the privacy workspace, one task is created here automatically (source
+"Privacy request"); you still approve it and do the deletion. If the request has no linked consent subject, the task
+says so (see known limitations).
 
 ## 4. Breach
 
@@ -112,8 +113,6 @@ today. None is presented as working.
 5. **Data discovery (M18) is off.** The platform does not scan systems or classify data automatically.
 6. **Erasure tasks from requests with no consent subject** cannot be checked against subject-level holds; staff
    locate the records manually. (A workspace-wide hold still blocks them.)
-   6a. _Only until the erasure hand-off pull request (PR #18) is merged:_ an approved erasure request from the privacy
-   centre creates no task in D3; create it manually from **Erasure**.
 7. **Breach delivery proof is text only**, and nothing is sent to the Board or anyone else by the platform.
 8. **RoPA:** a record cannot be moved out of Draft on screen (API only), and the builder asks for the purpose
    id. There is no downloadable inventory CSV template and no import dry run.
