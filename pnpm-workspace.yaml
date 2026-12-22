@@ -36,6 +36,12 @@ minimumReleaseAgeExclude:
 # (GHSA-7589-6fvf-x4pw, fixed in 3.22.1). Prisma uses effect only inside its CLI and config loader.
 # Use the patched release until Prisma bumps it; remove this override once `pnpm why effect` shows
 # 3.22.1 or later without it.
+#
+# mysql2: better-auth 1.7.30 and Prisma 7.10.1 pull in mysql2 3.24.4, which has a high-severity SQL
+# injection under NO_BACKSLASH_ESCAPES (CVE-2026-139877 / GHSA-f763-mv98-7rv9, fixed in 3.25.0). It is a
+# transitive dependency not used by our code (we use Postgres only). Use the patched release; remove
+# this override once `pnpm why mysql2` shows 3.25.0 or later without it.
 overrides:
   'openapi-typescript>typescript:peer': '6.0.3'
   effect: 3.22.5
+  mysql2: 3.27.0
