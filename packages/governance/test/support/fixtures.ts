@@ -82,14 +82,26 @@ export async function seedVerifiedControl(owner: OwnerClient, tenantId: string, 
       startedById: userId,
     },
   });
-  return owner.control.create({
+  // A control cannot be created VERIFIED (trg_controls_review_guard, 21 Dec 2026): it is verified only
+  // through review, by a signed-in person. Create it in review, then verify it as `userId`, exactly as the
+  // API does. The owner role created it with no session user, so no submitter is recorded and `userId`
+  // may verify it without the self-verification confirmation.
+  const inReview = await owner.control.create({
     data: {
       tenantId,
       assessmentId: assessment.id,
       controlDefinitionId: definition.id,
       applicability: 'APPLICABLE',
-      status: 'VERIFIED',
-      verifiedAt: new Date(),
+      status: 'IN_REVIEW',
     },
   });
+  // The session user is app.user_id, set for the transaction as withTenant does (jobs have none).
+  await owner.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+    await tx.control.update({
+      where: { id: inReview.id },
+      data: { status: 'VERIFIED', verifiedAt: new Date() },
+    });
+  });
+  return owner.control.findUniqueOrThrow({ where: { id: inReview.id } });
 }
