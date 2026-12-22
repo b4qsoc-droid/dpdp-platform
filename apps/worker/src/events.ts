@@ -10,6 +10,7 @@ import type { WorkerEnv } from './env.js';
 import { PermanentJobError, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
 import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
+import { enqueueWebhookJobs, planWebhookDeliveries } from './webhooks.js';
 import {
   QUEUES,
   deliveryJobOptions,
@@ -135,6 +136,31 @@ async function specsFor(
   }
 }
 
+const CASE_EVENTS = new Set(['privacy_request.status_changed', 'grievance.status_changed']);
+
+/** QUEUED emails to a Data Principal (no user) about the case this event is for. */
+async function pendingExternalEmails(
+  db: TenantDb,
+  ctx: TenantContext,
+  event: StoredEvent,
+): Promise<string[]> {
+  if (!CASE_EVENTS.has(event.eventType)) return [];
+  const caseId = field(field(event.payload, 'data'), 'case_id');
+  if (!isUuid(caseId)) return [];
+  const rows = await db.notification.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      channel: 'EMAIL',
+      status: 'QUEUED',
+      recipientUserId: null,
+      recipientAddressEnc: { not: null },
+      relatedId: caseId,
+    },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
 /** Test seams: the evidence port and the clock the state-changing handlers use. */
 export interface EventDeps {
   evidence?: EvidencePort;
@@ -146,6 +172,8 @@ export interface EventOutcome {
   deliveriesQueued: number;
   /** Report jobs added to the `reports` queue (event `report.requested`). */
   reportsQueued?: number;
+  /** Webhook deliveries queued for this event (M32). */
+  webhooksQueued?: number;
   /** Controls moved out of VERIFIED (event `evidence.invalidated`). */
   controlsMoved?: number;
 }
@@ -226,7 +254,18 @@ export async function processEvent(
       if (!event) throw new PermanentJobError('event_not_found');
       const applied = await applyEvent(db, ctx, event, deps);
       const specs = await specsFor(db, ctx, event);
-      return { ...(await createNotifications(db, ctx, specs)), ...applied };
+      const result = await createNotifications(db, ctx, specs);
+      // A response to a Data Principal was queued by the request in the same transaction as this event
+      // (it has no user to put in a spec). Find it by the case id so it is delivered exactly once.
+      const external = await pendingExternalEmails(db, ctx, event);
+      // Customer webhooks (M32): one first-attempt row per matching endpoint, in this transaction.
+      const webhooks = await planWebhookDeliveries(db, ctx, event);
+      return {
+        webhooks,
+        ...result,
+        pendingEmailIds: [...new Set([...result.pendingEmailIds, ...external])],
+        ...applied,
+      };
     });
     // After the commit. If this fails, the job is retried: the rows exist, still QUEUED, so they are
     // found again here and queued; BullMQ ignores a second add with the same job id.
@@ -246,6 +285,8 @@ export async function processEvent(
         reportJobOptions(env, result.reportId),
       );
     }
+    // And the webhook attempts: the rows exist, so a retry of this job adds the same job ids again.
+    await enqueueWebhookJobs(env, queues, payload, result.webhooks);
     await recordJobRun(payload, {
       queue: QUEUES.events,
       jobName: 'outbox-event',
@@ -258,6 +299,7 @@ export async function processEvent(
       created: result.created,
       deliveriesQueued: result.pendingEmailIds.length,
       ...(result.reportId ? { reportsQueued: 1 } : {}),
+      ...(result.webhooks.length ? { webhooksQueued: result.webhooks.length } : {}),
       ...(result.controlsMoved !== undefined ? { controlsMoved: result.controlsMoved } : {}),
     };
   } catch (err) {

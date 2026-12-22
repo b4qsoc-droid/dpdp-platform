@@ -4,7 +4,7 @@
  * own; this table supplies what the contract cannot: a request that passes body validation (the router
  * validates the body before it authenticates) and which object ids go into the path, query and body.
  *
- * A new operation with no entry here fails `release-gate-t02-isolation.test.ts`, naming the operation: add
+ * A new operation with no entry here fails `t02-isolation.test.ts`, naming the operation: add
  * its request below and say which tenant-owned ids it takes. Never add an entry that skips the checks.
  */
 import { randomUUID } from 'node:crypto';
@@ -65,7 +65,7 @@ export function implementedOperations(): ContractOperation[] {
         key: `${method.toUpperCase()} ${path}`,
         method: method.toUpperCase(),
         path,
-        pathParams: [...path.matchAll(/\{([A-Za-z]+)\}/g)].map((m) => m[1]!),
+        pathParams: [...path.matchAll(/\{([A-Za-z_]+)\}/g)].map((m) => m[1]!),
         queryParams: params
           .filter((p) => p.in === 'query')
           .map((p) => ({ name: p.name, format: p.schema?.format ?? null })),
@@ -94,8 +94,37 @@ export interface Ids {
   /** A document uploaded as a file (version 1 is a scanned file). */
   fileDocument: string;
   report: string;
-  // ---- governance (D3) ----
+  // ---- D2: consent, privacy and webhooks ----
+  application: string;
+  domain: string;
+  apiKey: string;
+  signingSecret: string;
+  dataElement: string;
   purpose: string;
+  /** The purpose's DRAFT second version (submit/approve routes). */
+  purposeVersion: string;
+  /** The purpose's APPROVED first version (the one notices and consent events name). */
+  liveVersion: string;
+  cookieCategory: string;
+  tracker: string;
+  notice: string;
+  /** The notice's published version. */
+  noticeVersion: string;
+  consentImport: string;
+  receipt: string;
+  subject: string;
+  privacyRequest: string;
+  grievance: string;
+  nomination: string;
+  webhook: string;
+  delivery: string;
+  /** The published privacy centre's slug. */
+  centreSlug: string;
+  /** Credentials and references of the workspace's own application. Never a path or body id of another tenant. */
+  siteKey: string;
+  apiSecret: string;
+  subjectRef: string;
+  // ---- governance (D3) ----
   dataAsset: string;
   classification: string;
   ropa: string;
@@ -131,7 +160,30 @@ export function randomIds(): Ids {
     documentExport: randomUUID(),
     fileDocument: randomUUID(),
     report: randomUUID(),
+    application: randomUUID(),
+    domain: randomUUID(),
+    apiKey: randomUUID(),
+    signingSecret: randomUUID(),
+    dataElement: randomUUID(),
     purpose: randomUUID(),
+    purposeVersion: randomUUID(),
+    liveVersion: randomUUID(),
+    cookieCategory: randomUUID(),
+    tracker: randomUUID(),
+    notice: randomUUID(),
+    noticeVersion: randomUUID(),
+    consentImport: randomUUID(),
+    receipt: randomUUID(),
+    subject: randomUUID(),
+    privacyRequest: randomUUID(),
+    grievance: randomUUID(),
+    nomination: randomUUID(),
+    webhook: randomUUID(),
+    delivery: randomUUID(),
+    centreSlug: `gate-${randomUUID().slice(0, 8)}`,
+    siteKey: `sk_${randomUUID().replaceAll('-', '')}`,
+    apiSecret: `dpdp_test_${randomUUID().replaceAll('-', '')}`,
+    subjectRef: `subject-${randomUUID().slice(0, 8)}`,
     dataAsset: randomUUID(),
     classification: randomUUID(),
     ropa: randomUUID(),
@@ -167,6 +219,8 @@ export const QUERY_IDS: Record<string, (ids: Ids) => string> = {
   owner_user_id: (i) => i.user,
   assignee_user_id: (i) => i.user,
   control_id: (i) => i.control,
+  purpose_id: (i) => i.purpose,
+  assignee: (i) => i.user,
   asset_id: (i) => i.dataAsset,
   recipient_id: (i) => i.recipient,
   audit_id: (i) => i.audit,
@@ -185,6 +239,18 @@ export const CURSOR_IDS: Record<string, (ids: Ids) => string> = {
   'GET /documents': (i) => i.document,
   'GET /reports': (i) => i.report,
   'GET /admin/tenants': (i) => i.tenant,
+  'GET /applications': (i) => i.application,
+  'GET /applications/{id}/cookie-categories': (i) => i.cookieCategory,
+  'GET /cookie-categories/{id}/trackers': (i) => i.tracker,
+  'GET /data-elements': (i) => i.dataElement,
+  'GET /purposes': (i) => i.purpose,
+  'GET /notices': (i) => i.notice,
+  'GET /consent/subjects/{subject_id}/events': (i) => i.receipt,
+  'GET /consent/states': (i) => i.subject,
+  'GET /privacy-requests': (i) => i.privacyRequest,
+  'GET /grievances': (i) => i.grievance,
+  'GET /webhooks': (i) => i.webhook,
+  'GET /webhooks/{id}/deliveries': (i) => i.delivery,
   'GET /data-assets': (i) => i.dataAsset,
   'GET /classifications': (i) => i.classification,
   'GET /ropa': (i) => i.ropa,
@@ -201,6 +267,27 @@ export const CURSOR_IDS: Record<string, (ids: Ids) => string> = {
   'GET /findings': (i) => i.finding,
   'GET /data-flows': (i) => i.dataFlow,
 };
+
+/** The legacy-import CSV and the notice version body, as the D2 routes validate them. */
+const IMPORT_CSV =
+  'subject_ref,ref_type,purpose_key,purpose_version,decision,occurred_at\nlegacy-1,CLIENT_REF,gate_purpose,1,GRANTED,2026-01-01T00:00:00Z\n';
+const noticeVersionBody = (i: Ids) => ({
+  locale: 'en-IN',
+  title: 'TEST gate notice version',
+  content: {
+    sections: [
+      {
+        heading: 'How we use your data',
+        paragraphs: ['Synthetic notice text for the gate.'],
+        links: [
+          { label: 'Withdraw consent', href: '/privacy/withdraw', kind: 'WITHDRAWAL' },
+          { label: 'Your rights', href: 'https://www.example.test/rights', kind: 'RIGHTS' },
+        ],
+      },
+    ],
+  },
+  purposes: [{ purpose_version_id: i.liveVersion, is_optional: true, display_order: 0 }],
+});
 
 const unique = () => `TEST ${randomUUID().slice(0, 8)}`;
 /** Governance creates need their own Idempotency-Key, or the handler answers 400 before anything else. */
@@ -385,6 +472,222 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
   }),
   'POST /admin/templates/versions/{id}/retire': () => ({ params: { id: randomUUID() } }),
 
+  // ---- D2: applications, keys, domains (M07) ----
+  'GET /applications': () => ({}),
+  'POST /applications': () => ({ body: { name: 'TEST gate app', environment: 'DEVELOPMENT' } }),
+  'POST /applications/{id}/domains': (i) => ({
+    params: { id: i.application },
+    body: { hostname: `gate-${randomUUID().slice(0, 8)}.example.test`, method: 'DNS_TXT' },
+  }),
+  'POST /applications/{id}/domains/{domainId}/verify': (i) => ({
+    params: { id: i.application, domainId: i.domain },
+  }),
+  'POST /applications/{id}/api-keys': (i) => ({
+    params: { id: i.application },
+    body: { name: 'TEST gate key', scopes: ['consent:read'] },
+  }),
+  'GET /applications/{id}/subject-signing-secrets': (i) => ({ params: { id: i.application } }),
+  'POST /applications/{id}/subject-signing-secrets': (i) => ({
+    params: { id: i.application },
+    body: {},
+  }),
+  'POST /subject-signing-secrets/{id}/rotate': (i) => ({ params: { id: i.signingSecret } }),
+  'POST /subject-signing-secrets/{id}/revoke': (i) => ({ params: { id: i.signingSecret } }),
+  'POST /api-keys/{id}/rotate': (i) => ({ params: { id: i.apiKey } }),
+  'POST /api-keys/{id}/revoke': (i) => ({ params: { id: i.apiKey } }),
+
+  // ---- D2: purposes (M08) ----
+  'GET /data-elements': () => ({}),
+  'POST /data-elements': () => ({
+    body: { name: `TEST gate element ${randomUUID().slice(0, 8)}` },
+  }),
+  'GET /purposes': () => ({}),
+  'POST /purposes': (i) => ({
+    body: {
+      key: `gate_${randomUUID().slice(0, 8)}`,
+      name: 'TEST gate purpose',
+      description: 'Synthetic purpose for the release gate.',
+      lawful_ground: 'CONSENT',
+      data_element_ids: [i.dataElement],
+    },
+  }),
+  'POST /purposes/{id}/versions': (i) => ({
+    params: { id: i.purpose },
+    body: { description: 'Synthetic revised description for the release gate.' },
+  }),
+  'POST /purpose-versions/{id}/submit': (i) => ({ params: { id: i.purposeVersion } }),
+  'POST /purpose-versions/{id}/approve': (i) => ({ params: { id: i.purposeVersion } }),
+  'POST /purposes/{id}/retire': (i) => ({ params: { id: i.purpose } }),
+
+  // ---- D2: cookie categories and trackers (M11) ----
+  'GET /applications/{id}/cookie-categories': (i) => ({ params: { id: i.application } }),
+  'POST /applications/{id}/cookie-categories': (i) => ({
+    params: { id: i.application },
+    body: {
+      key: `gate_${randomUUID().slice(0, 8)}`,
+      name: 'TEST gate category',
+      description: 'Synthetic category for the release gate.',
+      essential: false,
+      purpose_id: i.purpose,
+    },
+  }),
+  'PATCH /cookie-categories/{id}': (i) => ({
+    params: { id: i.cookieCategory },
+    body: { name: 'TEST gate category renamed' },
+  }),
+  'GET /cookie-categories/{id}/trackers': (i) => ({ params: { id: i.cookieCategory } }),
+  'POST /cookie-categories/{id}/trackers': (i) => ({
+    params: { id: i.cookieCategory },
+    body: {
+      name: 'TEST gate tracker',
+      type: 'COOKIE',
+      pattern: `gate_${randomUUID().slice(0, 8)}`,
+    },
+  }),
+  'PATCH /trackers/{id}': (i) => ({
+    params: { id: i.tracker },
+    body: { name: 'TEST gate tracker renamed' },
+  }),
+
+  // ---- D2: notices (M09) ----
+  'GET /notices': () => ({}),
+  'POST /notices': (i) => ({
+    body: { name: 'TEST gate notice', channel: 'WEB', application_id: i.application },
+  }),
+  'POST /notices/{id}/versions': (i) => ({
+    params: { id: i.notice },
+    body: noticeVersionBody(i),
+  }),
+  'GET /notices/{id}/versions/{versionId}': (i) => ({
+    params: { id: i.notice, versionId: i.noticeVersion },
+  }),
+  'POST /notice-versions/{id}/approve': (i) => ({ params: { id: i.noticeVersion } }),
+  'POST /notices/{id}/publish': (i) => ({
+    params: { id: i.notice },
+    body: { notice_version_id: i.noticeVersion },
+  }),
+
+  // ---- D2: consent capture and ledger (M10): site key, API key and workspace routes ----
+  'GET /sdk/config': () => ({}),
+  'POST /consent/events': (i) => ({
+    body: {
+      subject_ref: i.subjectRef,
+      notice_version_id: i.noticeVersion,
+      occurred_at: new Date().toISOString(),
+      nonce: `n_${randomUUID().replaceAll('-', '')}`,
+      decisions: [{ purpose_version_id: i.liveVersion, decision: 'GRANTED' }],
+    },
+  }),
+  'POST /consent/withdraw': (i) => ({ body: { purpose_id: i.purpose, subject_ref: i.subjectRef } }),
+  'POST /processing/validate': (i) => ({
+    body: { application_id: i.application, subject_ref: i.subjectRef, purpose_id: i.purpose },
+  }),
+  'POST /consent/imports': (i) => ({
+    body: {
+      application_id: i.application,
+      provenance: 'Synthetic legacy export for the release gate.',
+      csv: IMPORT_CSV,
+    },
+  }),
+  'GET /consent/imports/{id}': (i) => ({ params: { id: i.consentImport } }),
+  'POST /consent/imports/{id}/validate': (i) => ({ params: { id: i.consentImport } }),
+  'POST /consent/imports/{id}/approve': (i) => ({ params: { id: i.consentImport } }),
+  'GET /consent/subjects/{subject_id}/events': (i) => ({ params: { subject_id: i.subject } }),
+  'GET /consent/subjects/{subject_id}/chain': (i) => ({ params: { subject_id: i.subject } }),
+  'POST /consent/subjects/lookup': (i) => ({ body: { subject_ref: i.subjectRef } }),
+  'GET /consent/receipts/{id}': (i) => ({ params: { id: i.receipt } }),
+  'GET /consent/states': () => ({}),
+
+  // ---- D2: privacy centre settings (M14) ----
+  'GET /privacy-centre': () => ({}),
+  'PUT /privacy-centre': () => ({
+    body: { slug: `gate-${randomUUID().slice(0, 8)}`, display_name: 'TEST gate centre' },
+  }),
+  'POST /privacy-centre/publish': () => ({}),
+  'POST /privacy-centre/unpublish': () => ({}),
+
+  // ---- D2: the public privacy centre and the portal session (M14, M15, M16) ----
+  'GET /public/privacy-centres/{slug}': (i) => ({ params: { slug: i.centreSlug } }),
+  'GET /public/privacy-centres/{slug}/notices/{noticeVersionId}': (i) => ({
+    params: { slug: i.centreSlug, noticeVersionId: i.noticeVersion },
+  }),
+  'POST /public/privacy-centres/{slug}/verify/start': (i) => ({
+    params: { slug: i.centreSlug },
+    body: { email: `gate-${randomUUID().slice(0, 8)}@example.test`, purpose: 'privacy_request' },
+  }),
+  'POST /public/privacy-centres/{slug}/verify/complete': (i) => ({
+    params: { slug: i.centreSlug },
+    body: { verification_id: randomUUID(), code: '123456' },
+  }),
+  'GET /public/privacy-centres/{slug}/me/consents': (i) => ({ params: { slug: i.centreSlug } }),
+  'POST /public/privacy-centres/{slug}/me/consents/{purposeId}/withdraw': (i) => ({
+    params: { slug: i.centreSlug, purposeId: i.purpose },
+  }),
+  'POST /public/privacy-centres/{slug}/me/requests': (i) => ({
+    params: { slug: i.centreSlug },
+    body: { type: 'ACCESS', details: 'TEST gate request' },
+  }),
+  'GET /public/privacy-centres/{slug}/me/requests': (i) => ({ params: { slug: i.centreSlug } }),
+  'GET /public/privacy-centres/{slug}/me/requests/{id}': (i) => ({
+    params: { slug: i.centreSlug, id: i.privacyRequest },
+  }),
+  'GET /public/privacy-centres/{slug}/me/nominations': (i) => ({ params: { slug: i.centreSlug } }),
+  'POST /public/privacy-centres/{slug}/me/nominations/{id}/revoke': (i) => ({
+    params: { slug: i.centreSlug, id: i.nomination },
+  }),
+  'POST /public/privacy-centres/{slug}/me/grievances': (i) => ({
+    params: { slug: i.centreSlug },
+    body: { category: 'OTHER', description: 'TEST gate grievance' },
+  }),
+  'GET /public/privacy-centres/{slug}/me/grievances': (i) => ({ params: { slug: i.centreSlug } }),
+  'GET /public/privacy-centres/{slug}/me/grievances/{id}': (i) => ({
+    params: { slug: i.centreSlug, id: i.grievance },
+  }),
+
+  // ---- D2: rights requests and grievances, staff side (M15, M16) ----
+  'POST /privacy-requests': () => ({
+    body: {
+      type: 'ACCESS',
+      channel: 'EMAIL',
+      requester_name: 'Synthetic Requester',
+      requester_email: `gate-req-${randomUUID().slice(0, 8)}@example.test`,
+      details: 'TEST gate intake',
+    },
+  }),
+  'GET /privacy-requests': () => ({}),
+  'GET /privacy-requests/{id}': (i) => ({ params: { id: i.privacyRequest } }),
+  'PATCH /privacy-requests/{id}': (i) => ({
+    params: { id: i.privacyRequest },
+    body: { action: 'assign', assignee_user_id: i.user },
+  }),
+  'POST /grievances': () => ({
+    body: { channel: 'EMAIL', category: 'OTHER', description: 'TEST gate grievance intake' },
+  }),
+  'GET /grievances': () => ({}),
+  'GET /grievances/{id}': (i) => ({ params: { id: i.grievance } }),
+  'PATCH /grievances/{id}': (i) => ({
+    params: { id: i.grievance },
+    body: { action: 'assign', assignee_user_id: i.user },
+  }),
+
+  // ---- D2: webhooks (M32) ----
+  'POST /webhooks': (i) => ({
+    body: {
+      url: 'https://hooks.example.test/gate',
+      event_types: ['consent.granted'],
+      application_id: i.application,
+    },
+  }),
+  'GET /webhooks': () => ({}),
+  'GET /webhooks/{id}': (i) => ({ params: { id: i.webhook } }),
+  'PATCH /webhooks/{id}': (i) => ({
+    params: { id: i.webhook },
+    body: { description: 'TEST gate' },
+  }),
+  'POST /webhooks/{id}/rotate-secret': (i) => ({ params: { id: i.webhook } }),
+  'POST /webhooks/{id}/test': (i) => ({ params: { id: i.webhook } }),
+  'GET /webhooks/{id}/deliveries': (i) => ({ params: { id: i.webhook } }),
+  'POST /webhooks/deliveries/{id}/redeliver': (i) => ({ params: { id: i.delivery } }),
   // ---- governance (M17, M20 to M26, M29, M30, M38) ----
   'GET /data-assets': () => ({}),
   'POST /data-assets': (i) => ({

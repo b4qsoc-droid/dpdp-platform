@@ -15,6 +15,8 @@ export const QUEUES = {
   reports: 'reports',
   /** Malware scanning of uploads: the sweep and one job per file. */
   files: 'files',
+  /** One job per webhook delivery attempt (M32). */
+  webhooks: 'webhook-delivery',
 } as const;
 
 /** The per-tenant governance jobs (job name = kind). Each calls one entry point in @dpdp/governance. */
@@ -46,6 +48,15 @@ export interface FileScanJobData extends TenantJobPayload {
   fileObjectId: string;
 }
 
+/** One webhook attempt. The row in webhook_deliveries is (endpoint, event, attempt). */
+export interface WebhookJobData extends TenantJobPayload {
+  endpointId: string;
+  outboxEventId: string;
+  attempt: number;
+  /** First attempt number of this series (a redelivery starts a new series). */
+  seriesStart: number;
+}
+
 export interface Queues {
   events: Queue<EventJobData>;
   delivery: Queue<DeliveryJobData>;
@@ -53,6 +64,7 @@ export interface Queues {
   governance: Queue;
   reports: Queue<ReportJobData>;
   files: Queue<FileScanJobData>;
+  webhooks: Queue<WebhookJobData>;
   close(): Promise<void>;
 }
 
@@ -107,6 +119,18 @@ export function reportJobOptions(env: WorkerEnv, reportId: string): JobsOptions 
   };
 }
 
+/** Retries of a webhook are scheduled by the delivery itself (delayed jobs); BullMQ retries only crashes. */
+export function webhookJobOptions(env: WorkerEnv, jobId: string, delay = 0): JobsOptions {
+  return {
+    jobId,
+    delay,
+    attempts: env.CONSUMER_ATTEMPTS,
+    backoff: { type: 'exponential', delay: env.CONSUMER_BACKOFF_MS },
+    removeOnComplete: KEEP_COMPLETED,
+    removeOnFail: false,
+  };
+}
+
 export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Queues {
   const opts = { connection, prefix: env.WORKER_QUEUE_PREFIX };
   const events = new Queue<EventJobData>(QUEUES.events, opts);
@@ -115,6 +139,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
   const governance = new Queue(QUEUES.governance, opts);
   const reports = new Queue<ReportJobData>(QUEUES.reports, opts);
   const files = new Queue<FileScanJobData>(QUEUES.files, opts);
+  const webhooks = new Queue<WebhookJobData>(QUEUES.webhooks, opts);
   return {
     events,
     delivery,
@@ -122,6 +147,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
     governance,
     reports,
     files,
+    webhooks,
     close: async () => {
       await Promise.all([
         events.close(),
@@ -130,6 +156,7 @@ export function createQueues(env: WorkerEnv, connection: ConnectionOptions): Que
         governance.close(),
         reports.close(),
         files.close(),
+        webhooks.close(),
       ]);
     },
   };

@@ -26,7 +26,8 @@ export default defineConfig({
     { name: 'e2e', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     {
       name: 'screenshots',
-      testMatch: /(onboarding|admin|compliance|reports|governance|governance-p1)\.spec\.ts/,
+      testMatch:
+        /(onboarding|admin|compliance|reports|governance|governance-p1|consent-privacy)\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
   ],

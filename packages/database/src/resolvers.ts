@@ -239,6 +239,36 @@ export async function isVerifiedApplicationDomain(
   });
 }
 
+export interface ResolvedPrivacyCentre {
+  tenantId: string;
+  privacyCentreId: string;
+  isPublished: boolean;
+  tenantStatus: TenantStatus;
+}
+
+/** Looks up a privacy centre by slug (SECURITY DEFINER resolver). The tenant comes from the stored row. */
+export async function resolvePrivacyCentreSlug(
+  slug: string,
+): Promise<ResolvedPrivacyCentre | null> {
+  if (!/^[a-z0-9-]{3,40}$/.test(slug)) return null;
+  const rows = await getClient('app').$queryRaw<
+    {
+      tenant_id: string;
+      privacy_centre_id: string;
+      is_published: boolean;
+      tenant_status: TenantStatus;
+    }[]
+  >`SELECT * FROM app_resolve_privacy_centre(${slug})`;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    tenantId: r.tenant_id,
+    privacyCentreId: r.privacy_centre_id,
+    isPublished: r.is_published,
+    tenantStatus: r.tenant_status,
+  };
+}
+
 export interface ResolvedInvitation {
   tenantId: string;
   invitationId: string;

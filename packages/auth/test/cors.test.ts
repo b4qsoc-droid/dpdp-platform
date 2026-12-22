@@ -265,6 +265,12 @@ describe('preflight', () => {
     });
     expect(res.headers.get('vary')).toBe('Origin');
     expectNeverWildcard(res);
+    const withdraw = await preflight('/api/v1/consent/withdraw', A.origin, {
+      method: 'POST',
+      headers: 'Content-Type, X-Site-Key, X-Subject-Token, Idempotency-Key',
+    });
+    expect(withdraw.status).toBe(204);
+    expect(withdraw.headers.get('access-control-allow-headers')).toContain('x-subject-token');
     const get = await preflight('/api/v1/sdk/config', A.origin, {
       method: 'GET',
       headers: 'x-site-key',

@@ -30,17 +30,18 @@ model Application {
   createdAt   DateTime               @default(now()) @map("created_at")
   updatedAt   DateTime               @updatedAt @map("updated_at")
 
-  domains              ApplicationDomain[]
-  apiKeys              ApiKey[]
-  notices              Notice[]
-  consentReceipts      ConsentReceipt[]
-  consentEvents        ConsentEvent[]
-  consentImportBatches ConsentImportBatch[]
-  processingDecisions  ProcessingDecision[]
-  cookieCategories     CookieCategory[]
-  trackers             Tracker[]
-  scanRuns             ScanRun[]
-  webhookEndpoints     WebhookEndpoint[]
+  domains               ApplicationDomain[]
+  apiKeys               ApiKey[]
+  subjectSigningSecrets SubjectSigningSecret[]
+  notices               Notice[]
+  consentReceipts       ConsentReceipt[]
+  consentEvents         ConsentEvent[]
+  consentImportBatches  ConsentImportBatch[]
+  processingDecisions   ProcessingDecision[]
+  cookieCategories      CookieCategory[]
+  trackers              Tracker[]
+  scanRuns              ScanRun[]
+  webhookEndpoints      WebhookEndpoint[]
 
   @@unique([tenantId, id])
   @@map("applications")
@@ -107,6 +108,33 @@ model ApiKey {
 
   @@unique([tenantId, id])
   @@map("api_keys")
+}
+
+/// Per-application secret with which the client's own backend signs the short-lived subject token that a
+/// browser (site key) withdrawal must carry. The server has to recompute the HMAC, so the secret is kept
+/// ENCRYPTED (EnvelopeCipher, context "<tenantId>:subject_signing_secrets.secret_enc"), not hashed.
+/// Active while revoked_at is null; at most two are active per application (one spare for rotation).
+model SubjectSigningSecret {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  applicationId String      @map("application_id") @db.Uuid
+  application   Application @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  /// Non-secret key id (16 hex). It goes into the token header; looked up inside the tenant context.
+  kid           String
+  /// For display only ("sss_" + the start of the kid).
+  prefix        String
+  secretEnc     Bytes       @map("secret_enc")
+  rotatedFromId String?     @map("rotated_from_id") @db.Uuid
+  revokedAt     DateTime?   @map("revoked_at")
+  revokedById   String?     @map("revoked_by_id") @db.Uuid
+  createdById   String      @map("created_by_id") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kid])
+  @@index([tenantId, applicationId])
+  @@map("subject_signing_secrets")
 }
 
 /// Personal data element processed by the tenant, e.g. "email address", "PAN".

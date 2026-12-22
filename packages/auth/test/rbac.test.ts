@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { MembershipRole, PlatformRole, TenantStatus } from '@dpdp/database';
 import { mintPlatformContext, mintTenantContext } from '@dpdp/database/internal';
 import { describe, expect, it } from 'vitest';
-import type { PlatformRequestContext, SessionInfo, TenantRequestContext } from '../src/context.js';
+import type {
+  PlatformRequestContext,
+  SessionInfo,
+  SiteKeyRequestContext,
+  TenantRequestContext,
+} from '../src/context.js';
 import { ACTIONS, MODULES, NO_DELETE_MODULES, ROLE_GRANTS, can, canPlatform } from '../src/rbac.js';
 import { testBilling } from './support/billing.js';
 
@@ -295,6 +300,50 @@ describe('can(): tenant users', () => {
       allowed: false,
       reason: 'role_not_permitted',
     });
+  });
+});
+
+describe('can(): site key', () => {
+  const tenantId = randomUUID();
+  const site = (tenantStatus: TenantStatus = 'ACTIVE'): SiteKeyRequestContext => ({
+    kind: 'site_key',
+    requestId: 'r',
+    db: mintTenantContext({
+      tenantId,
+      userId: null,
+      actorType: 'WEB_SDK',
+      actorId: randomUUID(),
+      source: 'site_key',
+      requestId: 'r',
+      ipHash: null,
+      userAgentHash: null,
+    }),
+    tenantId,
+    applicationId: randomUUID(),
+    origin: 'https://site.example.test',
+    tenantStatus,
+    billing: testBilling(MODULES.map((m) => `module.${m}`)),
+  });
+
+  it('may read notices and record consent (create); nothing else (withdrawal is route-local)', () => {
+    const ctx = site();
+    const allowed = new Set(['notices:read', 'consent:create']);
+    for (const module of MODULES) {
+      for (const action of ACTIONS) {
+        expect(can(ctx, action, { module }).allowed, `${module}:${action}`).toBe(
+          allowed.has(`${module}:${action}`),
+        );
+      }
+    }
+  });
+
+  it('still honours tenant status: closed denies, suspended allows essential rights only', () => {
+    expect(can(site('CLOSED'), 'create', { module: 'consent' }).allowed).toBe(false);
+    expect(can(site('SUSPENDED'), 'create', { module: 'consent' }).allowed).toBe(false);
+    expect(
+      can(site('SUSPENDED'), 'create', { module: 'consent', essentialRights: true }).allowed,
+    ).toBe(true);
+    expect(can(site(), 'update', { module: 'consent', essentialRights: true }).allowed).toBe(false);
   });
 });
 

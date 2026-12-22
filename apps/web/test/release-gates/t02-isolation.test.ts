@@ -3,7 +3,7 @@
  * T02 release gate: tenant isolation across EVERY implemented /api/v1 operation.
  *
  * The operation list is read from docs/openapi.yaml (`x-status: implemented`), so a new route is swept
- * automatically; `test/support/route-cases.ts` supplies a valid request for each and says which ids it takes.
+ * automatically; `route-cases.ts` (next to this file) supplies a valid request for each and says which ids it takes.
  * Two real workspaces, A and B, each with a CLIENT_ADMIN who has every module. B then calls every
  * operation with A's real ids (and with random ids, for comparison):
  *
@@ -19,26 +19,33 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { withTenantJob } from '@dpdp/database';
+import { signSubjectToken } from '../../../../packages/consent/test/support/subject-token.js';
 import {
   seedMembership,
   seedPlatformStaff,
   seedUser,
   type OwnerClient,
 } from '@dpdp/database/test-support';
-import { recordScanResult } from '../../governance/src/index.js';
+import { recordScanResult } from '@dpdp/governance';
+import { createGovernanceRoutes } from '@dpdp/governance/routes';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { loadAuthEnv } from '../src/env.js';
-import { ROLE_GRANTS, type Action, type ModuleKey } from '../src/rbac.js';
-import { createAuthServer, type AuthServer } from '../src/server.js';
+import { composeRoutes } from '@/lib/compose-routes';
+import {
+  ROLE_GRANTS,
+  createAuthServer,
+  loadAuthEnv,
+  type Action,
+  type AuthServer,
+  type ModuleKey,
+} from '@dpdp/auth';
 import {
   Browser,
   extractUrl,
-  governanceRoutes,
   ownerClient,
   selectTenant,
   waitForEmail,
-} from './support/helpers.js';
+} from '../../../../packages/auth/test/support/helpers.js';
 import {
   CURSOR_IDS,
   QUERY_IDS,
@@ -48,8 +55,15 @@ import {
   urlFor,
   type ContractOperation,
   type Ids,
-} from './support/route-cases.js';
-import { call, harness, seedAssessment, type Actor, type Workspace } from './support/tenants.js';
+} from './route-cases.js';
+import { ProvenDomains, seedD2, type D2Ids, type PortalSession } from './seed-d2.js';
+import {
+  call,
+  harness,
+  seedAssessment,
+  type Actor,
+  type Workspace,
+} from '../../../../packages/auth/test/support/tenants.js';
 
 let server: AuthServer;
 let owner: OwnerClient;
@@ -66,16 +80,20 @@ let idsB: Ids;
 let inviteTokenA: string;
 let staff: Actor;
 let templateId: string;
+const domains = new ProvenDomains();
+let d2A: D2Ids;
+let d2B: D2Ids;
 
 const operations = implementedOperations();
+/** The auth modes of the routes that serve an operation, joined: "tenant", "public", "api_key+site_key". */
 const routeAuth = (op: ContractOperation): string => {
-  const route = server.routes.find(
+  const routes = server.routes.filter(
     (r) =>
       r.method === op.method &&
-      r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z]+)/g, '{$1}') === op.path,
+      r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z_]+)/g, '{$1}') === op.path,
   );
-  if (!route) throw new Error(`${op.key} is in the contract but not served`);
-  return route.auth;
+  if (routes.length === 0) throw new Error(`${op.key} is in the contract but not served`);
+  return [...new Set(routes.map((r) => r.auth))].sort().join('+');
 };
 
 const PDF = new TextEncoder().encode('%PDF-1.7\n% synthetic release-gate file\n%%EOF\n');
@@ -150,8 +168,11 @@ async function approvedUpload(ws: Workspace): Promise<string> {
   return document;
 }
 
+/** What seedD2 returns besides ids: the verified origin and the portal sessions, by tenant. */
+const d2Extras = new Map<string, Pick<D2Ids, 'origin' | 'portalEmail' | 'portal' | 'signing'>>();
+
 /** One governance object of each kind, made through the API (the evidence is a scanned file). */
-async function governanceObjects(ws: Workspace, control: string) {
+async function governanceObjects(ws: Workspace, control: string, purposeId: string) {
   const post = async (path: string, body: unknown): Promise<any> => {
     const res = await call(ws.admin, 'POST', `/api/v1/${path}`, body, {
       'idempotency-key': `gate-${randomUUID()}`,
@@ -163,16 +184,13 @@ async function governanceObjects(ws: Workspace, control: string) {
   const name = () => `TEST ${ws.tenantId.slice(0, 8)} ${randomUUID().slice(0, 8)}`;
   const now = new Date().toISOString();
 
-  const purpose = await owner.purpose.create({
-    data: { tenantId: ws.tenantId, key: `gate-${randomUUID().slice(0, 8)}` },
-  });
   const classification = await made('classifications', { name: name(), risk_level: 'LOW' });
   const dataAsset = await made('data-assets', { name: name(), asset_type: 'APPLICATION' });
   const vendor = await made('vendors', { name: name(), role: 'DATA_PROCESSOR' });
   const recipient = await made('recipients', { name: name(), recipient_type: 'DATA_PROCESSOR' });
   const ropa = await made('ropa', {
     name: name(),
-    purpose_id: purpose.id,
+    purpose_id: purposeId,
     lawful_ground: 'CONSENT',
     data_asset_ids: [dataAsset],
   });
@@ -239,7 +257,6 @@ async function governanceObjects(ws: Workspace, control: string) {
   );
 
   return {
-    purpose: purpose.id,
     classification,
     dataAsset,
     vendor,
@@ -306,7 +323,16 @@ async function objectsOf(ws: Workspace): Promise<Ids> {
   const exported = await exportedDocument(ws);
   const report = await call(ws.admin, 'POST', '/api/v1/reports', { type: 'TASKS' });
   expect(report.status, JSON.stringify(report.body)).toBe(202);
+  const { origin, portalEmail, portal, signing, ...d2Ids } = await seedD2({
+    server,
+    owner,
+    ws,
+    domains,
+    label: 'gate',
+  });
+  d2Extras.set(ws.tenantId, { origin, portalEmail, portal, signing });
   return {
+    ...d2Ids,
     tenant: ws.tenantId,
     user: ws.admin.userId,
     membership: membership.id,
@@ -322,7 +348,7 @@ async function objectsOf(ws: Workspace): Promise<Ids> {
     documentExport: exported.exportId,
     fileDocument,
     report: report.body.id,
-    ...(await governanceObjects(ws, seeded.controls[0]!)),
+    ...(await governanceObjects(ws, seeded.controls[0]!, d2Ids.purpose)),
     // (kept for the invitation-token check below)
     ...({ inviteEmail } as object),
   } as Ids & { inviteEmail: string };
@@ -350,6 +376,7 @@ async function stateOf(tenantId: string) {
     overrides,
     audit,
     outbox,
+    d2,
   ] = await Promise.all([
     owner.tenant.findUniqueOrThrow({ where: { id: tenantId } }),
     owner.membership.findMany({ where, orderBy: { id: 'asc' } }),
@@ -373,6 +400,34 @@ async function stateOf(tenantId: string) {
       select: { seq: true, action: true, actorId: true, targetId: true },
     }),
     owner.outboxEvent.count({ where }),
+    Promise.all([
+      owner.application.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.applicationDomain.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.apiKey.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.subjectSigningSecret.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.dataElement.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.purpose.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.purposeVersion.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.cookieCategory.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.tracker.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.notice.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.noticeVersion.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.subject.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.consentReceipt.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.consentEvent.count({ where }),
+      owner.consentState.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.consentImportBatch.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.processingDecision.count({ where }),
+      owner.privacyCentre.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.privacyRequest.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.privacyRequestEvent.count({ where }),
+      owner.nomination.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.grievance.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.communication.count({ where }),
+      owner.portalVerification.count({ where }),
+      owner.webhookEndpoint.findMany({ where, orderBy: { id: 'asc' } }),
+      owner.webhookDelivery.findMany({ where, orderBy: { id: 'asc' } }),
+    ]),
   ]);
   const governance = await Promise.all(
     [
@@ -421,6 +476,7 @@ async function stateOf(tenantId: string) {
       overrides,
       audit,
       outbox,
+      d2,
     },
     (_k, v) => (typeof v === 'bigint' ? v.toString() : v),
   );
@@ -440,6 +496,8 @@ async function secretsOf(ids: Ids): Promise<string[]> {
     ...own,
     ...users.flatMap((u) => [u.userId, u.user.email]),
     (ids as Ids & { inviteEmail: string }).inviteEmail,
+    d2Extras.get(ids.tenant)!.portalEmail,
+    d2Extras.get(ids.tenant)!.origin,
     tenant.slug,
     tenant.name,
   ];
@@ -449,7 +507,18 @@ beforeAll(async () => {
   owner = ownerClient();
   storage = createMemoryStorage();
   const env = loadAuthEnv({ ...process.env, NODE_ENV: 'test', REDIS_URL: inject('redisUrl') });
-  server = createAuthServer({ env, storage, extraRoutes: governanceRoutes(storage) });
+  // The production route composition. The only seams: domain proof and the webhook DNS lookup are
+  // answered locally (a public address), as no test can reach the internet.
+  server = createAuthServer({
+    env,
+    storage,
+    extraRoutes: (deps) =>
+      composeRoutes(deps, {
+        verifier: domains,
+        resolver: async () => [{ address: '93.184.216.34', family: 4 }],
+        storage: () => storage,
+      }),
+  });
   const planId = (await h.plan(h.allModules())).id;
   staff = await h.person('gate-staff', true);
   await seedPlatformStaff(owner, staff.userId, 'SUPPORT');
@@ -458,6 +527,8 @@ beforeAll(async () => {
   b = await h.workspace(planId);
   idsA = await objectsOf(a);
   idsB = await objectsOf(b);
+  d2A = { ...idsA, ...d2Extras.get(a.tenantId)! };
+  d2B = { ...idsB, ...d2Extras.get(b.tenantId)! };
   const link = extractUrl(
     await waitForEmail((idsA as Ids & { inviteEmail: string }).inviteEmail, 'invited'),
   );
@@ -473,7 +544,7 @@ describe('T02: the route list comes from docs/openapi.yaml', () => {
   it('every implemented operation has a sweep request, and the table names no operation that is not served', () => {
     const keys = operations.map((o) => o.key).sort();
     const missing = keys.filter((k) => !(k in REQUESTS));
-    expect(missing, 'add these operations to test/support/route-cases.ts').toEqual([]);
+    expect(missing, 'add these operations to route-cases.ts').toEqual([]);
     expect(Object.keys(REQUESTS).sort()).toEqual(keys);
     expect(operations.length).toBeGreaterThan(80);
     for (const op of operations) routeAuth(op); // throws if the contract lists a route nobody serves
@@ -539,6 +610,21 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
       '/tasks/',
       '/documents/',
       '/reports/',
+      '/applications/',
+      '/api-keys/',
+      '/subject-signing-secrets/',
+      '/purposes/',
+      '/purpose-versions/',
+      '/cookie-categories/',
+      '/trackers/',
+      '/notices/',
+      '/notice-versions/',
+      '/consent/imports/',
+      '/consent/subjects/',
+      '/consent/receipts/',
+      '/privacy-requests/',
+      '/grievances/',
+      '/webhooks/',
       '/data-assets/',
       '/ropa/',
       '/retention/',
@@ -674,6 +760,203 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
     for (const s of secrets) expect(JSON.stringify(me.body)).not.toContain(s);
   });
 
+  // ---- D2: the keyed routes (API key, site key) and the public privacy centre ----
+  const send = (
+    op: ContractOperation,
+    req: { params?: Record<string, string>; query?: Record<string, string>; body?: unknown },
+    o: { headers?: Record<string, string>; origin?: string | null; browser?: Browser } = {},
+  ) =>
+    (o.browser ?? new Browser(server)).json<any>(urlFor(op, req), {
+      method: op.method,
+      ...(req.body === undefined ? {} : { body: req.body }),
+      headers: o.headers ?? {},
+      origin: o.origin === undefined ? null : o.origin,
+    });
+  const idem = () => ({ 'idempotency-key': `idem_${randomUUID().replaceAll('-', '')}` });
+  const same = (
+    x: { status: number; body: any },
+    y: { status: number; body: any },
+    what: string,
+  ) => {
+    expect([x.status, x.body?.error?.code ?? null], what).toEqual([
+      y.status,
+      y.body?.error?.code ?? null,
+    ]);
+  };
+  const keyedOps = () => operations.filter((o) => /api_key|site_key/.test(routeAuth(o)));
+
+  it('the keyed operations are the four SDK and server routes, each swept below', () => {
+    expect(
+      keyedOps()
+        .map((o) => o.key)
+        .sort(),
+    ).toEqual([
+      'GET /sdk/config',
+      'POST /consent/events',
+      'POST /consent/withdraw',
+      'POST /processing/validate',
+    ]);
+  });
+
+  it("B's API key with A's ids in the body gets the same refusal as with random ids", async () => {
+    const bearer = { authorization: `Bearer ${d2B.apiSecret}` };
+    for (const op of keyedOps().filter((o) => routeAuth(o).includes('api_key'))) {
+      const cross = await send(op, REQUESTS[op.key]!(idsA), {
+        headers: { ...bearer, ...idem() },
+      });
+      const rand = await send(op, REQUESTS[op.key]!(randomIds()), {
+        headers: { ...bearer, ...idem() },
+      });
+      same(cross, rand, op.key);
+      expect(cross.status, `${op.key} ${JSON.stringify(cross.body)}`).toBeGreaterThanOrEqual(400);
+      expect(cross.status, op.key).toBeLessThan(500);
+      for (const secret of secrets)
+        expect(JSON.stringify(cross.body), op.key).not.toContain(secret);
+    }
+  });
+
+  it("B's site key: A's origin is refused like any other, and A's ids in a decision or a withdrawal land nowhere", async () => {
+    const cfgOp = keyedOps().find((o) => o.key === 'GET /sdk/config')!;
+    const own = await send(
+      cfgOp,
+      {},
+      { headers: { 'x-site-key': d2B.siteKey }, origin: d2B.origin },
+    );
+    expect(own.status).toBe(200);
+    const fromA = await send(
+      cfgOp,
+      {},
+      { headers: { 'x-site-key': d2B.siteKey }, origin: d2A.origin },
+    );
+    const fromRandom = await send(
+      cfgOp,
+      {},
+      { headers: { 'x-site-key': d2B.siteKey }, origin: 'https://random.example.test' },
+    );
+    same(fromA, fromRandom, 'sdk/config from A origin');
+    expect(fromA.status).toBe(403);
+    expect(JSON.stringify(fromA.body)).not.toContain(d2A.siteKey);
+    // A's site key from B's origin is refused the same way (the origin belongs to the other workspace).
+    const aKeyBOrigin = await send(
+      cfgOp,
+      {},
+      { headers: { 'x-site-key': d2A.siteKey }, origin: d2B.origin },
+    );
+    same(aKeyBOrigin, fromRandom, "A's site key from B's origin");
+
+    const events = keyedOps().find((o) => o.key === 'POST /consent/events')!;
+    const withdraw = keyedOps().find((o) => o.key === 'POST /consent/withdraw')!;
+    const siteHeaders = (token?: string) => ({
+      'x-site-key': d2B.siteKey,
+      ...(token ? { 'x-subject-ref': d2B.subjectRef } : {}),
+    });
+    const token = (own.body as { sdk_token: string }).sdk_token;
+    const bound = await send(cfgOp, {}, { headers: siteHeaders('t'), origin: d2B.origin });
+    const boundToken = bound.body.sdk_token as string;
+    const decide = async (ids: Ids) =>
+      send(
+        events,
+        { body: { ...(REQUESTS[events.key]!(ids).body as object), sdk_token: token } },
+        { headers: { ...siteHeaders(), ...idem() }, origin: d2B.origin },
+      );
+    same(await decide(idsA), await decide(randomIds()), 'POST /consent/events (site key)');
+    expect((await decide(idsA)).status).toBeGreaterThanOrEqual(400);
+    const leave = async (ids: Ids) =>
+      send(
+        withdraw,
+        { body: { purpose_id: ids.purpose, sdk_token: boundToken } },
+        {
+          headers: {
+            ...siteHeaders('t'),
+            ...idem(),
+            // B's own backend signs for B's subject; the purpose belongs to A.
+            'x-subject-token': signSubjectToken({
+              ...d2B.signing,
+              tenantId: idsB.tenant,
+              applicationId: d2B.application,
+              subject: d2B.subjectRef,
+            }),
+          },
+          origin: d2B.origin,
+        },
+      );
+    same(await leave(idsA), await leave(randomIds()), 'POST /consent/withdraw (site key)');
+    expect((await leave(idsA)).status).toBe(404);
+  });
+
+  const portalOps = () =>
+    operations.filter((o) => routeAuth(o) === 'public' && o.path.includes('/me/'));
+  const purposeOf = (op: ContractOperation): keyof D2Ids['portal'] =>
+    op.path.includes('/me/consents')
+      ? 'manage_consent'
+      : op.path.includes('/me/grievances')
+        ? 'grievance'
+        : 'privacy_request';
+  const asPortal = (op: ContractOperation, s: PortalSession, ids: Ids, slug?: string) => {
+    const req = REQUESTS[op.key]!(ids);
+    const params = { ...req.params, ...(slug ? { slug } : {}) };
+    return send(
+      op,
+      { ...req, params },
+      { browser: s.browser, headers: { 'x-csrf-token': s.csrf } },
+    );
+  };
+
+  it("a portal session of workspace B is no key to A's centre, and A's is none to B's, on every /me route", async () => {
+    // The write sweep above unpublished B's centre (it is B's own, and B may); publish it again.
+    expect((await call(b.admin, 'POST', '/api/v1/privacy-centre/publish')).status).toBe(200);
+    expect(portalOps().length).toBe(10);
+    for (const op of portalOps()) {
+      const b2a = await asPortal(op, d2B.portal[purposeOf(op)], idsA);
+      expect([b2a.status, b2a.body?.error?.code], `B on A: ${op.key}`).toEqual([
+        401,
+        'unauthenticated',
+      ]);
+      const a2b = await asPortal(op, d2A.portal[purposeOf(op)], idsB);
+      expect([a2b.status, a2b.body?.error?.code], `A on B: ${op.key}`).toEqual([
+        401,
+        'unauthenticated',
+      ]);
+      for (const secret of secrets) expect(JSON.stringify(b2a.body), op.key).not.toContain(secret);
+    }
+  });
+
+  it("B's portal session on B's centre, naming A's request, grievance, nomination or purpose: the same 404 as a random id", async () => {
+    const withIds = portalOps().filter((o) => o.pathParams.some((p) => p !== 'slug'));
+    expect(withIds.length).toBe(4);
+    for (const op of withIds) {
+      const s = d2B.portal[purposeOf(op)];
+      const cross = await asPortal(op, s, idsA, idsB.centreSlug);
+      const rand = await asPortal(op, s, randomIds(), idsB.centreSlug);
+      same(cross, rand, op.key);
+      expect([cross.status, cross.body?.error?.code], op.key).toEqual([404, 'not_found']);
+    }
+    // The portal lists of B hold nothing of A.
+    for (const op of portalOps().filter((o) => o.method === 'GET' && o.pathParams.length === 1)) {
+      const res = await asPortal(op, d2B.portal[purposeOf(op)], idsB, idsB.centreSlug);
+      expect(res.status, op.key).toBe(200);
+      for (const secret of secrets) expect(JSON.stringify(res.body), op.key).not.toContain(secret);
+    }
+  });
+
+  it("the public notice of A is not served through B's centre; the anonymous read of A's own works", async () => {
+    const op = operations.find(
+      (o) => o.key === 'GET /public/privacy-centres/{slug}/notices/{noticeVersionId}',
+    )!;
+    const cross = await send(op, {
+      params: { slug: idsB.centreSlug, noticeVersionId: idsA.noticeVersion },
+    });
+    const rand = await send(op, {
+      params: { slug: idsB.centreSlug, noticeVersionId: randomUUID() },
+    });
+    same(cross, rand, 'notice through another centre');
+    expect(cross.status).toBe(404);
+    const own = await send(op, {
+      params: { slug: idsA.centreSlug, noticeVersionId: idsA.noticeVersion },
+    });
+    expect(own.status).toBe(200);
+  });
+
   it('afterwards nothing of A has changed: rows, statuses, audit rows and outbox count', async () => {
     expect(await stateOf(a.tenantId)).toBe(before);
     expect(
@@ -687,12 +970,28 @@ describe('T02: workspace B cannot reach workspace A through guessed ids', () => 
       const res = await call(a.admin, op.method, urlFor(op, req));
       expect(res.status, `${op.key} ${JSON.stringify(res.body)}`).toBe(200);
     }
+    // The portal ids are real too: A's data principal reads A's own request and grievance.
+    const portalReads = operations.filter(
+      (o) =>
+        routeAuth(o) === 'public' &&
+        o.method === 'GET' &&
+        o.path.includes('/me/') &&
+        o.pathParams.length === 2,
+    );
+    expect(portalReads.length).toBe(2);
+    for (const op of portalReads) {
+      const req = REQUESTS[op.key]!(idsA);
+      const res = await send(op, req, {
+        browser: d2A.portal[purposeOf(op)].browser,
+      });
+      expect(res.status, `${op.key} ${JSON.stringify(res.body)}`).toBe(200);
+    }
   });
 });
 
 describe('T02: governance routes refuse no session (401) and a role without the grant (403)', () => {
   const governance = new Map(
-    governanceRoutes()().map((r) => [
+    createGovernanceRoutes({ storage: () => storage }).map((r) => [
       `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z]+)/g, '{$1}')}`,
       r,
     ]),
