@@ -20,6 +20,15 @@ export function readThemeChoice(): ThemeChoice {
   }
 }
 
+/** Sets <html data-theme> from the stored choice and the system setting, as THEME_SCRIPT does. */
+export function applyThemeChoice(): void {
+  const choice = readThemeChoice();
+  const dark =
+    choice === 'dark' ||
+    (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+}
+
 export function storeThemeChoice(choice: ThemeChoice): void {
   try {
     if (choice === 'system') window.localStorage.removeItem(THEME_STORAGE_KEY);

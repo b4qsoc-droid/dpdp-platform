@@ -1,7 +1,7 @@
 import { Card, CardContent } from '@dpdp/ui';
-import Image from 'next/image';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
+import { LogoMark } from '@/components/logo-mark';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { getT } from '@/i18n/server';
 
@@ -26,14 +26,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         <div className="relative flex h-full flex-col justify-between p-12 xl:p-16">
           <div className="flex items-center gap-4">
             <span className="inline-flex rounded-2xl bg-white p-1.5 shadow-lg">
-              <Image
-                src="/brand/dpdp-logo.png"
-                alt=""
-                width={64}
-                height={64}
-                unoptimized
-                priority
-              />
+              <LogoMark size={64} />
             </span>
             <span className="font-heading text-3xl font-bold tracking-tight text-white">
               {t('app.name')}

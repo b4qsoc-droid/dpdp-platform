@@ -1,9 +1,9 @@
 'use client';
 
 import { cn } from '@dpdp/ui';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useT } from '@/i18n/client';
+import { LogoMark } from './logo-mark';
 
 const SIZES = { sm: 36, lg: 64 } as const;
 
@@ -32,7 +32,7 @@ export function Brand({
       )}
     >
       <span className="inline-flex shrink-0 items-center justify-center rounded-lg dark:bg-white dark:p-0.5">
-        <Image src="/brand/dpdp-logo.png" alt="" width={px} height={px} unoptimized priority />
+        <LogoMark size={px} />
       </span>
       <span
         className={cn(
