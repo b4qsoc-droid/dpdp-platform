@@ -282,6 +282,18 @@ async function assertCreateReferences(db: TenantDb, input: ErasureCreate, vendor
     bad('vendor_ids');
 }
 
+/** The parent task a source request already produced in this workspace (RLS scopes the query), if any. */
+export async function findRequestTask(
+  db: TenantDb,
+  source: ErasureCreate['source'],
+  sourceRequestId: string,
+): Promise<{ id: string; status: string } | null> {
+  return db.deletionTask.findFirst({
+    where: { source, sourceRequestId, parentTaskId: null },
+    select: { id: true, status: true },
+  });
+}
+
 export async function createErasure(
   db: TenantDb,
   ctx: TenantContext,
@@ -290,12 +302,20 @@ export async function createErasure(
   now: Date = new Date(),
 ): Promise<ErasureView> {
   await assertCreateReferences(db, input);
+  // One parent task per request. Checked first: a unique violation inside a transaction aborts it. The
+  // database enforces the same rule (deletion_tasks_tenant_id_source_source_request_id_key).
+  const sourceRequestId =
+    input.source === 'PRIVACY_REQUEST' ? (input.privacy_request_id ?? null) : null;
+  if (sourceRequestId && (await findRequestTask(db, input.source, sourceRequestId))) {
+    throw new GovernanceError('conflict', 'An erasure task already exists for this request');
+  }
   const created = await db.deletionTask.create({
     data: {
       tenantId: ctx.tenantId,
       source: input.source,
       retentionRuleId: input.retention_rule_id ?? null,
       privacyRequestId: input.privacy_request_id ?? null,
+      sourceRequestId,
       subjectId: input.subject_id ?? null,
       dataAssetId: input.data_asset_id ?? null,
       scopeDescription: input.scope_description,
@@ -307,7 +327,10 @@ export async function createErasure(
     action: 'erasure.created',
     targetType: 'deletion_task',
     targetId: created.id,
-    metadata: { source: input.source },
+    metadata: {
+      source: input.source,
+      ...(input.privacy_request_id ? { privacy_request_id: input.privacy_request_id } : {}),
+    },
   });
   return view(await settle(db, ctx, created.id, actor, now));
 }

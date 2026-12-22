@@ -7,6 +7,7 @@ import { applyEvidenceInvalidation, type EvidencePort } from '@dpdp/compliance';
 import { isUuid, withTenantJob, type TenantContext, type TenantDb } from '@dpdp/database';
 import type { Job } from 'bullmq';
 import type { WorkerEnv } from './env.js';
+import { applyErasureApproved, type ErasureHandoffOutcome } from './erasure-handoff.js';
 import { PermanentJobError, toSafeError } from './errors.js';
 import { recordJobRun } from './job-runs.js';
 import { clientAdminIds, createNotifications, type NotifySpec } from './notify.js';
@@ -176,6 +177,8 @@ export interface EventOutcome {
   webhooksQueued?: number;
   /** Controls moved out of VERIFIED (event `evidence.invalidated`). */
   controlsMoved?: number;
+  /** The erasure task a D2 erasure approval produced (event `privacy_request.erasure_approved`). */
+  erasure?: ErasureHandoffOutcome;
 }
 
 /**
@@ -187,7 +190,7 @@ async function applyEvent(
   ctx: TenantContext,
   event: StoredEvent,
   deps: EventDeps,
-): Promise<{ reportId?: string; controlsMoved?: number }> {
+): Promise<{ reportId?: string; controlsMoved?: number; erasure?: ErasureHandoffOutcome }> {
   const data = field(event.payload, 'data');
   switch (event.eventType) {
     case 'report.requested': {
@@ -217,6 +220,10 @@ async function applyEvent(
       );
       return { controlsMoved: outcome.moved };
     }
+    case 'privacy_request.erasure_approved':
+      return {
+        erasure: await applyErasureApproved(db, ctx, event, (deps.now ?? (() => new Date()))()),
+      };
     default:
       return {};
   }
@@ -301,6 +308,7 @@ export async function processEvent(
       ...(result.reportId ? { reportsQueued: 1 } : {}),
       ...(result.webhooks.length ? { webhooksQueued: result.webhooks.length } : {}),
       ...(result.controlsMoved !== undefined ? { controlsMoved: result.controlsMoved } : {}),
+      ...(result.erasure ? { erasure: result.erasure } : {}),
     };
   } catch (err) {
     const safe = toSafeError(err);
