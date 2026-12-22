@@ -32,7 +32,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm exec next build --webpack && pnpm exec next start --port ${E2E_PORT}`,
+    command: `pnpm --filter @dpdp/web-sdk run build && pnpm exec next build --webpack && pnpm exec next start --port ${E2E_PORT}`,
     url: `${BASE_URL}/sign-in`,
     timeout: 240_000,
     reuseExistingServer: false,

@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Next.js app: tenant workspace, Super Admin console and the REST API (/api/v1, /api/auth). Owner: shared.",
   "scripts": {
-    "dev": "next dev --webpack --port 3000",
-    "build": "next build --webpack",
+    "dev": "pnpm --filter @dpdp/web-sdk run build && next dev --webpack --port 3000",
+    "build": "pnpm --filter @dpdp/web-sdk run build && next build --webpack",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

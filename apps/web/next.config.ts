@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnvConfig } from '@next/env';
@@ -11,6 +12,13 @@ loadEnvConfig(repoRoot, process.env.NODE_ENV !== 'production', undefined, true);
 // The container image sets NEXT_OUTPUT=standalone (apps/web/Dockerfile): a self-contained server in
 // .next/standalone with only the files the build traced. Local `next start` and the e2e run are unchanged.
 const standalone = process.env.NEXT_OUTPUT === 'standalone';
+
+function readSdk(): string {
+  const file = path.join(repoRoot, 'packages/web-sdk/dist/sdk.js');
+  if (!existsSync(file))
+    throw new Error('Build the SDK first: pnpm --filter @dpdp/web-sdk run build');
+  return readFileSync(file, 'utf8');
+}
 
 const config: NextConfig = {
   ...(standalone ? { output: 'standalone' as const, outputFileTracingRoot: repoRoot } : {}),
@@ -33,13 +41,18 @@ const config: NextConfig = {
   reactStrictMode: true,
   // The workspace packages import their own files as './x.js' (TypeScript NodeNext style) and ship
   // .ts source. Turbopack cannot map .js to .ts, webpack can: scripts pass --webpack.
-  webpack(webpackConfig) {
+  webpack(webpackConfig, { webpack }) {
     webpackConfig.resolve = webpackConfig.resolve ?? {};
     webpackConfig.resolve.extensionAlias = {
       ...webpackConfig.resolve.extensionAlias,
       '.js': ['.ts', '.tsx', '.js'],
       '.mjs': ['.mts', '.mjs'],
     };
+    // The built browser SDK, inlined as a string (lib/sdk-asset.ts). `pnpm --filter @dpdp/web-sdk build`
+    // runs before `next build` / `next dev` (package.json); it is not a loader so it is never re-transpiled.
+    webpackConfig.plugins.push(
+      new webpack.DefinePlugin({ __DPDP_SDK_SOURCE__: JSON.stringify(readSdk()) }),
+    );
     return webpackConfig;
   },
   // Never expose a secret by accident: the app has no NEXT_PUBLIC_ variable.

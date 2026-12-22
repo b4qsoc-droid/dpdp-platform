@@ -1957,8 +1957,6 @@
       "noApplicationsYet": "No applications yet",
       "createOneAboveThenVerify": "Create one above, then verify its domain and add the install snippet to your site.",
       "installSnippet": "Install snippet",
-      "sdkHost": "<sdk-host>",
-      "withTheAddressWhereYou": "with the address where you host the SDK file; the page must be on a verified domain below. The SDK is not hosted by this platform in Phase 1.",
       "domains": "Domains",
       "noDomainsTheSdkWorks": "No domains. The SDK works only on a verified domain.",
       "host": "Host",
@@ -1995,7 +1993,7 @@
       "expiresUtcOptional": "Expires (UTC, optional)",
       "created": "Created {created_at}",
       "verificationIsByADns": "Verification is by a DNS TXT record: <code>_dpdp-verify.<host></code> with the value <code2>dpdp-verify=<token></code2>. The token is shown once when you add the host. Verification by a file on your site (HTTP file) is not available yet.",
-      "installNote": "The site key is public. Replace <code>{host}</code> with the address where you host the SDK file; the page must be on a verified domain below. The SDK is not hosted by this platform in Phase 1."
+      "installNote": "The site key is public. The script is served by this platform and pinned by its <code>integrity</code> hash: the browser refuses a file that differs. The page must be on a verified domain below. The address will change when a CDN hostname is chosen; copy the snippet again then."
     },
     "purposes": {
       "purposes": "Purposes",
@@ -2257,7 +2255,7 @@
       "intro": "Everything an engineer needs to connect a website or backend. No secret is shown on this page.",
       "docsNote": "The guides named below are files in the product's repository (docs/ and packages/). They are not served by this application.",
       "installTitle": "Install the SDK",
-      "installBody": "Add this tag to every page that should show the consent banner. The site key is public. Replace <sdk-host> with the address where your team hosts the SDK file: this product does not host it yet.",
+      "installBody": "Add this tag to every page that should show the consent banner. The site key is public. The script is served by this platform at the address shown and pinned by its integrity hash. The address will change when a CDN hostname is chosen; copy the snippet again then.",
       "noApps": "No application yet. Create one under Applications.",
       "hostVerified": "The page's host must be a verified domain of the application, otherwise the SDK shows nothing and optional scripts stay blocked.",
       "tagTitle": "Tag optional scripts",

@@ -71,7 +71,8 @@ function objectStoreOrigins(): string {
 export const config = {
   matcher: [
     {
-      source: '/((?!_next/static|_next/image|favicon.ico).*)',
+      // /sdk/v1/ is a public script other sites load: no CSP nonce, and no same-origin resource policy.
+      source: '/((?!_next/static|_next/image|favicon.ico|sdk/v1/).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

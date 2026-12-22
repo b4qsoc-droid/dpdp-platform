@@ -3,7 +3,8 @@ import { defineConfig } from '@playwright/test';
 /**
  * SDK end-to-end tests on the synthetic test site. `pnpm e2e:sdk` (part of `pnpm e2e`, so CI runs it)
  * builds the SDK, seeds the site (examples/test-site/README.md) and runs this config with DPDP_E2E=1;
- * the webServer below starts the test site and its API (an already running one is reused outside CI).
+ * the webServers below start the web app (it serves the SDK at /sdk/v1/sdk.js, so the build must exist) and
+ * the test site with its API (already running ones are reused outside CI).
  * Run bare (`pnpm test:e2e`), a missing stack skips the tests; DPDP_E2E=1 makes it a failure.
  */
 export default defineConfig({
@@ -14,12 +15,22 @@ export default defineConfig({
   reporter: [['list']],
   use: { headless: true, baseURL: 'http://localhost:4010' },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
-  webServer: {
-    command: 'pnpm --filter @dpdp/consent run dev:test-site',
-    url: 'http://localhost:4010/',
-    timeout: 120_000,
-    reuseExistingServer: !process.env.CI,
-    stdout: 'ignore',
-    stderr: 'pipe',
-  },
+  webServer: [
+    {
+      command: 'pnpm --filter @dpdp/web exec next start --port 4012',
+      url: 'http://localhost:4012/sdk/v1/sdk.js',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: 'pnpm --filter @dpdp/consent run dev:test-site',
+      url: 'http://localhost:4010/',
+      timeout: 120_000,
+      reuseExistingServer: !process.env.CI,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+  ],
 });

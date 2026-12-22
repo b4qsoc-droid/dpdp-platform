@@ -6,6 +6,7 @@
  * identities only. Webhook creation is not clicked through here: the platform refuses any address that
  * does not resolve to a public host, and a test must not depend on the internet.
  */
+import { createHash } from 'node:crypto';
 import { BASE_URL } from './env';
 import { seedMembership, seedTenant } from '@dpdp/database/test-support';
 import {
@@ -274,6 +275,16 @@ test.describe.serial('consent and privacy screens', () => {
     const shot = screenshotter(admin, testInfo);
     await admin.goto('/consent/developers');
     await expect(admin.getByTestId('dev-snippet-E2E site')).toContainText('data-site-key="');
+    // The snippet points at this app's /sdk/v1/sdk.js and pins the exact bytes it serves.
+    const served = await adminContext.request.get('/sdk/v1/sdk.js');
+    expect(served.status()).toBe(200);
+    const integrity = `sha384-${createHash('sha384')
+      .update(await served.body())
+      .digest('base64')}`;
+    const snippet = admin.getByTestId('dev-snippet-E2E site');
+    await expect(snippet).toContainText(`src="${BASE_URL}/sdk/v1/sdk.js"`);
+    await expect(snippet).toContainText(`integrity="${integrity}"`);
+    await expect(snippet).toContainText('crossorigin="anonymous"');
     await expect(admin.getByTestId('dev-validate-request')).toContainText('/processing/validate');
     await expect(admin.getByTestId('dev-validate-response')).toContainText('decision_id');
     await expect(admin.getByText('subject-token.md')).toBeVisible();

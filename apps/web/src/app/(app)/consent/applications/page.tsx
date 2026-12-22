@@ -143,11 +143,7 @@ export default async function ApplicationsPage({
             <section aria-label={t('consent.applications.installSnippet')} className="grid gap-2">
               <h3 className="font-medium">{t('consent.applications.installSnippet')}</h3>
               <p className="text-sm text-muted-foreground">
-                {t.rich(
-                  'consent.applications.installNote',
-                  { code: (c) => <code>{c}</code> },
-                  { host: '<sdk-host>' },
-                )}
+                {t.rich('consent.applications.installNote', { code: (c) => <code>{c}</code> })}
               </p>
               <pre
                 className="overflow-x-auto rounded-md border bg-muted p-3 text-xs"

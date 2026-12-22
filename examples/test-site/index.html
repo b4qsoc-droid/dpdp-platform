@@ -36,9 +36,12 @@
 
     <script src="/page.js"></script>
 
-    <!-- SDK last, deferred. Replace the key and API base when pointing at another stack. -->
+    <!-- SDK last, deferred, from the app's /sdk/v1/sdk.js with its integrity hash (the dev server fills in
+         __SDK_URL__ and __SDK_INTEGRITY__). Replace the key and API base when pointing at another stack. -->
     <script
-      src="/dpdp/v1/sdk.js"
+      src="__SDK_URL__"
+      integrity="__SDK_INTEGRITY__"
+      crossorigin="anonymous"
       data-site-key="sk_testsite_example_0001"
       data-api-base="http://localhost:4011"
       defer

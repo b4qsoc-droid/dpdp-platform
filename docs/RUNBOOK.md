@@ -81,6 +81,7 @@ for a restore. The web and worker never receive the migrator's password.
      A `503` names the failed dependency (`failed`) and nothing else.
    - `STG ps`: `web` and `worker` are `healthy`; `migrate` and `objectstore-init` are `Exited (0)`.
    - `STG logs --since 5m web worker`: no `level":"error"` lines you cannot explain.
+   - `curl -fsSI http://<host>:<port>/sdk/v1/sdk.js` returns `200`, `content-type: text/javascript` and `cache-control: public, max-age=31536000, immutable` (section 13).
 
 `/api/health` never checks a dependency, on purpose: a Redis or database outage must not make an
 orchestrator restart healthy web processes in a loop. Route traffic by `/api/ready`; restart by `/api/health`.
@@ -239,3 +240,27 @@ Common failures:
 Container registry and image promotion; secret manager; TLS and domain; managed S3 replacing RustFS (and its endpoint, region, keys);
 managed Postgres or self-hosted volumes and snapshots; off-host backup storage and its retention; KMS for the master key; email
 provider; log shipping and retention; metrics and alerting; scheduling of backups and of the restore drill.
+
+## 13. Serving the browser SDK (`/sdk/v1/sdk.js`)
+
+Added by D2 (`fix/d2-settings-sdk`), **needs D1 review**. This replaces the "SDK bundle is served from" row of section 12 once both are on `develop`:
+the app now serves the bundle itself.
+
+- **What:** `GET /sdk/v1/sdk.js` on the web app. No session, no cookie. Headers: `Content-Type: text/javascript; charset=utf-8`,
+  `Cache-Control: public, max-age=31536000, immutable`, `Access-Control-Allow-Origin: *` (no credentials), `Cross-Origin-Resource-Policy: cross-origin`,
+  `X-Content-Type-Options: nosniff`. The app's CSP and `same-origin` resource policy are deliberately **not** sent on this path (`apps/web/src/proxy.ts`).
+- **Where the bytes come from:** `pnpm --filter @dpdp/web build` (and the Dockerfile's `RUN pnpm --filter @dpdp/web build`) first runs
+  `pnpm --filter @dpdp/web-sdk run build`, and `next.config.ts` inlines `packages/web-sdk/dist/sdk.js` into the server bundle. There is no
+  copied file to forget; a web image always carries the SDK of its own commit.
+- **Immutable means immutable.** Browsers and any CDN keep the file for a year, and customers pin it with `integrity`. Once `/sdk/v1/sdk.js` has been
+  served on staging or production, **a rebuild must produce the same bytes or the change must ship under a new path** (`/sdk/v2/`, and add a route).
+  Rebuilding with a different Node, Vite or dependency version can change the bytes: build releases from the pinned image only (Dockerfile).
+- **Integrity hash:** the Applications and Developer centre screens print the snippet with `integrity="sha384-..."` computed from the bytes the running
+  server serves. To check by hand: `curl -fsS https://<host>/sdk/v1/sdk.js | openssl dgst -sha384 -binary | openssl base64 -A` (prefix `sha384-`).
+  The tag needs `crossorigin="anonymous"` or the browser refuses to check the hash on another site.
+- **Address in the snippet:** `PUBLIC_BASE_URL` (fallback `APP_BASE_URL`). **Undecided:** the CDN hostname (hosting decision, 23 Dec). When it is chosen,
+  put the CDN in front of `/sdk/v1/sdk.js` (the origin already sends the right headers) and change the host in `apps/web/src/lib/sdk-delivery.ts` (`sdkUrl`);
+  customers must copy the snippet again. The integrity hash does not change.
+- **Customer CSP:** the site needs the SDK host in `script-src` (or the matching hash) and the API host in `connect-src` (`packages/web-sdk/README.md`).
+- **E2E:** `pnpm e2e:sdk` builds the web app, starts it on port 4012 and the synthetic test site on 4010; the site loads `http://localhost:4012/sdk/v1/sdk.js`
+  cross-origin with its hash under a strict CSP, and a wrong hash is refused.

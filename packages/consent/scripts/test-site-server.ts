@@ -2,9 +2,11 @@
  * LOCAL DEVELOPMENT ONLY. Serves the synthetic test site and the API it calls, so the SDK can be
  * exercised end to end before apps/web exists:
  *
- *   http://localhost:4010   examples/test-site/*  and  /dpdp/v1/sdk.js  (packages/web-sdk/dist/sdk.js)
+ *   http://localhost:4010   examples/test-site/*   (loads the SDK from the app: http://localhost:4012/sdk/v1/sdk.js)
  *   http://localhost:4011   the real /api/v1 router (Better Auth, consent routes, RLS database)
  *
+ * The SDK comes from the web app (`pnpm --filter @dpdp/web start --port 4012`), the way a customer's page loads it from
+ * another origin, with its integrity hash. The page's CSP allows exactly that one script origin.
  * The test site is served with a STRICT CSP (no inline script or style, connect only to :4011), so
  * the SDK is proven to work without 'unsafe-inline'. Pass ?csp=off to compare.
  *
@@ -13,6 +15,7 @@
  * that is a VERIFIED domain of the site key's application gets Access-Control-* headers. There is no
  * CORS code in this file. Nothing here is a production server.
  */
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -26,7 +29,8 @@ import { signSubjectToken } from '../test/support/subject-token.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../../..');
 const SITE_DIR = path.join(repoRoot, 'examples/test-site');
-const SDK_FILE = path.join(repoRoot, 'packages/web-sdk/dist/sdk.js');
+const SDK_BASE = process.env.SDK_BASE_URL ?? 'http://localhost:4012';
+const SDK_URL = `${SDK_BASE}/sdk/v1/sdk.js`;
 const SITE_PORT = 4010;
 const API_PORT = 4011;
 
@@ -108,22 +112,30 @@ function handleSubjectToken(url: URL, res: ServerResponse) {
   res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end(token);
 }
 
+/**
+ * Fills in the SDK address and its integrity hash, read from the app that serves it. `?bad_sri=1` sends a
+ * wrong hash, to show the browser refusing the script.
+ */
+async function withSdk(html: string, url: URL): Promise<string> {
+  const bytes = Buffer.from(await (await fetch(SDK_URL)).arrayBuffer());
+  const good = `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
+  const integrity = url.searchParams.has('bad_sri') ? `sha384-${'A'.repeat(64)}` : good;
+  return html.replaceAll('__SDK_URL__', SDK_URL).replaceAll('__SDK_INTEGRITY__', integrity);
+}
+
 async function handleSite(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', `http://localhost:${SITE_PORT}`);
   if (url.pathname === '/subject-token') return handleSubjectToken(url, res);
-  let file: string;
-  if (url.pathname === '/dpdp/v1/sdk.js') file = SDK_FILE;
-  else {
-    const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
-    file = path.resolve(SITE_DIR, rel);
-    // Stay inside the site folder, and never serve the seed file (it holds a local server key).
-    if (!file.startsWith(SITE_DIR + path.sep) || path.basename(file).startsWith('.')) {
-      res.writeHead(404).end('not found');
-      return;
-    }
+  const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+  const file = path.resolve(SITE_DIR, rel);
+  // Stay inside the site folder, and never serve the seed file (it holds a local server key).
+  if (!file.startsWith(SITE_DIR + path.sep) || path.basename(file).startsWith('.')) {
+    res.writeHead(404).end('not found');
+    return;
   }
   try {
-    const data = await readFile(file);
+    let data = await readFile(file);
+    if (path.extname(file) === '.html') data = Buffer.from(await withSdk(data.toString(), url));
     const headers: Record<string, string> = {
       'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
       'cache-control': 'no-store',
@@ -131,7 +143,7 @@ async function handleSite(req: IncomingMessage, res: ServerResponse) {
     if (url.searchParams.get('csp') !== 'off' && path.extname(file) === '.html') {
       headers['content-security-policy'] = [
         "default-src 'none'",
-        "script-src 'self'",
+        `script-src 'self' ${SDK_BASE}`,
         "style-src 'self'",
         "img-src 'self'",
         `connect-src 'self' http://localhost:${API_PORT}`,

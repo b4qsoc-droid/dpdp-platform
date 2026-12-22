@@ -26,6 +26,7 @@ export function serverEnv(): Record<string, string> {
     DATABASE_MIGRATION_URL: urls.owner,
     REDIS_URL: redisUrl(),
     APP_BASE_URL: BASE_URL,
+    PUBLIC_BASE_URL: BASE_URL,
     BETTER_AUTH_URL: BASE_URL,
     WORKER_QUEUE_PREFIX: 'e2e',
     // The server under test is a production build, which refuses the local master key unless told that

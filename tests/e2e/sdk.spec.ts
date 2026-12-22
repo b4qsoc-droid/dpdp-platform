@@ -2,11 +2,13 @@
  * T06 (core): the web SDK on the synthetic test site, against the real API and database.
  * Prerequisites: examples/test-site/README.md ("Run it"). Skips itself when the stack is down.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 const SITE = 'http://localhost:4010/';
+const SDK_URL = 'http://localhost:4012/sdk/v1/sdk.js';
 const API = 'http://localhost:4011/api/v1';
 const SEED_FILE = path.resolve(__dirname, '../../examples/test-site/.seed.json');
 
@@ -26,8 +28,9 @@ test.beforeAll(async () => {
     seed = JSON.parse(readFileSync(SEED_FILE, 'utf8')) as Seed;
     try {
       const res = await fetch(SITE);
-      const sdk = await fetch(`${SITE}dpdp/v1/sdk.js`);
-      if (!res.ok || !sdk.ok) skipReason = 'test site is up but the SDK is not built';
+      const sdk = await fetch(SDK_URL);
+      if (!res.ok || !sdk.ok)
+        skipReason = 'test site is up but the app does not serve /sdk/v1/sdk.js';
     } catch {
       skipReason = 'local stack is not running (pnpm --filter @dpdp/consent dev:test-site)';
     }
@@ -62,6 +65,39 @@ async function validate(request: APIRequestContext, purpose: string, subject: st
   expect(res.status()).toBe(200);
   return (await res.json()) as { decision: string; reason: string };
 }
+
+test('the app serves the SDK as an immutable, cross-origin script, and the page loads it with its hash', async ({
+  page,
+  request,
+}) => {
+  const res = await request.get(SDK_URL, { headers: { origin: SITE.slice(0, -1) } });
+  expect(res.status()).toBe(200);
+  expect(res.headers()['content-type']).toBe('text/javascript; charset=utf-8');
+  expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect(res.headers()['access-control-allow-origin']).toBe('*');
+  expect(res.headers()['cross-origin-resource-policy']).toBe('cross-origin');
+  expect(res.headers()['content-security-policy']).toBeUndefined();
+
+  // The page tag carries the hash of exactly these bytes and loads cross-origin under a strict CSP.
+  const csp = watchCsp(page);
+  await page.goto(SITE);
+  const tag = page.locator('script[data-site-key]');
+  expect(await tag.getAttribute('src')).toBe(SDK_URL);
+  expect(await tag.getAttribute('crossorigin')).toBe('anonymous');
+  const hash = `sha384-${createHash('sha384')
+    .update(await res.body())
+    .digest('base64')}`;
+  expect(await tag.getAttribute('integrity')).toBe(hash);
+  await expect(banner(page)).toBeVisible();
+  expect(csp).toEqual([]);
+});
+
+test('a wrong integrity hash stops the script: no banner, no SDK', async ({ page }) => {
+  await page.goto(`${SITE}?bad_sri=1`);
+  await page.waitForTimeout(500);
+  await expect(banner(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (globalThis as { dpdp?: unknown }).dpdp)).toBeUndefined();
+});
 
 const banner = (page: Page) =>
   page.getByRole('dialog', { name: 'Synthetic test site: privacy choices' });

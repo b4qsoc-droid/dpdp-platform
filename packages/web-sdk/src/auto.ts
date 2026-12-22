@@ -1,6 +1,6 @@
 /**
  * Entry of the IIFE bundle (dist/sdk.js):
- *   <script src="https://SDK-HOST/dpdp/v1/sdk.js" data-site-key="PUBLIC_SITE_KEY"
+ *   <script src="https://APP-HOST/sdk/v1/sdk.js" integrity="sha384-HASH" crossorigin="anonymous" data-site-key="PUBLIC_SITE_KEY"
  *           data-api-base="https://API-HOST" defer></script>
  * Reads its own data-* attributes, starts the SDK and exposes window.dpdp.
  */

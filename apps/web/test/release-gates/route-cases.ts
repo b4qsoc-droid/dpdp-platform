@@ -606,7 +606,12 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
   'GET /privacy-centre/settings': () => ({}),
   'PUT /privacy-centre/settings': () => ({
     body: {
-      privacy_contact: { name: null, email: null, postal_address: null },
+      // Keeps a contact: later steps of the sweeps publish this workspace's centre again.
+      privacy_contact: {
+        name: 'TEST gate contact',
+        email: 'gate-contact@example.test',
+        postal_address: null,
+      },
       grievance_officer: { name: null, email: null },
       rights_response_days: null,
     },

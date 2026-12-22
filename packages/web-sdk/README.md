@@ -7,7 +7,9 @@ Zero runtime dependencies, ES2019, no `eval`, no `innerHTML`. About 7 KB gzip.
 
 ```html
 <script
-  src="https://<sdk-host>/dpdp/v1/sdk.js"
+  src="https://<app-host>/sdk/v1/sdk.js"
+  integrity="sha384-<hash>"
+  crossorigin="anonymous"
   data-site-key="PUBLIC_SITE_KEY"
   data-api-base="https://<api-host>"
   defer
@@ -21,8 +23,17 @@ Zero runtime dependencies, ES2019, no `eval`, no `innerHTML`. About 7 KB gzip.
 | `data-locale`   | no       | Preferred notice locale; the server falls back to the notice's earliest published locale. |
 | `nonce`         | no       | Your CSP nonce. Reused for the stylesheet fallback and for scripts the SDK activates.     |
 
-`/dpdp/v1/` is the **major version** of the path. `window.dpdp.version` is the exact version. Breaking
-changes get `/dpdp/v2/`; v1 keeps working.
+`/sdk/v1/` is the **major version** of the path. `window.dpdp.version` is the exact version. Breaking
+changes get `/sdk/v2/`; v1 keeps working.
+
+The web app builds this package and serves the bundle at `/sdk/v1/sdk.js`: `Cache-Control: public,
+max-age=31536000, immutable`, `Content-Type: text/javascript`, `Access-Control-Allow-Origin: *` and
+`Cross-Origin-Resource-Policy: cross-origin`. The **Developer centre** and **Applications** screens show the
+snippet with the `integrity` hash of the exact bytes served (also `sha384` of `dist/sdk.js`:
+`openssl dgst -sha384 -binary dist/sdk.js | openssl base64 -A`). `crossorigin="anonymous"` is required for the
+browser to check the hash on another site. The host is `PUBLIC_BASE_URL` until the CDN hostname is decided.
+Because the file is cached for a year, bytes published under `/sdk/v1/` never change: anything that changes the
+bundle ships under a new path.
 
 The page's host must be a **VERIFIED domain** of the application (M07), otherwise `GET /sdk/config`
 returns 403 and the SDK shows nothing (optional scripts stay blocked).
@@ -157,7 +168,7 @@ No inline style attributes and no `eval`. The stylesheet is a constructed styles
 that works (the test site runs under it):
 
 ```
-script-src 'self' https://<sdk-host>;
+script-src 'self' https://<app-host>;
 style-src  'self';
 connect-src https://<api-host>;
 ```
