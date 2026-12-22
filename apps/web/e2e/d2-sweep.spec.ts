@@ -149,6 +149,51 @@ test.describe.serial('D2 sweep', () => {
     });
   }
 
+  test('empty states say what happens next', async () => {
+    const page = pages.get('CLIENT_ADMIN')!;
+    await page.goto('/privacy/requests');
+    await expect(
+      page.getByText('Requests appear here when a Data Principal submits one'),
+    ).toBeVisible();
+    await page.goto('/privacy/grievances');
+    await expect(
+      page.getByText('Grievances appear here when a Data Principal raises one'),
+    ).toBeVisible();
+    await page.goto(paths.find(([, l]) => l === 'webhook-log')![0]);
+    await expect(page.getByText('Nothing delivered yet')).toBeVisible();
+  });
+
+  test('the public privacy centre: published slug is clean, unknown ones are a real 404', async ({
+    browser,
+  }) => {
+    const anon = await newContext(browser);
+    const page = await anon.newPage();
+    page.on('pageerror', (e) => pageErrors.push(`anonymous: ${e.name}`));
+    page.on('request', (r) => urls.push(r.url()));
+    const slug = (
+      await ownerDb().privacyCentre.findFirstOrThrow({
+        where: { isPublished: true, slug: { startsWith: 'stg-d2-' } },
+        orderBy: { createdAt: 'desc' },
+      })
+    ).slug;
+    for (const path of [`/p/${slug}`, `/p/${slug}/me`]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(200);
+      const text = await page.locator('body').innerText();
+      for (const raw of RAW) expect(text, `${path}: ${raw}`).not.toMatch(raw);
+    }
+    for (const path of [
+      '/p/no-such-centre',
+      `/p/${slug}/notices/${GHOST}`,
+      `/p/${slug}/notices/not-a-uuid`,
+    ]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(404);
+      await expect(page.getByRole('heading', { name: 'Page not found' }), path).toBeVisible();
+    }
+    await anon.close();
+  });
+
   test('no URL the browser requested carries an email address or a phone number', () => {
     expect(urls.length).toBeGreaterThan(20);
     for (const url of urls) {
