@@ -22,7 +22,7 @@ export default async function NewVersionPage({ params }: { params: Promise<{ id:
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.notices.newNoticeVersion')} />
-        <AccessDenied what="notice drafting" />
+        <AccessDenied what={t('consent.what.noticeDrafting')} />
       </div>
     );
   }
@@ -30,8 +30,8 @@ export default async function NewVersionPage({ params }: { params: Promise<{ id:
     api<Schemas['PurposePage']>('GET', '/api/v1/purposes?limit=100'),
     api<Schemas['NoticePage']>('GET', '/api/v1/notices?limit=100'),
   ]);
-  if (!purposes.data) return <LoadError result={purposes} what="Purposes" />;
-  if (!notices.data) return <LoadError result={notices} what="Notices" />;
+  if (!purposes.data) return <LoadError result={purposes} what={t('consent.what.purposes')} />;
+  if (!notices.data) return <LoadError result={notices} what={t('consent.what.notices')} />;
   const notice = notices.data.data.find((n) => n.id === id);
   if (!notice) redirect('/consent/notices');
   const options = purposes.data.data

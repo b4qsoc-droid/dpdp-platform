@@ -44,7 +44,7 @@ export default async function LedgerPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.ledger.title')} />
-        <AccessDenied what="consent" />
+        <AccessDenied what={t('consent.what.consent')} />
       </div>
     );
   }
@@ -68,7 +68,7 @@ export default async function LedgerPage({
         </CardContent>
       </Card>
       {events === null ? null : !events.data ? (
-        <LoadError result={events} what="Consent ledger" />
+        <LoadError result={events} what={t('consent.what.ledger')} />
       ) : (
         <Card>
           <CardHeader>

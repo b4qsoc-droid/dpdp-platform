@@ -36,6 +36,7 @@ const VISIBLE_ATTRIBUTES = new Set([
   'submitLabel',
   'subtitle',
   'title',
+  'what',
 ]);
 
 /** Object keys whose string value is shown to people. */
