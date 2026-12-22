@@ -47,7 +47,7 @@ async function subject(tenant: TestTenant) {
 /** A synthetic erasure request about `subjectId`, in the given state. */
 async function request(
   tenant: TestTenant,
-  subjectId: string,
+  subjectId: string | null,
   status: 'IN_PROGRESS' | 'ACTION_APPROVED' = 'ACTION_APPROVED',
   type: 'ERASURE' | 'ACCESS' = 'ERASURE',
 ) {
@@ -67,7 +67,7 @@ async function request(
 /** The event as D2 writes it, delivered to the consumer under `tenant` (the outbox row's tenant). */
 async function deliver(
   tenant: TestTenant,
-  data: Record<string, string>,
+  data: Record<string, string | null>,
   eventId?: string,
 ): Promise<{ id: string; result: Awaited<ReturnType<typeof processEvent>> }> {
   const id =
@@ -187,6 +187,52 @@ describe('privacy_request.erasure_approved -> erasure task', () => {
     ).resolves.toBeTruthy();
   });
 
+  it('a staff-intake request with no consent subject creates one task with no subject; a redelivery adds none', async () => {
+    const tenant = await newTenant(owner);
+    const r = await request(tenant, null);
+    const data = { case_id: r.id, case_type: 'ERASURE', subject_id: null };
+
+    const first = await deliver(tenant, data);
+    const again = await deliver(tenant, data, first.id);
+    const second = await deliver(tenant, data);
+
+    expect(first.result.erasure?.created).toBe(true);
+    expect(again.result.erasure?.created).toBe(false);
+    expect(second.result.erasure?.created).toBe(false);
+    const tasks = await tasksFor(tenant.tenantId);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({
+      source: 'PRIVACY_REQUEST',
+      status: 'PENDING_REVIEW',
+      privacyRequestId: r.id,
+      sourceRequestId: r.id,
+      subjectId: null,
+      executedAt: null,
+    });
+  });
+
+  it('a workspace-wide hold still blocks a task with no subject', async () => {
+    const tenant = await newTenant(owner);
+    const r = await request(tenant, null);
+    await owner.legalHold.create({
+      data: {
+        tenantId: tenant.tenantId,
+        name: 'TEST-Workspace-Hold',
+        reason: 'Synthetic dispute',
+        createdById: tenant.adminId,
+      },
+    });
+    const { result } = await deliver(tenant, {
+      case_id: r.id,
+      case_type: 'ERASURE',
+      subject_id: null,
+    });
+    expect(
+      (await owner.deletionTask.findUniqueOrThrow({ where: { id: result.erasure!.erasureTaskId } }))
+        .status,
+    ).toBe('BLOCKED_BY_HOLD');
+  });
+
   it('a hold on the subject blocks the task: it is created BLOCKED_BY_HOLD, never approved', async () => {
     const tenant = await newTenant(owner);
     const s = await subject(tenant);
@@ -248,7 +294,7 @@ describe('privacy_request.erasure_approved -> erasure task', () => {
 describe('fails closed: nothing is created, the job fails with a code, the failure is recorded', () => {
   async function expectRejected(
     tenant: TestTenant,
-    data: Record<string, string>,
+    data: Record<string, string | null>,
     code: string,
   ): Promise<string> {
     const logs = captureLogs();
@@ -317,10 +363,42 @@ describe('fails closed: nothing is created, the job fails with a code, the failu
     );
   });
 
+  it('a null subject in the event while the request has one is refused, and the other way round', async () => {
+    const tenant = await newTenant(owner);
+    const s = await subject(tenant);
+    const withSubject = await request(tenant, s.id);
+    await expectRejected(
+      tenant,
+      { case_id: withSubject.id, case_type: 'ERASURE', subject_id: null },
+      'request_mismatch',
+    );
+    const withoutSubject = await request(tenant, null);
+    await expectRejected(
+      tenant,
+      { case_id: withoutSubject.id, case_type: 'ERASURE', subject_id: s.id },
+      'request_mismatch',
+    );
+  });
+
+  it("an event naming another workspace's subject is refused", async () => {
+    const tenant = await newTenant(owner);
+    const other = await newTenant(owner);
+    const foreign = await subject(other);
+    // The request names a subject of another workspace: the foreign key forbids it, so build the mismatch the
+    // way a bad event would: the event names the foreign subject, the request names none.
+    const r = await request(tenant, null);
+    await expectRejected(
+      tenant,
+      { case_id: r.id, case_type: 'ERASURE', subject_id: foreign.id },
+      'request_mismatch',
+    );
+  });
+
   it('a malformed event is refused (missing subject, wrong type, bad ids)', async () => {
     const tenant = await newTenant(owner);
     const s = await subject(tenant);
     const r = await request(tenant, s.id);
+    // The subject key must be present: a uuid, or null.
     await expectRejected(tenant, { case_id: r.id, case_type: 'ERASURE' }, 'invalid_event');
     await expectRejected(
       tenant,

@@ -2,7 +2,9 @@
  * Hand-off of an approved erasure request (D2) to D3's erasure tasks (M23).
  *
  * D2 emits `privacy_request.erasure_approved` ({ case_id, case_type, subject_id }) through the outbox when a
- * person approves the erasure action. The relay delivers it here, inside the event's tenant transaction
+ * person approves the erasure action. `subject_id` is null for a staff-intake request with no consent subject:
+ * the task is then created with no subject (subject-level legal holds cannot apply to it, and staff locate the
+ * records manually; the erasure screen says so). The relay delivers it here, inside the event's tenant transaction
  * (`withTenantJob`), so the tenant comes from the outbox row and never from the event body.
  *
  * What it does: creates one erasure task through D3's own service (`createErasure`, source
@@ -54,13 +56,15 @@ export async function applyErasureApproved(
 ): Promise<ErasureHandoffOutcome> {
   const data = field(event.payload, 'data');
   const caseId = field(data, 'case_id');
-  const subjectId = field(data, 'subject_id');
-  if (!isUuid(caseId) || !isUuid(subjectId) || field(data, 'case_type') !== 'ERASURE') {
+  const rawSubjectId = field(data, 'subject_id');
+  // The key must be present: a uuid, or null for a request with no consent subject.
+  const subjectId = rawSubjectId === null ? null : isUuid(rawSubjectId) ? rawSubjectId : undefined;
+  if (!isUuid(caseId) || subjectId === undefined || field(data, 'case_type') !== 'ERASURE') {
     return reject('invalid_event', event.id);
   }
 
   // The request must exist in this tenant (RLS scopes the read; the tenant filter is explicit as well),
-  // be an erasure request about this subject, and already be approved. Anything else creates nothing.
+  // be an erasure request about this subject (or about none: both null), and already be approved. Anything else creates nothing.
   const request = await db.privacyRequest.findFirst({
     where: { id: caseId, tenantId: ctx.tenantId },
     select: { id: true, type: true, status: true, subjectId: true, dueAt: true },
@@ -76,7 +80,10 @@ export async function applyErasureApproved(
   const existing = await findRequestTask(db, 'PRIVACY_REQUEST', caseId);
   if (existing) return { erasureTaskId: existing.id, created: false };
 
-  if (!(await db.subject.findFirst({ where: { id: subjectId, tenantId: ctx.tenantId } }))) {
+  if (
+    subjectId !== null &&
+    !(await db.subject.findFirst({ where: { id: subjectId, tenantId: ctx.tenantId } }))
+  ) {
     return reject('subject_not_found', event.id, caseId);
   }
 

@@ -50,7 +50,7 @@ event consumer (`apps/worker/src/erasure-handoff.ts`) creates **one** erasure ta
 source `PRIVACY_REQUEST`, `privacy_request_id` and the pseudonymous `subject_id`. It is idempotent (unique
 `(tenant_id, source, source_request_id)`, set on the parent task only, so processor tasks never collide; creating the same
 task through the API a second time answers `409 conflict`). Holds, approval and processor tasks then apply as for any task,
-and a hold on the subject makes the task `BLOCKED_BY_HOLD`. The tenant comes from the outbox row, never from the event.
+and a hold on the subject makes the task `BLOCKED_BY_HOLD`. A staff-intake request can be approved with no consent subject (`subject_id` null): the task is then created with no subject, so a subject-level hold cannot apply to it (a workspace-wide hold still does) and the erasure screen tells staff to locate the records manually. The tenant comes from the outbox row, never from the event.
 An event that does not resolve to an approved erasure request of that tenant creates nothing and fails the job with a code
 (see `docs/events.md` section 8). Nothing is deleted by the platform. Tasks created before this migration keep an empty
 `source_request_id` and are not covered by the uniqueness rule.
