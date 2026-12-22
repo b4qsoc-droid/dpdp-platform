@@ -109,7 +109,7 @@ test.describe.serial('D2 sweep', () => {
     }
   });
   test.afterAll(async () => {
-    console.log(`D2-SWEEP-MATRIX ${JSON.stringify(matrix, null, 1)}`);
+    process.stdout.write(`D2-SWEEP-MATRIX ${JSON.stringify(matrix, null, 1)}\n`);
     for (const c of contexts.values()) await c.close();
   });
 

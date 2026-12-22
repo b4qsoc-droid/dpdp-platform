@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import en from '../messages/en.json';
 import { SOURCE_LOCALE, messagesFor, webTranslator } from '../src/i18n/config';
 
-let locale: string = SOURCE_LOCALE;
+const locale: string = SOURCE_LOCALE;
 vi.mock('@/i18n/server', () => ({
   getT: async () => webTranslator(locale, messagesFor(locale)),
 }));
