@@ -603,6 +603,14 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
   'PUT /privacy-centre': () => ({
     body: { slug: `gate-${randomUUID().slice(0, 8)}`, display_name: 'TEST gate centre' },
   }),
+  'GET /privacy-centre/settings': () => ({}),
+  'PUT /privacy-centre/settings': () => ({
+    body: {
+      privacy_contact: { name: null, email: null, postal_address: null },
+      grievance_officer: { name: null, email: null },
+      rights_response_days: null,
+    },
+  }),
   'POST /privacy-centre/publish': () => ({}),
   'POST /privacy-centre/unpublish': () => ({}),
 

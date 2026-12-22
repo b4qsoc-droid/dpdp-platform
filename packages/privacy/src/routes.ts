@@ -5,6 +5,7 @@ import { centreRoutes } from './centre.js';
 import { meRoutes } from './me.js';
 import { grievancePortalRoutes, grievanceStaffRoutes } from './grievances.js';
 import { readRoutes } from './read.js';
+import { settingsRoutes } from './settings.js';
 import { rightsPortalRoutes } from './rights-portal.js';
 import { rightsStaffRoutes } from './rights-staff.js';
 import { verifyRoutes } from './verify.js';
@@ -30,7 +31,8 @@ export function createPrivacyRoutes(options: PrivacyRoutesOptions): RouteDefinit
     cipher: () => (cipher ??= new EnvelopeCipher(LocalKeyProvider.fromEnv())),
   };
   return [
-    ...centreRoutes(),
+    ...centreRoutes(runtime.cipher),
+    ...settingsRoutes(runtime.cipher),
     ...readRoutes(runtime),
     ...verifyRoutes(runtime),
     ...meRoutes(runtime),

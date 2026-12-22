@@ -48,7 +48,11 @@ export default async function PrivacyCentreSettingsPage() {
   const created = res.data !== null;
   return (
     <div className="grid gap-6">
-      <PageHeader title={t('privacy.centre.privacyCentre')} intro={t('privacy.centre.intro')} />
+      <PageHeader title={t('privacy.centre.privacyCentre')} intro={t('privacy.centre.intro')}>
+        <Link className="text-sm text-primary underline" href="/privacy/centre/contact">
+          {t('privacy.centre.contactLink')}
+        </Link>
+      </PageHeader>
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">

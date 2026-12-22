@@ -2200,6 +2200,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/privacy-centre/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Privacy contact, grievance officer and the rights response period.
+         * @description Personal data (names, emails, postal address) is stored encrypted. Every field is `null` until the
+         *     tenant sets it; nothing is defaulted, including `rights_response_days` (the GRC owner has not given a period).
+         */
+        get: operations["getPrivacyCentreSettings"];
+        /**
+         * Set the privacy contact, grievance officer and rights response period.
+         * @description Replaces all three groups. `rights_response_days` is a positive integer up to 365, or `null` to clear it
+         *     (no due date is then computed for new rights requests). A grievance officer needs both a name and an email.
+         *     Audited as `privacy_centre.settings_updated` (ids, booleans and the day count only).
+         */
+        put: operations["putPrivacyCentreSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/privacy-centre/publish": {
         parameters: {
             query?: never;
@@ -5004,6 +5031,33 @@ export interface components {
             display_name: string;
             branding?: components["schemas"]["PrivacyCentreBranding"];
         };
+        PrivacyCentreContactSettings: {
+            privacy_contact: {
+                name: string | null;
+                email: string | null;
+                postal_address: string | null;
+            };
+            grievance_officer: {
+                name: string | null;
+                email: string | null;
+            };
+            /** @description Set by the tenant. null until set, there is no default. */
+            rights_response_days: number | null;
+        };
+        UpdatePrivacyCentreContactRequest: {
+            privacy_contact: {
+                name: string | null;
+                /** Format: email */
+                email: string | null;
+                postal_address: string | null;
+            };
+            grievance_officer: {
+                name: string | null;
+                /** Format: email */
+                email: string | null;
+            };
+            rights_response_days: number | null;
+        };
         PublicPrivacyCentre: {
             display_name: string;
             branding: components["schemas"]["PrivacyCentreBranding"];
@@ -5011,6 +5065,12 @@ export interface components {
                 name: string | null;
                 email: string | null;
                 phone: string | null;
+                postal_address: string | null;
+            };
+            /** @description Shown on the centre only when both fields are set. */
+            grievance_officer: {
+                name: string | null;
+                email: string | null;
             };
             notices: {
                 /** Format: uuid */
@@ -12868,6 +12928,55 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getPrivacyCentreSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreContactSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putPrivacyCentreSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePrivacyCentreContactRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyCentreContactSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     publishPrivacyCentre: {

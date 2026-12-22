@@ -89,16 +89,7 @@ test.describe.serial('consent and privacy screens', () => {
         trialEndsAt: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
       },
     });
-    // There is no screen yet for the privacy contact and the grievance period (tenant profile): seeded.
-    await owner.tenantProfile.create({
-      data: {
-        tenantId,
-        legalName: 'Synthetic Pvt Ltd',
-        privacyContactName: 'Priya Contact',
-        privacyContactEmail: 'privacy@example.test',
-        grievanceSlaDays: 30,
-      },
-    });
+    // No tenant profile is seeded: the privacy contact is set on the settings screen (see the privacy centre test).
     for (const context of [adminContext, officerContext, deptContext]) {
       const select = await context.request.put('/api/v1/session/tenant', {
         headers,
@@ -410,6 +401,26 @@ test.describe.serial('consent and privacy screens', () => {
     await admin.getByLabel('Primary colour (optional)').fill('#1f4e79');
     await admin.getByRole('button', { name: 'Save settings' }).click();
     await expect(admin.getByText('Saved.')).toBeVisible();
+    // No privacy contact yet: the server refuses to publish and says why.
+    await admin.getByRole('button', { name: 'Publish privacy centre' }).click();
+    await expect(alertBox(admin)).toContainText('privacy contact');
+    await expect(admin.getByTestId('centre-status')).toHaveText('Not published');
+
+    // The contact screen: bad input is refused, valid input is saved, and nothing is defaulted.
+    await admin.getByRole('link', { name: 'Privacy contact and response period' }).click();
+    const contact = admin.getByTestId('contact-settings');
+    await expect(contact.getByLabel('Rights request response period (days)')).toHaveValue('');
+    await contact.getByLabel('Privacy contact name').fill('Priya Contact');
+    await contact.getByLabel('Privacy contact email').fill('privacy@example.test');
+    await contact.getByLabel('Postal address').fill('1 Synthetic Road, Example City');
+    await contact.getByLabel('Rights request response period (days)').fill('400');
+    await contact.getByRole('button', { name: 'Save' }).click();
+    await expect(alertBox(admin)).toBeVisible();
+    await contact.getByLabel('Rights request response period (days)').fill('');
+    await contact.getByRole('button', { name: 'Save' }).click();
+    await expect(admin.getByText('Saved.')).toBeVisible();
+
+    await admin.goto('/privacy/centre');
     await admin.getByRole('button', { name: 'Publish privacy centre' }).click();
     await expect(admin.getByTestId('centre-status')).toHaveText('Published');
     await shot('28-privacy-centre-settings');

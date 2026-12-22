@@ -7,6 +7,7 @@ import { brandingSchema } from './branding.js';
 import { tenantLocaleSettings } from './locales.js';
 import { iso, requireId } from './util.js';
 import { limitPublic, publishedCentre, type PrivacyRuntime } from './runtime.js';
+import { openContact } from './settings.js';
 
 const READ_LIMITS = {
   ip: { window: 60, max: 120 },
@@ -50,14 +51,18 @@ export function readRoutes(rt: PrivacyRuntime) {
         const v = versions.find((x) => normalizeLocale(x.locale) === chosen);
         return v ? [{ id: v.id, title: v.title, locale: v.locale, version: v.version }] : [];
       });
+      const contact = await openContact(rt.cipher(), c.tenantId, data.profile);
+      const officer = contact.grievance_officer;
       const body: Schemas['PublicPrivacyCentre'] = {
         display_name: data.row.displayName,
         branding: brandingSchema.catch({}).parse(data.row.branding),
         privacy_contact: {
-          name: data.profile?.privacyContactName ?? null,
-          email: data.profile?.privacyContactEmail ?? null,
+          name: contact.name,
+          email: contact.email,
           phone: data.profile?.privacyContactPhone ?? null,
+          postal_address: contact.postal_address,
         },
+        grievance_officer: officer.name && officer.email ? officer : { name: null, email: null },
         notices,
         grievance_sla_days: data.profile?.grievanceSlaDays ?? 30,
       };

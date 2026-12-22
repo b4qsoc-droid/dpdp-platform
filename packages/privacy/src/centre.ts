@@ -1,9 +1,11 @@
 /** M14 admin: the tenant's privacy centre. CLIENT_ADMIN only (tenant_admin:manage). */
 import { HttpError, defineRoute, notFound } from '@dpdp/auth';
+import type { EnvelopeCipher } from '@dpdp/crypto';
 import { withTenant, writeAuditEvent, type TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { brandingSchema, updateCentreBody, type Branding } from './branding.js';
 import { GRIEVANCE_SLA_MAX_DAYS, validGrievanceSla } from './case-support.js';
+import { openContact } from './settings.js';
 import { conflictOnUnique, iso } from './util.js';
 
 const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
@@ -45,7 +47,7 @@ async function checkLogo(db: TenantDb, tenantId: string, branding: Branding) {
   }
 }
 
-export function centreRoutes() {
+export function centreRoutes(cipherOf: () => EnvelopeCipher) {
   const get = defineRoute({
     method: 'GET',
     path: '/api/v1/privacy-centre',
@@ -116,21 +118,17 @@ export function centreRoutes() {
           if (publish) {
             const profile = await db.tenantProfile.findUnique({
               where: { tenantId: ctx.tenantId },
-              select: {
-                privacyContactName: true,
-                privacyContactEmail: true,
-                grievanceSlaDays: true,
-              },
             });
-            if (!profile?.privacyContactName?.trim() || !profile.privacyContactEmail?.trim()) {
+            const contact = await openContact(cipherOf(), ctx.tenantId, profile);
+            if (!contact.name?.trim() || !contact.email?.trim()) {
               throw new HttpError(
                 400,
                 'privacy_contact_required',
-                'Set the privacy contact name and email in the organisation profile first',
+                'Set the privacy contact name and email in the privacy centre settings first',
               );
             }
             // The published grievance period must be 1 to 90 days (Rule 14): never publish a longer one.
-            if (!validGrievanceSla(profile.grievanceSlaDays)) {
+            if (!validGrievanceSla(profile?.grievanceSlaDays)) {
               throw new HttpError(
                 400,
                 'grievance_sla_invalid',

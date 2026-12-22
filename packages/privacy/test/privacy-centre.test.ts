@@ -329,7 +329,14 @@ describe('public centre', () => {
     expect(res.body).toEqual({
       display_name: 'Acme Privacy',
       branding: { primary_color: '#112233', accent_color: '#AABBCC' },
-      privacy_contact: { name: 'Priya Contact', email: 'privacy@example.test', phone: null },
+      // Seeded as plain text before the settings screen existed: still served, until the next save.
+      privacy_contact: {
+        name: 'Priya Contact',
+        email: 'privacy@example.test',
+        phone: null,
+        postal_address: null,
+      },
+      grievance_officer: { name: null, email: null },
       notices: [{ id: noticeVersionId, title: 'Privacy notice', locale: 'en-IN', version: 1 }],
       grievance_sla_days: 30,
     });

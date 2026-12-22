@@ -5,7 +5,7 @@
  * outbox, audit, notification and log output. All identities are synthetic (@example.test).
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AuthServer } from '@dpdp/auth';
+import { ROLE_GRANTS, type AuthServer } from '@dpdp/auth';
 import {
   seedApplication,
   seedMembership,
@@ -483,6 +483,129 @@ describe('M15 portal request to staff response', () => {
         data: { rightsResponseDays: null },
       });
     }
+  });
+});
+
+describe('M14 settings: rights_response_days and the privacy contact, through the API', () => {
+  const settings = (over: Record<string, unknown> = {}) => ({
+    privacy_contact: { name: 'Priya Contact', email: 'privacy@example.test', postal_address: null },
+    grievance_officer: { name: null, email: null },
+    rights_response_days: null,
+    ...over,
+  });
+  const put = (b: Browser, body: unknown) =>
+    staff<Schemas['PrivacyCentreContactSettings']>(b, 'PUT', '/privacy-centre/settings', body);
+
+  it('due_at is null until the tenant sets rights_response_days, and appears once it does', async () => {
+    const before = await newRequest('ACCESS');
+    expect(before.res.body).toMatchObject({ due_at: null, sla_configured: false });
+
+    const set = await put(adminA, settings({ rights_response_days: 7 }));
+    expect(set.status).toBe(200);
+    expect(set.body.rights_response_days).toBe(7);
+    try {
+      const after = await newRequest('ACCESS');
+      const received = new Date(after.res.body.received_at).getTime();
+      expect(new Date(after.res.body.due_at!).getTime() - received).toBe(7 * 24 * 3600 * 1000);
+      expect(after.res.body.sla_configured).toBe(true);
+    } finally {
+      expect((await put(adminA, settings())).body.rights_response_days).toBeNull();
+    }
+    expect((await newRequest('ACCESS')).res.body.due_at).toBeNull();
+  });
+
+  it('refuses 0, negatives, fractions, text and more than 365 days; there is no default', async () => {
+    for (const days of [0, -3, 2.5, '10', 366, 100000]) {
+      const r = await put(adminA, settings({ rights_response_days: days }));
+      expect([r.status, days]).toEqual([400, days]);
+    }
+    expect((await put(adminA, settings({ rights_response_days: 365 }))).status).toBe(200);
+    expect((await put(adminA, settings({ rights_response_days: null }))).status).toBe(200);
+    // Unknown keys and a grievance officer with only one of the two fields are refused.
+    expect((await put(adminA, { ...settings(), tenant_id: tenantB })).status).toBe(400);
+    expect(
+      (await put(adminA, settings({ grievance_officer: { name: 'Gita', email: null } }))).status,
+    ).toBe(400);
+    expect(
+      (
+        await put(
+          adminA,
+          settings({ privacy_contact: { name: 'x', email: 'nope', postal_address: null } }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it('stores personal data encrypted, audits ids and counts only, and keeps tenants apart', async () => {
+    const body = settings({
+      privacy_contact: {
+        name: 'Quentin Contact',
+        email: 'quentin@example.test',
+        postal_address: '9 Synthetic Lane, Example City',
+      },
+      grievance_officer: { name: 'Gita Officer', email: 'gita@example.test' },
+      rights_response_days: 15,
+    });
+    const saved = await put(adminA, body);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({
+      privacy_contact: body.privacy_contact,
+      grievance_officer: body.grievance_officer,
+      rights_response_days: 15,
+    });
+    const row = await owner.tenantProfile.findUniqueOrThrow({ where: { tenantId: tenantA } });
+    for (const v of [
+      row.privacyContactName,
+      row.privacyContactEmail,
+      row.privacyContactAddress,
+      row.grievanceOfficerName,
+      row.grievanceOfficerEmail,
+    ]) {
+      expect(v).toMatch(/^enc1:/);
+    }
+    expect(JSON.stringify(row)).not.toMatch(/Quentin|Gita|Synthetic Lane|example\.test/);
+
+    const audits = await owner.auditEvent.findMany({
+      where: { tenantId: tenantA, action: 'privacy_centre.settings_updated' },
+      select: { metadata: true },
+    });
+    expect(audits.length).toBeGreaterThan(0);
+    expect(JSON.stringify(audits)).not.toMatch(/Quentin|Gita|Synthetic Lane|example\.test/);
+    expect(audits.at(-1)!.metadata).toEqual({
+      contactSet: true,
+      addressSet: true,
+      officerSet: true,
+      rightsResponseDays: 15,
+    });
+
+    // The public centre serves the decrypted values; tenant B's settings are its own.
+    const pub = await api<Schemas['PublicPrivacyCentre']>(`/public/privacy-centres/${slugA}`);
+    expect(pub.body.privacy_contact).toMatchObject({
+      name: 'Quentin Contact',
+      postal_address: body.privacy_contact.postal_address,
+    });
+    expect(pub.body.grievance_officer).toEqual(body.grievance_officer);
+    const b = await staff<Schemas['PrivacyCentreContactSettings']>(
+      adminB,
+      'GET',
+      '/privacy-centre/settings',
+    );
+    expect(b.body.privacy_contact.name).not.toBe('Quentin Contact');
+    await put(adminA, settings());
+  });
+
+  it('403 for roles without consent:manage; a privacy officer follows the role grants', async () => {
+    for (const br of [auditorA, deptA.browser]) {
+      const g = await staff<Err>(br, 'GET', '/privacy-centre/settings');
+      expect([g.status, g.body.error.code]).toEqual([403, 'role_not_permitted']);
+      expect((await put(br, settings({ rights_response_days: 5 }))).status).toBe(403);
+    }
+    // D1 grants PRIVACY_OFFICER consent:manage (fix/d2-roles-rbac). Until that merges the officer is refused.
+    const expected = ROLE_GRANTS.PRIVACY_OFFICER.consent?.includes('manage') ? 200 : 403;
+    expect((await staff(officerA.browser, 'GET', '/privacy-centre/settings')).status).toBe(
+      expected,
+    );
+    expect((await put(officerA.browser, settings())).status).toBe(expected);
   });
 });
 

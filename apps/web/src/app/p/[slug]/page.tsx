@@ -87,6 +87,19 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
         ) : (
           <p>{t('portal.home.contactNone')}</p>
         )}
+        {c.postal_address ? (
+          <p data-testid="privacy-address" className="whitespace-pre-line">
+            {t('portal.home.contactAddress', { address: c.postal_address })}
+          </p>
+        ) : null}
+        {centre.grievance_officer.name && centre.grievance_officer.email ? (
+          <p data-testid="grievance-officer">
+            {t('portal.home.grievanceOfficer', {
+              name: centre.grievance_officer.name,
+              email: centre.grievance_officer.email,
+            })}
+          </p>
+        ) : null}
       </section>
     </div>
   );

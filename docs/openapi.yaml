@@ -945,19 +945,74 @@ components:
           }
         display_name: { type: string, minLength: 2, maxLength: 120 }
         branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
+    PrivacyCentreContactSettings:
+      type: object
+      required: [privacy_contact, grievance_officer, rights_response_days]
+      properties:
+        privacy_contact:
+          type: object
+          required: [name, email, postal_address]
+          properties:
+            name: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
+            postal_address: { type: [string, 'null'] }
+        grievance_officer:
+          type: object
+          required: [name, email]
+          properties:
+            name: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
+        rights_response_days:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 365
+          description: 'Set by the tenant. null until set, there is no default.'
+    UpdatePrivacyCentreContactRequest:
+      type: object
+      additionalProperties: false
+      required: [privacy_contact, grievance_officer, rights_response_days]
+      properties:
+        privacy_contact:
+          type: object
+          additionalProperties: false
+          required: [name, email, postal_address]
+          properties:
+            name: { type: [string, 'null'], maxLength: 120 }
+            email: { type: [string, 'null'], format: email, maxLength: 254 }
+            postal_address: { type: [string, 'null'], maxLength: 500 }
+        grievance_officer:
+          type: object
+          additionalProperties: false
+          required: [name, email]
+          properties:
+            name: { type: [string, 'null'], maxLength: 120 }
+            email: { type: [string, 'null'], format: email, maxLength: 254 }
+        rights_response_days:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 365
     PublicPrivacyCentre:
       type: object
-      required: [display_name, branding, privacy_contact, notices, grievance_sla_days]
+      required:
+        [display_name, branding, privacy_contact, grievance_officer, notices, grievance_sla_days]
       properties:
         display_name: { type: string }
         branding: { $ref: '#/components/schemas/PrivacyCentreBranding' }
         privacy_contact:
           type: object
-          required: [name, email, phone]
+          required: [name, email, phone, postal_address]
           properties:
             name: { type: [string, 'null'] }
             email: { type: [string, 'null'] }
             phone: { type: [string, 'null'] }
+            postal_address: { type: [string, 'null'] }
+        grievance_officer:
+          type: object
+          description: Shown on the centre only when both fields are set.
+          required: [name, email]
+          properties:
+            name: { type: [string, 'null'] }
+            email: { type: [string, 'null'] }
         notices:
           type: array
           items:
@@ -9884,6 +9939,58 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /privacy-centre/settings:
+    get:
+      operationId: getPrivacyCentreSettings
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: consent }
+      summary: 'Privacy contact, grievance officer and the rights response period.'
+      description: |
+        Personal data (names, emails, postal address) is stored encrypted. Every field is `null` until the
+        tenant sets it; nothing is defaulted, including `rights_response_days` (the GRC owner has not given a period).
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyCentreContactSettings' } },
+            }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      operationId: putPrivacyCentreSettings
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: manage, module: consent }
+      summary: 'Set the privacy contact, grievance officer and rights response period.'
+      description: |
+        Replaces all three groups. `rights_response_days` is a positive integer up to 365, or `null` to clear it
+        (no due date is then computed for new rights requests). A grievance officer needs both a name and an email.
+        Audited as `privacy_centre.settings_updated` (ids, booleans and the day count only).
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { $ref: '#/components/schemas/UpdatePrivacyCentreContactRequest' } },
+          }
+      responses:
+        '200':
+          description: OK
+          content:
+            {
+              application/json:
+                { schema: { $ref: '#/components/schemas/PrivacyCentreContactSettings' } },
+            }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /privacy-centre/publish:
     post:
       operationId: publishPrivacyCentre
