@@ -61,7 +61,7 @@ export function UserMenu({
         >
           {initial}
         </span>
-        <span className="sr-only max-w-48 truncate sm:not-sr-only" data-testid="signed-in-as">
+        <span className="hidden max-w-56 truncate sm:block" data-testid="signed-in-as">
           {email}
         </span>
         <span className="sr-only">{t('shell.account')}</span>

@@ -65,9 +65,9 @@ const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`);
 
 /**
- * Sidebar + top bar. The sidebar is one <nav> in every layout: fixed on large screens, a drawer below
- * `lg` (opened from the top bar, closed by Escape, the backdrop or following a link). Which links it
- * holds is decided on the server; this only lays them out and marks the current page.
+ * Sidebar + top bar. The sidebar is one <nav> in every layout: a full-height column from `lg`, a
+ * drawer below it (opened from the top bar; Escape, the backdrop or following a link closes it).
+ * Which links it holds is decided on the server; this only lays them out and marks the current page.
  */
 export function ShellFrame({
   brand,
@@ -95,7 +95,7 @@ export function ShellFrame({
   }, [open]);
 
   return (
-    <div className="min-h-screen lg:pl-64">
+    <div className="min-h-screen lg:flex">
       {open ? (
         <div
           aria-hidden="true"
@@ -106,7 +106,7 @@ export function ShellFrame({
       <aside
         id="app-sidebar"
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r bg-card transition-transform duration-200 lg:visible lg:w-64 lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r bg-card transition-transform duration-200 lg:visible lg:static lg:z-auto lg:w-64 lg:shrink-0 lg:translate-x-0 lg:transition-none',
           open ? 'visible translate-x-0 shadow-xl' : 'invisible -translate-x-full',
         )}
       >
@@ -157,7 +157,7 @@ export function ShellFrame({
         </nav>
       </aside>
 
-      <div className="flex min-h-screen min-w-0 flex-col">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/80 lg:px-8">
           <button
             type="button"
