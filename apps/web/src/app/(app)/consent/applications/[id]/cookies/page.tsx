@@ -58,12 +58,23 @@ export default async function CookiesPage({ params }: { params: Promise<{ id: st
     );
   }
   const categories = cats.data.data;
-  const trackerLists = await Promise.all(
-    categories.map((c) =>
-      api<Schemas['TrackerPage']>('GET', `/api/v1/cookie-categories/${c.id}/trackers?limit=200`),
-    ),
-  );
-  const trackers = new Map(categories.map((c, i) => [c.id, trackerLists[i]!.data?.data ?? []]));
+  // A category holds up to 200 trackers and a page is at most 100: follow the cursor.
+  const allTrackers = async (categoryId: string) => {
+    const out: Schemas['Tracker'][] = [];
+    let cursor: string | null | undefined;
+    do {
+      const r = await api<Schemas['TrackerPage']>(
+        'GET',
+        `/api/v1/cookie-categories/${categoryId}/trackers?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      );
+      if (!r.data) break;
+      out.push(...r.data.data);
+      cursor = r.data.next_cursor;
+    } while (cursor);
+    return out;
+  };
+  const trackerLists = await Promise.all(categories.map((c) => allTrackers(c.id)));
+  const trackers = new Map(categories.map((c, i) => [c.id, trackerLists[i]!]));
   const mayCreate = roleMay(membership.role, 'create', 'consent');
   const mayUpdate = roleMay(membership.role, 'update', 'consent');
 
