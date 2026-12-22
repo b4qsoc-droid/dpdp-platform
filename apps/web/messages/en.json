@@ -1932,6 +1932,25 @@
     }
   },
   "consent": {
+    "what": {
+      "applicationList": "The application list",
+      "applicationsAndKeys": "applications and API keys",
+      "consent": "consent",
+      "deliveryLog": "The delivery log",
+      "grievance": "This grievance",
+      "grievances": "Grievances",
+      "ledger": "Consent ledger",
+      "noticeDrafting": "notice drafting",
+      "noticeVersion": "This notice version",
+      "notices": "Notices",
+      "privacyCentre": "The privacy centre settings",
+      "privacyCentreAccess": "privacy centre settings",
+      "purposes": "Purposes",
+      "request": "This request",
+      "requests": "Rights requests",
+      "webhooks": "Webhooks",
+      "webhooksAccess": "webhooks"
+    },
     "shared": {
       "unexpectedError": "unexpected error",
       "showMore": "Show more",

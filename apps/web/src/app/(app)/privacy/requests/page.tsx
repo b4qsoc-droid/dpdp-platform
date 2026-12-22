@@ -128,7 +128,7 @@ export default async function RequestsPage({
       </form>
 
       {!list.data ? (
-        <LoadError result={list} what="Rights requests" />
+        <LoadError result={list} what={t('consent.what.requests')} />
       ) : list.data.data.length === 0 ? (
         <EmptyState title={t('privacy.requests.noRequestsMatch')}>
           {t('privacy.requests.requestsAppearHereWhenA')}

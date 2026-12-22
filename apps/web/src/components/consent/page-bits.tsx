@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { AccessDenied } from '@/components/access-denied';
 import type { ApiResult } from '@/lib/api';
+import { describeError } from '@/lib/client-api';
 import { getT } from '@/i18n/server';
 
 export function PageHeader({
@@ -33,7 +34,18 @@ export async function LoadError({ result, what }: { result: ApiResult<unknown>; 
     <Alert variant="destructive" data-testid="load-error">
       {t('consent.shared.loadFailed', {
         what,
-        detail: result.error?.message ?? t('consent.shared.unexpectedError'),
+        // The API's error code picks the catalogue sentence; the raw API message is shown only in English.
+        detail: describeError(
+          t,
+          {
+            ok: false,
+            status: result.status,
+            data: null,
+            code: result.error?.code ?? null,
+            message: result.error?.message ?? null,
+          },
+          t('consent.shared.unexpectedError'),
+        ),
       })}
     </Alert>
   );

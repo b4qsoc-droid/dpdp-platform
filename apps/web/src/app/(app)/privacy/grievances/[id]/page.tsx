@@ -32,7 +32,7 @@ export default async function GrievancePage({ params }: { params: Promise<{ id: 
     return (
       <div className="grid gap-4">
         <PageHeader title={t('privacy.grievances.grievance')} />
-        <LoadError result={res} what="This grievance" />
+        <LoadError result={res} what={t('consent.what.grievance')} />
       </div>
     );
   }
