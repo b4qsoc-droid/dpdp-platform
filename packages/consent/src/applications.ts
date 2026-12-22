@@ -1,4 +1,8 @@
-/** M07: applications, domain verification and scoped server keys. Tenant admins only (manage). */
+/**
+ * M07: applications, domain verification and scoped server keys. Applications and domains need `manage` on
+ * consent (CLIENT_ADMIN and PRIVACY_OFFICER). Server API keys need `manage` on tenant_admin (CLIENT_ADMIN
+ * only), like changes to members and invitations. The list needs `read` on tenant_admin.
+ */
 import { randomBytes } from 'node:crypto';
 import { HttpError, defineRoute, notFound, parsePage, toPage } from '@dpdp/auth';
 import { generateApiKey, randomToken, sha256Hex, type LookupHasher } from '@dpdp/crypto';
@@ -22,7 +26,9 @@ export interface ApplicationDeps {
 
 export const API_KEY_SCOPES = ['consent:read', 'consent:write', 'notices:read'] as const;
 
-const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
+const MANAGE = { action: 'manage', module: 'consent' } as const;
+/** Server API keys stay with the tenant admin: a key acts for the whole workspace without a session. */
+const MANAGE_KEYS = { action: 'manage', module: 'tenant_admin' } as const;
 
 export function applicationRoutes({ hasher, verifier }: ApplicationDeps) {
   const list = defineRoute({
@@ -286,7 +292,7 @@ export function applicationRoutes({ hasher, verifier }: ApplicationDeps) {
     method: 'POST',
     path: '/api/v1/applications/:id/api-keys',
     auth: 'tenant',
-    permission: MANAGE,
+    permission: MANAGE_KEYS,
     body: z
       .object({
         name: z.string().trim().min(2).max(120),
@@ -336,7 +342,7 @@ export function applicationRoutes({ hasher, verifier }: ApplicationDeps) {
     method: 'POST',
     path: '/api/v1/api-keys/:id/rotate',
     auth: 'tenant',
-    permission: MANAGE,
+    permission: MANAGE_KEYS,
     handler: async ({ ctx, params }) => {
       const id = requireId(params.id);
       const key = await withTenant(ctx.db, async (db) => {
@@ -393,7 +399,7 @@ export function applicationRoutes({ hasher, verifier }: ApplicationDeps) {
     method: 'POST',
     path: '/api/v1/api-keys/:id/revoke',
     auth: 'tenant',
-    permission: MANAGE,
+    permission: MANAGE_KEYS,
     handler: async ({ ctx, params }) => {
       const id = requireId(params.id);
       const revokedAt = new Date();

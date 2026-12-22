@@ -5,7 +5,8 @@ outbox relay and the worker queue.
 
 ## What this adds
 
-**API** (`packages/webhooks`, session auth, `manage` on `tenant_admin`, so CLIENT_ADMIN only):
+**API** (`packages/webhooks`, session auth, `manage` on `consent`, so CLIENT_ADMIN and PRIVACY_OFFICER; it was `manage` on
+`tenant_admin`, CLIENT_ADMIN only, until the product owner's decision of 22 Dec 2026):
 
 | Route                                      | Notes                                                                                           |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
@@ -45,6 +46,7 @@ is needed.
 ## Design decisions to confirm
 
 - **Module/permission:** `manage` on `tenant_admin` (same grant as applications and API keys), not `integrations`.
+  **Decided 22 Dec 2026 (product owner):** `manage` on `consent`, like applications and the privacy centre settings.
   D1's answer was not in the brief. `integrations` would make webhooks depend on a plan entitlement and give
   PRIVACY_OFFICER read/create. One-line change per route if D1 prefers it.
 - **Failure counter** counts deliveries that end `FAILED` or `DEAD_LETTERED` (per `docs/events.md`: "after the final
@@ -96,7 +98,8 @@ Results: see the PR description for the final CI-sequence output.
 
 ## Decisions from the 19 Dec audit (proposed; D1 to confirm in the PR)
 
-1. Keep `tenant_admin` + `manage` for webhook routes, consistent with applications and API keys.
+1. Keep `tenant_admin` + `manage` for webhook routes, consistent with applications and API keys. Superseded on 22 Dec 2026:
+   `consent` + `manage` (CLIENT_ADMIN and PRIVACY_OFFICER).
 2. The failure counter counts finished deliveries (FAILED / DEAD_LETTERED), not attempts, as `docs/events.md` says. Kept.
 3. `consent.denied` row removed from `docs/events.md`; the event is `consent.declined`.
 4. `X-DPDP-*` headers kept.

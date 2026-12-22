@@ -45,7 +45,7 @@ const NAV: Array<{ key: string | null; items: NavItem[] }> = [
         href: '/consent/applications',
         key: 'nav.applications',
         icon: 'applications',
-        module: ['manage', 'tenant_admin'],
+        module: ['manage', 'consent'],
       },
       {
         href: '/consent/purposes',
@@ -70,13 +70,13 @@ const NAV: Array<{ key: string | null; items: NavItem[] }> = [
         href: '/consent/developers',
         key: 'nav.developers',
         icon: 'developers',
-        module: ['manage', 'tenant_admin'],
+        module: ['manage', 'consent'],
       },
       {
         href: '/privacy/centre',
         key: 'nav.privacyCentre',
         icon: 'privacyCentre',
-        module: ['manage', 'tenant_admin'],
+        module: ['manage', 'consent'],
       },
       {
         href: '/privacy/requests',
@@ -94,7 +94,7 @@ const NAV: Array<{ key: string | null; items: NavItem[] }> = [
         href: '/consent/webhooks',
         key: 'nav.webhooks',
         icon: 'webhooks',
-        module: ['manage', 'tenant_admin'],
+        module: ['manage', 'consent'],
       },
     ],
   },

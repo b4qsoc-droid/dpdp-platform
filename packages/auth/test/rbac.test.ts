@@ -498,3 +498,154 @@ describe('can(): inventory, retention and findings (D3 module keys)', () => {
     }
   });
 });
+
+describe('can(): consent:manage opens the D2 admin screens to PRIVACY_OFFICER (product owner, 22 Dec 2026)', () => {
+  const MANAGE_CONSENT = { module: 'consent' } as const;
+  const MANAGE_TENANT = { module: 'tenant_admin' } as const;
+
+  /** Staff inside the tenant under an approved support grant (as resolve.ts builds it). */
+  function supportCtx(allowWrite: boolean, mfa = true): TenantRequestContext {
+    const base = tenantCtx('CLIENT_ADMIN', { mfa });
+    return {
+      ...base,
+      membershipId: null,
+      role: null,
+      support: {
+        grantId: randomUUID(),
+        allowWrite,
+        platform: mintPlatformContext({
+          userId: base.userId,
+          staffId: randomUUID(),
+          role: 'SUPPORT',
+          requestId: 'r',
+          ipHash: null,
+        }),
+      },
+    };
+  }
+
+  it('the grant diff: PRIVACY_OFFICER gets manage on consent and on nothing else; no other role changes', () => {
+    expect(ROLE_GRANTS.PRIVACY_OFFICER.consent).toEqual([
+      'read',
+      'create',
+      'update',
+      'approve',
+      'export',
+      'manage',
+    ]);
+    expect(ROLE_GRANTS.PRIVACY_OFFICER.tenant_admin).toEqual(['read']);
+    // Who holds 'manage', and where: CLIENT_ADMIN everywhere, PRIVACY_OFFICER on consent only, nobody else.
+    for (const role of Object.keys(ROLE_GRANTS) as MembershipRole[]) {
+      const managed = MODULES.filter((m) => ROLE_GRANTS[role][m]?.includes('manage'));
+      const expected =
+        role === 'CLIENT_ADMIN' ? [...MODULES] : role === 'PRIVACY_OFFICER' ? ['consent'] : [];
+      expect(managed, role).toEqual(expected);
+    }
+  });
+
+  it('PRIVACY_OFFICER may manage consent but is still refused manage on tenant_admin', () => {
+    const officer = tenantCtx('PRIVACY_OFFICER');
+    expect(can(officer, 'manage', MANAGE_CONSENT)).toEqual({ allowed: true });
+    expect(can(officer, 'manage', MANAGE_TENANT)).toEqual({
+      allowed: false,
+      reason: 'role_not_permitted',
+    });
+    expect(can(officer, 'read', MANAGE_TENANT)).toEqual({ allowed: true });
+    expect(can(tenantCtx('CLIENT_ADMIN'), 'manage', MANAGE_CONSENT)).toEqual({ allowed: true });
+  });
+
+  it('DEPARTMENT_OWNER, CONSULTANT and AUDITOR (even with an audit scope naming the audit) are refused', () => {
+    const auditId = randomUUID();
+    const others = [
+      tenantCtx('DEPARTMENT_OWNER'),
+      tenantCtx('CONSULTANT'),
+      tenantCtx('AUDITOR', { scopes: [{ type: 'AUDIT', value: auditId }] }),
+    ];
+    for (const ctx of others) {
+      for (const resource of [
+        MANAGE_CONSENT,
+        { module: 'consent', ownerUserId: ctx.userId },
+        { module: 'consent', auditId },
+      ] as const) {
+        expect(can(ctx, 'manage', resource), `${ctx.role} ${JSON.stringify(resource)}`).toEqual({
+          allowed: false,
+          reason: 'role_not_permitted',
+        });
+      }
+    }
+  });
+
+  it('a PRIVACY_OFFICER without an MFA-verified session is refused', () => {
+    expect(can(tenantCtx('PRIVACY_OFFICER', { mfa: false }), 'manage', MANAGE_CONSENT)).toEqual({
+      allowed: false,
+      reason: 'mfa_required',
+    });
+  });
+
+  it('tenant status applies as to any consent write: suspended and offboarding refuse, closed refuses', () => {
+    for (const role of ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] as const) {
+      for (const status of ['SUSPENDED', 'OFFBOARDING'] as const) {
+        expect(
+          can(tenantCtx(role, { status }), 'manage', MANAGE_CONSENT),
+          `${role} ${status}`,
+        ).toEqual({ allowed: false, reason: 'tenant_suspended' });
+      }
+      expect(can(tenantCtx(role, { status: 'CLOSED' }), 'manage', MANAGE_CONSENT)).toEqual({
+        allowed: false,
+        reason: 'tenant_closed',
+      });
+    }
+  });
+
+  it('needs the module.consent entitlement (unlike tenant_admin, which is always granted)', () => {
+    for (const role of ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] as const) {
+      const ctx = tenantCtx(role, { entitlements: ['module.ropa'] });
+      expect(can(ctx, 'manage', MANAGE_CONSENT), role).toEqual({
+        allowed: false,
+        reason: 'module_not_entitled',
+      });
+    }
+    expect(can(tenantCtx('CLIENT_ADMIN', { entitlements: [] }), 'manage', MANAGE_TENANT)).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('an expired subscription blocks it like any consent write (tenant_admin is exempt, consent is not)', () => {
+    const expired = testBilling(
+      MODULES.map((m) => `module.${m}`),
+      { status: 'EXPIRED' },
+    );
+    for (const role of ['CLIENT_ADMIN', 'PRIVACY_OFFICER'] as const) {
+      expect(can(tenantCtx(role, { billing: expired }), 'manage', MANAGE_CONSENT), role).toEqual({
+        allowed: false,
+        reason: 'subscription_expired',
+      });
+      expect(can(tenantCtx(role, { billing: expired }), 'read', MANAGE_CONSENT)).toEqual({
+        allowed: true,
+      });
+    }
+    expect(can(tenantCtx('CLIENT_ADMIN', { billing: expired }), 'manage', MANAGE_TENANT)).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('platform staff under a support grant never get manage, on consent or tenant_admin, even with write access', () => {
+    for (const allowWrite of [false, true]) {
+      const staff = supportCtx(allowWrite);
+      for (const resource of [MANAGE_CONSENT, MANAGE_TENANT]) {
+        expect(
+          can(staff, 'manage', resource),
+          `allowWrite=${allowWrite} ${resource.module}`,
+        ).toEqual({
+          allowed: false,
+          reason: 'role_not_permitted',
+        });
+      }
+    }
+    expect(can(supportCtx(true), 'update', MANAGE_CONSENT)).toEqual({ allowed: true });
+    expect(can(supportCtx(true, false), 'manage', MANAGE_CONSENT)).toEqual({
+      allowed: false,
+      reason: 'mfa_required',
+    });
+  });
+});

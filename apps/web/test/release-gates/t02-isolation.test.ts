@@ -18,6 +18,7 @@
  * Role changes and revocation take effect on the very next request (no re-login). Synthetic data only.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { LookupHasher, generateApiKey } from '@dpdp/crypto';
 import { withTenantJob } from '@dpdp/database';
 import { signSubjectToken } from '../../../../packages/consent/test/support/subject-token.js';
 import {
@@ -1081,5 +1082,211 @@ describe('T02: a changed role or a revoked membership takes effect on the next r
       const res = await call(member, 'GET', urlFor(op, req));
       expect([res.status, res.body?.error?.code], op.key).toEqual([403, 'no_active_membership']);
     }
+  });
+});
+
+/**
+ * Product owner decision, 22 Dec 2026: PRIVACY_OFFICER may open Applications, Developer centre, Privacy centre
+ * and Webhooks. Those operations need `manage` on consent (CLIENT_ADMIN, PRIVACY_OFFICER), never `manage` on
+ * tenant_admin, which stays CLIENT_ADMIN's alone (members, invitations, support access, languages, API keys).
+ * Runs last in this file: the officer's sweep writes to A (it creates, rotates and revokes A's objects).
+ */
+describe('T02/T03: the D2 admin operations need manage on consent; tenant_admin:manage stays CLIENT_ADMIN only', () => {
+  const D2_ADMIN = [
+    'POST /applications',
+    'POST /applications/{id}/domains',
+    'POST /applications/{id}/domains/{domainId}/verify',
+    'GET /applications/{id}/subject-signing-secrets',
+    'POST /applications/{id}/subject-signing-secrets',
+    'POST /subject-signing-secrets/{id}/rotate',
+    'POST /subject-signing-secrets/{id}/revoke',
+    'GET /privacy-centre',
+    'PUT /privacy-centre',
+    'POST /privacy-centre/publish',
+    'POST /privacy-centre/unpublish',
+    'POST /webhooks',
+    'GET /webhooks',
+    'GET /webhooks/{id}',
+    'PATCH /webhooks/{id}',
+    'POST /webhooks/{id}/rotate-secret',
+    'POST /webhooks/{id}/test',
+    'GET /webhooks/{id}/deliveries',
+    'POST /webhooks/deliveries/{id}/redeliver',
+  ].sort();
+  const TENANT_ADMIN_MANAGE = [
+    'POST /tenant/members/{membershipId}/revoke',
+    'POST /users/invite',
+    'POST /tenant/invitations/{invitationId}/revoke',
+    'POST /tenant/support-access/{grantId}/approve',
+    'POST /tenant/support-access/{grantId}/deny',
+    'POST /tenant/support-access/{grantId}/revoke',
+    'PUT /tenant/languages/{locale}',
+    'DELETE /tenant/languages/{locale}',
+    'POST /applications/{id}/api-keys',
+    'POST /api-keys/{id}/rotate',
+    'POST /api-keys/{id}/revoke',
+  ].sort();
+
+  const routeKey = (r: { method: string; path: string }) =>
+    `${r.method} ${r.path.replace(/^\/api\/v1/, '').replace(/:([A-Za-z_]+)/g, '{$1}')}`;
+  /** Contract operations whose served routes declare exactly this permission. */
+  const withPermission = (action: Action, module: ModuleKey) =>
+    operations
+      .filter((op) =>
+        server.routes.some((r) => {
+          const p = (r as { permission?: { action: Action; module: ModuleKey; ownData?: boolean } })
+            .permission;
+          return (
+            routeKey(r) === op.key && p?.action === action && p.module === module && !p.ownData
+          );
+        }),
+      )
+      .map((op) => op.key)
+      .sort();
+  const opsOf = (keys: string[]) => operations.filter((o) => keys.includes(o.key));
+  const send = (who: Actor, op: ContractOperation, ids: Ids, headers?: Record<string, string>) => {
+    const req = REQUESTS[op.key]!(ids);
+    return call(who, op.method, urlFor(op, req), req.body, { ...req.headers, ...headers });
+  };
+  const AUTHZ_CODES = [
+    'unauthenticated',
+    'mfa_required',
+    'role_not_permitted',
+    'out_of_scope',
+    'module_not_entitled',
+    'no_active_membership',
+  ];
+
+  it('exactly the D2 admin operations need consent:manage; tenant_admin:manage keeps members, invitations, support access, languages and API keys', () => {
+    expect(withPermission('manage', 'consent')).toEqual(D2_ADMIN);
+    expect(withPermission('manage', 'tenant_admin')).toEqual(TENANT_ADMIN_MANAGE);
+    // The grant behind it: PRIVACY_OFFICER holds manage on consent and on no other module.
+    expect(ROLE_GRANTS.PRIVACY_OFFICER.consent).toContain('manage');
+    expect(ROLE_GRANTS.PRIVACY_OFFICER.tenant_admin).toEqual(['read']);
+  });
+
+  it('401 without a session, and 401 for a valid server API key of A without a session, on every one', async () => {
+    const hasher = LookupHasher.fromEnv({ LOOKUP_HMAC_KEY: server.env.LOOKUP_HMAC_KEY });
+    const key = generateApiKey('test', hasher);
+    await owner.apiKey.create({
+      data: {
+        tenantId: a.tenantId,
+        name: 'TEST gate D2 admin key',
+        prefix: key.prefix,
+        secretHash: key.secretHash,
+        scopes: ['consent:read', 'consent:write', 'notices:read'],
+        createdById: idsA.user,
+      },
+    });
+    const nobody = { browser: new Browser(server), userId: '' };
+    for (const op of opsOf(D2_ADMIN)) {
+      const anon = await send(nobody, op, idsA);
+      expect([anon.status, anon.body?.error?.code], op.key).toEqual([401, 'unauthenticated']);
+      const keyed = await send(nobody, op, idsA, { authorization: `Bearer ${key.plaintext}` });
+      expect([keyed.status, keyed.body?.error?.code], `${op.key} (API key)`).toEqual([
+        401,
+        'unauthenticated',
+      ]);
+    }
+  });
+
+  it("DEPARTMENT_OWNER, CONSULTANT and AUDITOR of A (the auditor with A's audit in scope): 403 role_not_permitted on every one", async () => {
+    const members = [
+      ['DEPARTMENT_OWNER', await a.as('DEPARTMENT_OWNER')],
+      ['CONSULTANT', await a.as('CONSULTANT')],
+      ['AUDITOR', await a.as('AUDITOR', { auditScope: idsA.audit })],
+    ] as const;
+    for (const op of opsOf(D2_ADMIN)) {
+      for (const [role, who] of members) {
+        const res = await send(who, op, idsA);
+        expect([res.status, res.body?.error?.code], `${op.key} as ${role}`).toEqual([
+          403,
+          'role_not_permitted',
+        ]);
+      }
+    }
+  });
+
+  it('a PRIVACY_OFFICER of A without an MFA-verified session: 403 mfa_required on every one', async () => {
+    const officer = await h.person('gate-officer-nomfa', false);
+    await seedMembership(owner, a.tenantId, officer.userId, 'PRIVACY_OFFICER');
+    expect((await selectTenant(officer.browser, a.tenantId)).status).toBe(200);
+    for (const op of opsOf(D2_ADMIN)) {
+      const res = await send(officer, op, idsA);
+      expect([res.status, res.body?.error?.code], op.key).toEqual([403, 'mfa_required']);
+    }
+  });
+
+  it("a PRIVACY_OFFICER of B with A's ids: 404 where the path names an object of A; elsewhere B's own answer, with nothing of A in it", async () => {
+    const officerB = await b.as('PRIVACY_OFFICER');
+    const secrets = await secretsOf(idsA);
+    const before = await stateOf(a.tenantId);
+    for (const op of opsOf(D2_ADMIN)) {
+      const res = await send(officerB, op, idsA);
+      if (op.pathParams.length > 0) {
+        expect([res.status, res.body?.error?.code], op.key).toEqual([404, 'not_found']);
+      } else {
+        expect(AUTHZ_CODES, `${op.key} ${JSON.stringify(res.body)}`).not.toContain(
+          res.body?.error?.code,
+        );
+        const text = JSON.stringify(res.body);
+        for (const s of secrets) expect(text, `${op.key} leaks ${s}`).not.toContain(s);
+      }
+    }
+    expect(await stateOf(a.tenantId)).toBe(before);
+  });
+
+  it('a PRIVACY_OFFICER of A is still refused every tenant_admin:manage operation (members, invitations, support access, languages, API keys), and nothing of A changes', async () => {
+    const officer = await a.as('PRIVACY_OFFICER');
+    const before = await stateOf(a.tenantId);
+    const keyBefore = await owner.apiKey.findUniqueOrThrow({ where: { id: idsA.apiKey } });
+    for (const op of opsOf(TENANT_ADMIN_MANAGE)) {
+      const res = await send(officer, op, idsA);
+      expect([res.status, res.body?.error?.code], op.key).toEqual([403, 'role_not_permitted']);
+    }
+    expect(await stateOf(a.tenantId)).toBe(before);
+    expect(await owner.apiKey.findUniqueOrThrow({ where: { id: idsA.apiKey } })).toEqual(keyBefore);
+  });
+
+  it("a PRIVACY_OFFICER of A passes the permission check on every one, with A's real objects", async () => {
+    const officer = await a.as('PRIVACY_OFFICER');
+    // In contract order. The two 409s are business rules met after authorisation: the secret created just
+    // before fills the second active slot, so the rotation is refused; the request's new slug is refused
+    // because A's centre is published. The officer gets exactly what A's admin would.
+    const expected: Record<string, [number, string?]> = {
+      'POST /applications': [201],
+      'POST /applications/{id}/domains': [201],
+      'POST /applications/{id}/domains/{domainId}/verify': [200],
+      'GET /applications/{id}/subject-signing-secrets': [200],
+      'POST /applications/{id}/subject-signing-secrets': [201],
+      'POST /subject-signing-secrets/{id}/rotate': [409, 'max_active_secrets'],
+      'POST /subject-signing-secrets/{id}/revoke': [200],
+      'GET /privacy-centre': [200],
+      'PUT /privacy-centre': [409, 'slug_locked'],
+      'POST /privacy-centre/publish': [200],
+      'POST /privacy-centre/unpublish': [200],
+      'GET /webhooks': [200],
+      'POST /webhooks': [201],
+      'GET /webhooks/{id}': [200],
+      'PATCH /webhooks/{id}': [200],
+      'POST /webhooks/{id}/rotate-secret': [200],
+      'POST /webhooks/{id}/test': [202],
+      'GET /webhooks/{id}/deliveries': [200],
+      'POST /webhooks/deliveries/{id}/redeliver': [202],
+    };
+    expect(Object.keys(expected).sort()).toEqual(D2_ADMIN);
+    for (const op of opsOf(D2_ADMIN)) {
+      const res = await send(officer, op, idsA);
+      const [status, errorCode] = expected[op.key]!;
+      expect([res.status, res.body?.error?.code], `${op.key} ${JSON.stringify(res.body)}`).toEqual([
+        status,
+        errorCode,
+      ]);
+    }
+    // The officer's writes are audited under the officer's own id.
+    const audited = await owner.auditEvent.count({
+      where: { tenantId: a.tenantId, actorId: officer.userId },
+    });
+    expect(audited).toBeGreaterThanOrEqual(10);
   });
 });

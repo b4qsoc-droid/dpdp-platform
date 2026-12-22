@@ -42,7 +42,8 @@ export default async function WebhookDeliveriesPage({
   const { id } = await params;
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gate (the API decides): `manage` on consent, i.e. CLIENT_ADMIN and PRIVACY_OFFICER.
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhookDeliveries')} />

@@ -1,4 +1,4 @@
-/** M14 admin: the tenant's privacy centre. CLIENT_ADMIN only (tenant_admin:manage). */
+/** M14 admin: the tenant's privacy centre. CLIENT_ADMIN and PRIVACY_OFFICER (consent:manage). */
 import { HttpError, defineRoute, notFound } from '@dpdp/auth';
 import { withTenant, writeAuditEvent, type TenantDb } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
@@ -6,7 +6,7 @@ import { brandingSchema, updateCentreBody, type Branding } from './branding.js';
 import { GRIEVANCE_SLA_MAX_DAYS, validGrievanceSla } from './case-support.js';
 import { conflictOnUnique, iso } from './util.js';
 
-const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
+const MANAGE = { action: 'manage', module: 'consent' } as const;
 const LOGO_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 type Row = {

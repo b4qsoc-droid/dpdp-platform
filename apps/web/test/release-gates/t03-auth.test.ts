@@ -163,6 +163,15 @@ describe('T03: public credentials cannot call workspace or admin routes', () => 
     }
   });
 
+  it("no API-key or site-key route declares 'manage' (can() reads a key's manage as <module>:write, and consent:write is a scope keys hold)", () => {
+    const keyed = server.routes.filter((r) => r.auth === 'api_key' || r.auth === 'site_key');
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const r of keyed) {
+      const p = (r as { permission?: { action: string } }).permission;
+      expect(p?.action, `${r.method} ${r.path}`).not.toBe('manage');
+    }
+  });
+
   it('a valid server API key, without a session, is 401 on every operation that is not an API-key route', async () => {
     const appOrigin = new URL(server.env.APP_BASE_URL).origin;
     let accepted = 0;

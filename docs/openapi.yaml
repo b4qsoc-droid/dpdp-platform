@@ -6515,8 +6515,10 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create an application and its public site key (server-generated).'
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). Server API keys of the application need `manage` on tenant_admin (CLIENT_ADMIN only).
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -6538,7 +6540,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Register a domain. The verification token is returned once; only its SHA-256 is stored.'
       security: [{ session: [] }]
       parameters:
@@ -6562,7 +6564,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Check the domain proof. DNS_TXT is implemented. HTTP_FILE returns 501 (not implemented).'
       security: [{ session: [] }]
       parameters:
@@ -6588,6 +6590,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Create a scoped server key. The secret is returned once; only an HMAC is stored.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin). A PRIVACY_OFFICER who manages the application is refused (403 `role_not_permitted`).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6611,6 +6615,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6630,6 +6636,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Revoke a key immediately.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6647,8 +6655,10 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: "List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned."
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers creating, rotating and revoking these secrets.
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6668,7 +6678,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create a subject-signing secret. It is returned once; the server keeps it encrypted.'
       description: |
         The client's backend signs a short-lived subject token with this secret for every browser
@@ -6695,7 +6705,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Issue a replacement secret (rotated_from_id set). The old secret keeps working until it is revoked.'
       security: [{ session: [] }]
       parameters:
@@ -6718,7 +6728,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Revoke a secret immediately. Tokens signed with it are refused from this moment.'
       security: [{ session: [] }]
       parameters:
@@ -9742,8 +9752,10 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'The tenants privacy centre settings.'
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers changing, publishing and unpublishing the centre.
       security: [{ session: [] }]
       responses:
         '200':
@@ -9758,7 +9770,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create or change the privacy centre (slug, display name, branding).'
       description: |
         The slug cannot change while the centre is published (409). Branding is validated against an allow-list.
@@ -9786,7 +9798,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Publish the privacy centre.'
       description: |
         400 unless the tenant has a privacy contact (name and email) and at least one PUBLISHED notice. Audited.
@@ -9806,7 +9818,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Take the privacy centre offline.'
       security: [{ session: [] }]
       responses:
@@ -12559,9 +12571,11 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers every webhook operation.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } }
@@ -12578,7 +12592,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: List webhook endpoints (never their secrets).
       parameters:
@@ -12597,7 +12611,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -12613,7 +12627,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Change the description, the subscribed events or the status (ACTIVE or DISABLED).
       parameters:
@@ -12636,7 +12650,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Rotate the signing secret. The old one keeps signing alongside the new one for 24 hours.
       parameters:
@@ -12655,7 +12669,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Queue a signed `webhook.test` event to this endpoint only. Needs an ACTIVE endpoint.
       parameters:
@@ -12674,7 +12688,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Delivery log, newest first, including retries and dead-lettered attempts. No event payloads.
       parameters:
@@ -12696,7 +12710,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight.
       parameters:

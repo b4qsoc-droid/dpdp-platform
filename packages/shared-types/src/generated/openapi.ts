@@ -144,7 +144,10 @@ export interface paths {
         /** List applications with their domains and key metadata. Secrets are never returned. */
         get: operations["listApplications"];
         put?: never;
-        /** Create an application and its public site key (server-generated). */
+        /**
+         * Create an application and its public site key (server-generated).
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). Server API keys of the application need `manage` on tenant_admin (CLIENT_ADMIN only).
+         */
         post: operations["createApplication"];
         delete?: never;
         options?: never;
@@ -195,7 +198,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a scoped server key. The secret is returned once; only an HMAC is stored. */
+        /**
+         * Create a scoped server key. The secret is returned once; only an HMAC is stored.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin). A PRIVACY_OFFICER who manages the application is refused (403 `role_not_permitted`).
+         */
         post: operations["createApiKey"];
         delete?: never;
         options?: never;
@@ -212,7 +218,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction. */
+        /**
+         * Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin).
+         */
         post: operations["rotateApiKey"];
         delete?: never;
         options?: never;
@@ -229,7 +238,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a key immediately. */
+        /**
+         * Revoke a key immediately.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin).
+         */
         post: operations["revokeApiKey"];
         delete?: never;
         options?: never;
@@ -244,7 +256,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned. */
+        /**
+         * List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers creating, rotating and revoking these secrets.
+         */
         get: operations["listSubjectSigningSecrets"];
         put?: never;
         /**
@@ -2185,7 +2200,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The tenants privacy centre settings. */
+        /**
+         * The tenants privacy centre settings.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers changing, publishing and unpublishing the centre.
+         */
         get: operations["getPrivacyCentre"];
         /**
          * Create or change the privacy centre (slug, display name, branding).
@@ -3559,7 +3577,10 @@ export interface paths {
         /** List webhook endpoints (never their secrets). */
         get: operations["listWebhooks"];
         put?: never;
-        /** Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once. */
+        /**
+         * Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers every webhook operation.
+         */
         post: operations["createWebhook"];
         delete?: never;
         options?: never;
