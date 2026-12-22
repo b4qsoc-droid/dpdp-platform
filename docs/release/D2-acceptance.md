@@ -17,8 +17,8 @@ qcc or the GRC owner should compare them with the blueprint wording before sign-
 | T04 Notice versions    | 5      | 0      | 0   |
 | T05 Consent and ledger | 8      | 1      | 0   |
 | T06 Web SDK            | 6      | 1      | 1   |
-| T07 Rights             | 7      | 1      | 1   |
-| **Total (31 lines)**   | **26** | **3**  | 2   |
+| T07 Rights             | 8      | 1      | 0   |
+| **Total (31 lines)**   | **27** | **3**  | 1   |
 
 ## T04 Notice versions
 
@@ -69,11 +69,13 @@ qcc or the GRC owner should compare them with the blueprint wording before sign-
 | T07.6 | Nomination: one ACTIVE nominee at a time, also under concurrent requests                                     | PROVED | `privacy/rights-grievances.test.ts` > "M15 nominations (S14)" > "creates an ACTIVE nomination, allows only one, revokes, and then allows a new one", "two concurrent nominations for one person: exactly one wins".                                                                                                                                                                      |
 | T07.7 | Isolation and least privilege: another workspace sees nothing; a department owner sees only what is assigned | PROVED | `privacy/rights-grievances.test.ts` > "M15 roles and isolation" > "a department owner sees and works only requests assigned to them", "another tenant sees nothing: 404 for objects, empty lists, and its own tokens fail here"; `web/release-gates/t02-isolation.test.ts` (D1 sweep covers every privacy route).                                                                        |
 | T07.8 | Personal data of requests is encrypted at rest and absent from logs and events                               | MANUAL | The tests check the columns and logs with the local key provider. Steps: after D1 delivers the KMS-backed key provider, repeat `privacy/rights-grievances.test.ts` > "privacy of stored data, events and logs" against staging and record the date. **Real personal data stays blocked until then** (RUNBOOK, "Release blockers", item 1).                                               |
-| T07.9 | Staff can open a request on behalf of a person who contacted the workspace by another channel                | GAP    | The API exists (`POST /privacy-requests` by staff, "M15 staff intake"); there is **no screen** for it yet. Staff must use the API. See "Known limitations".                                                                                                                                                                                                                              |
+| T07.9 | Staff can open a request on behalf of a person who contacted the workspace by another channel                | PROVED | `privacy/rights-grievances.test.ts` > "M15 staff intake" > "starts at IDENTITY_PENDING; staff verify with a note; details and contacts are encrypted", "validates the intake..."; "M16 staff grievance intake" (both tests); `e2e/consent-privacy.spec.ts` > "consent and privacy screens" > "staff log a request and a grievance received by phone, and verify the identity".           |
 
 ## Known limitations (D2)
 
-- No screens yet for: the legacy consent import, cookie categories and trackers, staff intake of a request or grievance, and the
-  developer centre (the API of each exists and is tested). They are listed in the PR notes with the reason.
+- Screens exist for the legacy import, cookie categories and trackers, staff intake of requests and grievances, and the developer centre
+  (22 Dec). Limits: no list of earlier imports (no list endpoint); trackers can be created and switched off but not edited; the cookie
+  preview is built from saved settings, not fetched from `/sdk/config`; the developer centre names guides by repository path (not served by the app);
+  a staff-logged grievance stores no name or phone; the portal session stays per purpose (see the PR notes).
 - Real personal data stays blocked until the KMS-backed key provider exists (RUNBOOK, "Release blockers", item 1: a **production blocker**, owner D1).
 - The statements above are our reading of the task list, not the blueprint wording (see the top).

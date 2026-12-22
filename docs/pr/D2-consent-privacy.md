@@ -138,10 +138,20 @@ Only the `ResolverDeps` cast was removed (`resolvePrivacyCentreContext` now take
     PR 5, the exact names above are the evidence.
 11. Other open items: shared Redis injection, SDK hosting path and SRI, CSP guidance in `packages/web-sdk/README.md`, the Applications RBAC
     module (M07 `tenant_admin:manage`, M08/M09/M11 `consent`), `ref_type` in the consent API, import staging storage, e2e in CI.
+12. **Privacy contact and grievance period settings.** No screen or endpoint sets `rights_response_days`, `grievance_sla_days` or the privacy
+    contact (tenant profile, D1). Until it exists the screens say "no deadline set" and `POST /grievances` / the portal work only because a
+    profile row exists with the default 30 days.
+13. **DEPARTMENT_OWNER has no `grievances` grant**, so the Grievances screens are 403 for them. Decision: grant `grievances` with the same
+    `ownData` rule as requests, or confirm that grievances are not delegated.
+14. **`GET /applications` needs `tenant_admin:manage` in the UI** (the API lets `read` through, key prefixes included). The developer centre,
+    the application list and the import screen's application picker use it; a PRIVACY_OFFICER sees no picker. Make the API match or add a
+    narrow read-only list.
+15. **KMS key provider is a production release blocker** (RUNBOOK, "Release blockers", item 1). Requests, grievances and portal verification
+    for those purposes fail in a production build until it exists. Real personal data stays blocked until then.
 
 ## Needs D3
 
-1. Consume `privacy_request.erasure_approved` (M23). D2 writes none of D3's tables.
+1. Consume `privacy_request.erasure_approved` (M23). D2 writes none of D3's tables. qcc approved D3 building the worker consumer after this PR merges: **D3's follow-up PR creates the erasure task** (D2 only emits the event). `docs/events.md` lists the ids it carries: `case_id`, `case_type` (`ERASURE`), `subject_id`; no personal data.
 2. Move the case state machine (`applyCaseAction`) to a shared package once D1 accepts D3's proposal.
 
 ## Web UI part 1 (20 Dec): public privacy centre and consent admin screens
@@ -228,7 +238,7 @@ verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshot
   so that role sees no API key screen, as the brief asks; the data itself is not secret (no key material). Worth a decision: make the API match.
 - **DEPARTMENT_OWNER has no `grievances` grant**, so the Grievances screen is 403 for them (the brief says "assigned requests/grievances").
   Needs a decision from D1/GRC (grant `grievances` with the same `ownData` rule as requests?).
-- **No manual intake screen** for requests (`POST /privacy-requests` exists, no form), no bulk actions or export (Part C).
+- Manual intake of rights requests and grievances now has screens (`/privacy/requests/new`, `/privacy/grievances/new`). No bulk actions or export (Part C).
 - Rights request and grievance actions offered per status mirror `case-machine.ts` by hand (`components/consent/case-view.tsx`). The API still
   decides; if the machine changes, this table must change with it.
 - A notice cannot be edited in place (by design: a new version). A draft that is wrong is left as a draft; there is no "discard draft" API.
@@ -298,10 +308,23 @@ verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshot
 - `docs/RELEASE_GATES.md`: T11.6 is now PARTIAL (API keys and subject-signing secrets have routes and tests; there is still no route to rotate or
   disable a site key). New pointer section for T04 to T07, whose table is `docs/release/D2-acceptance.md` (needs D1 review).
 
-### Not done in this round (cut list, in the agreed order)
+### Screens added on 22 Dec (prompt 20)
 
-Developer centre page, cookie categories and trackers screen, manual intake screen for requests and grievances, and the legacy import screen
-(their APIs exist and are tested). The prompt 12 file (`d2-prompt-12-ui-part2-and-release-tests.md`) was not on this machine, so Part 0's
-other items and Part C's details were taken from the summary in prompt 17 only. See `docs/release/D2-acceptance.md`, "Known limitations".
+- **Manual intake** `/privacy/requests/new` (existing `POST /privacy-requests`) and `/privacy/grievances/new` with the **new** `POST /grievances` (OpenAPI
+  first, route-gate case added, tests: happy path, 400/401/403). Grievances keep no name or phone column, so only an optional email is stored
+  (encrypted). Identity verification of a logged request is the existing "Verify identity" action on its detail page.
+- **Legacy import** `/consent/imports` and `/consent/imports/[id]`: CSV text or a file read in the browser, validation report (row number and code only),
+  approval by a different CLIENT_ADMIN, status timeline from the batch timestamps. There is **no list endpoint**, so earlier imports are reached only by
+  the link given after an upload.
+- **Cookie categories and trackers** `/consent/applications/[id]/cookies`: create/edit categories (key and essential flag fixed), COOKIE/SCRIPT trackers
+  with pattern help, active toggle (trackers cannot be edited, only switched off, created again), read-only preview of the `cookie_categories` part of
+  `/sdk/config` built from saved settings.
+- **Developer centre** `/consent/developers`: per-application install snippet, subject-signing steps, `/processing/validate` example, links to webhooks and
+  the API key list, SDK notes as static text. The guides are named by repository path (they are not served by the app). No secrets.
+- **Portal session stays per purpose (decision, not an omission).** Only `privacy_request` and `grievance` verifications keep the address, encrypted,
+  because the case must be answerable; a `manage_consent` verification deliberately keeps only hashes. One session covering all three would force every
+  consent-management visit to store the address. The checks (CSRF, 30 minutes, per-purpose) are unchanged; a visitor who wants a request after managing consent
+  verifies once more. `verify/complete` returns `attempts_remaining` and `expires_at` on the start response and on every wrong-code 401.
+- **Cut:** nothing from the list. Not done, recorded as GAP or limitation in `docs/release/D2-acceptance.md`: staff intake of nominee documents, trackers cannot be edited.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
