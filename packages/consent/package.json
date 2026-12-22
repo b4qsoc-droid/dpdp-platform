@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed:test-site": "tsx scripts/seed-test-site.ts",
+    "seed:staging-d2": "tsx scripts/seed-staging-d2.ts",
     "dev:test-site": "tsx scripts/test-site-server.ts"
   },
   "dependencies": {
