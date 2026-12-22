@@ -563,7 +563,10 @@
     "notificationsHint": "Your own messages from this workspace.",
     "noNotifications": "No notifications yet",
     "noNotificationsHint": "Messages such as “your workspace is ready” appear here once the background worker has processed them (pnpm worker:start).",
-    "notificationsFailed": "They could not be loaded."
+    "notificationsFailed": "They could not be loaded.",
+    "dueLaterOrNone": "Due later or no due date",
+    "dueLaterOrNoneCount": "{count} due later or with no due date",
+    "noOpenTasks": "No open tasks."
   },
   "notifications": {
     "markFailed": "We could not mark it as read.",
