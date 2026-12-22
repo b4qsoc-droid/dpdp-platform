@@ -37,7 +37,7 @@ export function Me({ slug, tab }: { slug: string; tab: Tab }) {
             key={id}
             href={`/p/${slug}/me?tab=${id}`}
             aria-current={id === tab ? 'page' : undefined}
-            className={`rounded-md border px-3 py-1.5 ${id === tab ? 'bg-primary text-primary-foreground' : 'bg-card'}`}
+            className={`rounded-full border px-4 py-1.5 font-medium transition-colors ${id === tab ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'}`}
           >
             {t(`portal.me.tabs.${id}`)}
           </Link>

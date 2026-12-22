@@ -2616,6 +2616,7 @@
       "errorGeneric": "This could not be done. Check what you entered and try again."
     },
     "notFoundTitle": "Page not found",
-    "notFoundBody": "This privacy centre does not exist or is not published."
+    "notFoundBody": "This privacy centre does not exist or is not published.",
+    "poweredBy": "Powered by {name}"
   }
 }
