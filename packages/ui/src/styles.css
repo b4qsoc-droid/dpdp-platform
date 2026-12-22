@@ -34,6 +34,7 @@
   --brand-pink: #f472b6;
   --brand-lavender: #a78bfa;
   --gradient-brand: linear-gradient(120deg, #6d28d9, #7c3aed 40%, #4f46e5 75%, #0891b2);
+  --gradient-brand-foreground: #ffffff;
 
   /* Status: `--x` fills (bars, dots, icons), `--x-soft` chip/alert backgrounds, `--x-foreground` text */
   --success: #16a34a;
