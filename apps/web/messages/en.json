@@ -384,11 +384,21 @@
     "ledger": "Consent ledger",
     "imports": "Legacy import",
     "cookies": "Cookies",
-    "developers": "Developers"
+    "developers": "Developers",
+    "groups": {
+      "compliance": "Compliance",
+      "governance": "Governance",
+      "consentPrivacy": "Consent and privacy",
+      "settings": "Settings",
+      "admin": "Admin"
+    }
   },
   "shell": {
     "suspended": "Suspended",
-    "navLabel": "Workspace"
+    "navLabel": "Workspace",
+    "openMenu": "Open navigation",
+    "closeMenu": "Close navigation",
+    "account": "Account and sign-out"
   },
   "theme": {
     "label": "Colour theme",
