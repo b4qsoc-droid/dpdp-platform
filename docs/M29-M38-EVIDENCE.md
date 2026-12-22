@@ -54,11 +54,9 @@ a `control_status_events` row is written, and an `evidence.invalidated` outbox e
 
 ## Limitations
 
-- **The scanner is off by default.** The worker's `files` queue calls `recordScanResult` when `FILE_SCANNER=clamav`
-  (tested with the fake scanner and, when a daemon is up, real ClamAV and the EICAR string). With the default
-  `FILE_SCANNER=off` an uploaded file stays `PENDING` and cannot be approved or downloaded. Evidence without a
+- **The scanner depends on the environment.** The worker's `files` queue calls `recordScanResult` when `FILE_SCANNER=clamav` (tested with the fake scanner and real ClamAV; staged on 22 Dec in `docs/D3-GATE-EVIDENCE.md`). `.env.example` sets `FILE_SCANNER=off` and the staging compose defaults to `clamav`. With `off` an uploaded file stays `PENDING` and cannot be approved or downloaded. Evidence without a
   file (URL, attestation, system record) works either way.
-- **No worker and no scheduler.** `runEvidenceExpiryJob` is not scheduled by anything yet.
+- `runEvidenceExpiryJob` runs nightly in the worker (`governance-nightly`, job `evidence-expiry`); staged in `docs/D3-GATE-EVIDENCE.md` (T10.1). The readiness reports do not list evidence items (RELEASE_GATES T10.6).
 - A control goes back to review when **any** linked evidence is invalidated, even if other valid
   evidence remains. This is the conservative direction. Readiness (D1) decides what counts.
 - `evidence_links` can target a control, task or finding only. The blueprint also lists cases and

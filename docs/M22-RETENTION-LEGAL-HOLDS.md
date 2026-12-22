@@ -1,12 +1,12 @@
 # M22 Retention and legal holds (D3)
 
-| Field  | Value                                                                                                                                         |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status | Service, routes, contracts, review scheduler and tests done. **Not served yet** (no `apps/web`, no worker). No UI.                            |
-| Code   | `packages/governance/src/retention/`                                                                                                          |
-| Tables | `retention_rules`, `legal_holds`, plus `tasks` (D1) for review tasks. No schema change.                                                       |
-| API    | `docs/openapi.yaml` tag `governance`: `/retention`, `/retention/{id}`, `/approve`, `/review`, `/legal-holds`, `/legal-holds/{id}`, `/release` |
-| Tests  | `packages/governance/test/retention.test.ts`                                                                                                  |
+| Field  | Value                                                                                                                                                                        |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status | Service, routes, contracts, review scheduler and tests done. Served by `apps/web` with screens (`docs/D3-GOVERNANCE-P1-SCREENS.md`); the worker runs the review job nightly. |
+| Code   | `packages/governance/src/retention/`                                                                                                                                         |
+| Tables | `retention_rules`, `legal_holds`, plus `tasks` (D1) for review tasks. No schema change.                                                                                      |
+| API    | `docs/openapi.yaml` tag `governance`: `/retention`, `/retention/{id}`, `/approve`, `/review`, `/legal-holds`, `/legal-holds/{id}`, `/release`                                |
+| Tests  | `packages/governance/test/retention.test.ts`                                                                                                                                 |
 
 ## Retention rules
 
@@ -59,10 +59,10 @@ can read only. (Classification create uses `update` for the same reason.)
 - **The scheduler reminds about rule reviews only.** Phase 1 has no data-level timestamps (when a
   record was collected or last used), so the platform cannot say which records are past their
   period. Erasure work is created by a person (M23), not by the scheduler.
-- No worker and no schedule exist yet: nothing calls `runRetentionReviewJob`.
+- The worker's nightly `governance-nightly` job runs `runRetentionReviewJob` once per tenant per UTC day, and the daily reminder scan tells client admins and privacy officers about an open review task. Staging evidence: `docs/D3-GATE-EVIDENCE.md` (T08.2).
 - Review tasks are unassigned (a rule has no owner column). A person picks them up from the task list.
 - Review history lives in `tasks` (D1's table). If tasks are archived, the history goes with them.
 - A hold's `reason` is free text. It must not contain personal data. It is stored in `legal_holds`,
   never in audit rows.
 - Legal-hold wording and what counts as a valid hold are the legal owner's decision.
-- No UI, no HTTP serving until `apps/web` mounts `createGovernanceRoutes({ storage })`.
+- Served by `apps/web`; screens: `docs/D3-GOVERNANCE-P1-SCREENS.md`. Editing or switching off a rule, recording a periodic review, and holds on a subject or RoPA record have no screen (API only). A hold with no target covers the whole workspace by design (see `findBlockingHolds`).

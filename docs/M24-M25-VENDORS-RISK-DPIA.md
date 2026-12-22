@@ -1,12 +1,12 @@
 # M24 Vendors and M25 Privacy risk / DPIA (D3)
 
-| Field  | Value                                                                                                                                                       |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status | Services, routes, contracts, vendor review scheduler and tests done. **Not served yet** (no `apps/web`, no worker). No UI.                                  |
-| Code   | `packages/governance/src/vendors/`, `src/risk/`                                                                                                             |
-| Tables | `vendors`, `vendor_contracts`, `vendor_assessments`, `risks`, `dpias`, plus `tasks` (D1). No schema change.                                                 |
-| API    | `docs/openapi.yaml` tag `governance`: `/vendors` (+ `/transitions`, `/contracts`, `/assessments`), `/risks` (+ `/transitions`), `/dpias` (+ `/transitions`) |
-| Tests  | `packages/governance/test/vendors-risk.test.ts`                                                                                                             |
+| Field  | Value                                                                                                                                                                                                                                     |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status | Services, routes, contracts, vendor review scheduler and tests done. Vendors are served by `apps/web` with a screen (`docs/D3-GOVERNANCE-P1-SCREENS.md`) and the worker runs the vendor review job nightly. Risk and DPIA have no screen. |
+| Code   | `packages/governance/src/vendors/`, `src/risk/`                                                                                                                                                                                           |
+| Tables | `vendors`, `vendor_contracts`, `vendor_assessments`, `risks`, `dpias`, plus `tasks` (D1). No schema change.                                                                                                                               |
+| API    | `docs/openapi.yaml` tag `governance`: `/vendors` (+ `/transitions`, `/contracts`, `/assessments`), `/risks` (+ `/transitions`), `/dpias` (+ `/transitions`)                                                                               |
+| Tests  | `packages/governance/test/vendors-risk.test.ts`                                                                                                                                                                                           |
 
 ## M24 Vendors
 
@@ -66,5 +66,4 @@ vendors and risks they own, and have no DPIA access. Another tenant always gets 
 - Risk-to-control and risk-to-evidence links are not modelled in the schema.
 - The vendor questionnaire is free-form key/value. There is no GRC-approved questionnaire yet
   (due 20-21 Dec), so nothing is prescribed.
-- No worker and no schedule exist yet. No UI, no HTTP serving until `apps/web` mounts
-  `createGovernanceRoutes({ storage })`.
+- The worker runs the vendor review job nightly (`governance-nightly`). Vendors have a screen; contracts, due-diligence assessments, owners, processing countries, risk and DPIA have none (API only).

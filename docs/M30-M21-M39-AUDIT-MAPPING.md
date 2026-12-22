@@ -1,12 +1,12 @@
 # M30 Audit and findings, M21 Data mapping, M39 Consultant workspace (D3)
 
-| Field  | Value                                                                                                                   |
-| ------ | ----------------------------------------------------------------------------------------------------------------------- |
-| Status | Services, routes, contracts and tests done. **Not served yet** (no `apps/web`). No UI.                                  |
-| Code   | `packages/governance/src/audits/`, `src/dataflows/`                                                                     |
-| Tables | `audits`, `findings`, `data_flows` (no schema change)                                                                   |
-| API    | `docs/openapi.yaml` tag `governance`: `/audits`, `/findings` (+ `/transitions`, `/retest`), `/data-flows` (+ `/export`) |
-| Tests  | `packages/governance/test/audits-dataflows.test.ts`                                                                     |
+| Field  | Value                                                                                                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status | Services, routes, contracts and tests done. Audits and findings are served by `apps/web` with screens (`docs/D3-GOVERNANCE-P1-SCREENS.md`). Mapping and the data map have no screen. |
+| Code   | `packages/governance/src/audits/`, `src/dataflows/`                                                                                                                                  |
+| Tables | `audits`, `findings`, `data_flows` (no schema change)                                                                                                                                |
+| API    | `docs/openapi.yaml` tag `governance`: `/audits`, `/findings` (+ `/transitions`, `/retest`), `/data-flows` (+ `/export`)                                                              |
+| Tests  | `packages/governance/test/audits-dataflows.test.ts`                                                                                                                                  |
 
 ## M30 Audits and findings
 
@@ -69,8 +69,8 @@ without the module's entitlement is refused.
   finding's `owner_user_id` to `can()`. Own finding: allowed. Another owner's finding or one with no owner:
   403 `out_of_scope`. Reading or listing audits and findings: 403 (no `read` grant). Accepting a finding's risk
   needs `approve`, which they do not have.
-- No reminders for overdue findings (`due_at` is stored; nothing raises it). Cut order allows this.
+- The daily reminder scan mails client admins and privacy officers about an open finding past its due date (category and link only).
 - Retest results are `PASSED` or `FAILED` only: there are no retest notes (the column is a short result).
 - The audit lead's name and any SDF audit need D1's schema and applicability work.
 - Flow descriptions are free text: no personal data.
-- No UI, no HTTP serving until `apps/web` mounts `createGovernanceRoutes({ storage })`.
+- Served by `apps/web`; screens: `docs/D3-GOVERNANCE-P1-SCREENS.md`. An audit's own details cannot be edited on screen.

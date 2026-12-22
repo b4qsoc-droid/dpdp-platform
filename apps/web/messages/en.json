@@ -1618,6 +1618,7 @@
       "noticeSent": "Advance notice: sent {at}.",
       "noticeSentEarliest": "Advance notice: sent {at}, earliest execution {earliest}.",
       "noticeNone": "Advance notice: not recorded yet.",
+      "noSubject": "No linked consent subject: locate the records manually. Legal holds on a data principal cannot be checked for this task.",
       "executed": "Executed {at}.",
       "form": {
         "notSaved": "The erasure task was not saved.",
