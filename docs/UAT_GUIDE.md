@@ -28,6 +28,14 @@ A developer prepares the environment and gives you:
 Pick a short tag for this test round (your initials and the date, e.g. `ab1221`) and use it in every email
 address, so a repeat run does not clash: `uat-admin-ab1221@example.test`, `uat-officer-ab1221@example.test`.
 
+## Finding your way
+
+Inside a workspace, every page named in the steps (**Compliance**, **Team**, **Documents**, **Reports** and so
+on) is a link in the left sidebar, grouped under Compliance, Governance, Consent and privacy, and Settings. In a
+narrow window the sidebar is folded away: open it with the menu button at the top left. **Sign out** is in the
+menu under your email address at the top right. The switch next to it sets the colour theme (follow the
+system, light or dark); it changes only the look, so any theme is fine for this test.
+
 ## What is synthetic in this build
 
 - **The regulatory catalogue** is the synthetic `TEST-FW-UAT` framework: 3 yes/no or choice questions, 2
