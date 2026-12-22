@@ -120,6 +120,11 @@ export default async function ErasurePage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 text-sm">
+                  {task.source === 'PRIVACY_REQUEST' && task.subject_id === null ? (
+                    <Alert variant="info" data-testid="no-linked-subject">
+                      {t('governance.erasure.noSubject')}
+                    </Alert>
+                  ) : null}
                   {task.status === 'BLOCKED_BY_HOLD' ? (
                     <Alert variant="warning" data-testid="blocked-by-hold">
                       {t('governance.erasure.blocked')}

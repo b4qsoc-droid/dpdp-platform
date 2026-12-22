@@ -344,6 +344,8 @@ model DeletionTask {
   status                 DeletionTaskStatus @default(PENDING_REVIEW)
   retentionRuleId        String?            @map("retention_rule_id") @db.Uuid
   retentionRule          RetentionRule?     @relation(fields: [tenantId, retentionRuleId], references: [tenantId, id], onDelete: Restrict)
+  /// Idempotency key of a hand-off: the id of the request that caused this task (set on the parent task only).
+  sourceRequestId        String?            @map("source_request_id") @db.Uuid
   privacyRequestId       String?            @map("privacy_request_id") @db.Uuid
   privacyRequest         PrivacyRequest?    @relation(fields: [tenantId, privacyRequestId], references: [tenantId, id], onDelete: Restrict)
   subjectId              String?            @map("subject_id") @db.Uuid
@@ -373,6 +375,7 @@ model DeletionTask {
   subtasks DeletionTask[] @relation("DeletionSubtasks")
 
   @@unique([tenantId, id])
+  @@unique([tenantId, source, sourceRequestId])
   @@index([tenantId, status, dueAt])
   @@map("deletion_tasks")
 }
