@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "DPDP Platform",
+    "name": "DPDP A Robo",
     "description": "Privacy management for the Digital Personal Data Protection Act, 2023."
   },
   "labels": {
@@ -384,11 +384,27 @@
     "ledger": "Consent ledger",
     "imports": "Legacy import",
     "cookies": "Cookies",
-    "developers": "Developers"
+    "developers": "Developers",
+    "groups": {
+      "compliance": "Compliance",
+      "governance": "Governance",
+      "consentPrivacy": "Consent and privacy",
+      "settings": "Settings",
+      "admin": "Admin"
+    }
   },
   "shell": {
     "suspended": "Suspended",
-    "navLabel": "Workspace"
+    "navLabel": "Workspace",
+    "openMenu": "Open navigation",
+    "closeMenu": "Close navigation",
+    "account": "Account and sign-out"
+  },
+  "theme": {
+    "label": "Colour theme",
+    "system": "Follow the system",
+    "light": "Light",
+    "dark": "Dark"
   },
   "signIn": {
     "title": "Sign in",
@@ -547,7 +563,10 @@
     "notificationsHint": "Your own messages from this workspace.",
     "noNotifications": "No notifications yet",
     "noNotificationsHint": "Messages such as “your workspace is ready” appear here once the background worker has processed them (pnpm worker:start).",
-    "notificationsFailed": "They could not be loaded."
+    "notificationsFailed": "They could not be loaded.",
+    "dueLaterOrNone": "Due later or no due date",
+    "dueLaterOrNoneCount": "{count} due later or with no due date",
+    "noOpenTasks": "No open tasks."
   },
   "notifications": {
     "markFailed": "We could not mark it as read.",
@@ -2617,6 +2636,7 @@
       "errorGeneric": "This could not be done. Check what you entered and try again."
     },
     "notFoundTitle": "Page not found",
-    "notFoundBody": "This privacy centre does not exist or is not published."
+    "notFoundBody": "This privacy centre does not exist or is not published.",
+    "poweredBy": "Powered by {name}"
   }
 }

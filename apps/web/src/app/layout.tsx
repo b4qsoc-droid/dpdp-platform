@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
+import { ThemeScript } from '@/components/theme-script';
 import { I18nProvider } from '@/i18n/client';
 import { messagesFor } from '@/i18n/config';
 import { getLocale, getT } from '@/i18n/server';
@@ -20,8 +22,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Opt every page into dynamic rendering: the CSP nonce (proxy.ts) is new for each request.
   await connection();
   const locale = await getLocale();
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
-    <html lang={locale}>
+    // data-theme is set by ThemeScript before React hydrates, hence suppressHydrationWarning.
+    <html lang={locale} suppressHydrationWarning>
+      <head>
+        <ThemeScript nonce={nonce} />
+      </head>
       <body className="min-h-screen">
         <I18nProvider locale={locale} messages={messagesFor(locale)}>
           {children}

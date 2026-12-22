@@ -56,6 +56,8 @@ const shotsDir = path.resolve(
 /** One screenshot per step: the whole page at device scale factor 1, so the files stay small. */
 async function snap(page: Page, name: string) {
   mkdirSync(shotsDir, { recursive: true });
+  // The top bar is sticky: capture from the top so it is drawn once, where it belongs.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: path.join(shotsDir, `${name}.png`),
     fullPage: true,
