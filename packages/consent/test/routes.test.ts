@@ -155,9 +155,9 @@ describe('M07 applications, domains and keys', () => {
     }
   });
 
-  it('denies creation to roles below tenant admin and to unauthenticated callers', async () => {
+  it('denies creation to roles without manage on consent and to unauthenticated callers', async () => {
     const body = { name: 'Nope nope', environment: 'DEVELOPMENT' };
-    expect((await call(officerA, 'POST', '/applications', body)).status).toBe(403);
+    // A PRIVACY_OFFICER may create (consent:manage): see "a PRIVACY_OFFICER manages applications ..." below.
     expect((await call(consultantA, 'POST', '/applications', body)).status).toBe(403);
     expect((await new Browser(server).json('/api/v1/applications', { body })).status).toBe(401);
   });
@@ -166,7 +166,7 @@ describe('M07 applications, domains and keys', () => {
     const asAdmin = await call<Schemas['ApplicationPage']>(adminA, 'GET', '/applications');
     expect(asAdmin.status).toBe(200);
     expect(asAdmin.body.data.map((a) => a.id)).toEqual([appId, prodAppId]);
-    // Officers may read (tenant_admin:read) but never change.
+    // Officers read the list (tenant_admin:read); consultants have no access.
     expect((await call(officerA, 'GET', '/applications')).status).toBe(200);
     expect((await call(consultantA, 'GET', '/applications')).status).toBe(403);
     const asB = await call<Schemas['ApplicationPage']>(adminB, 'GET', '/applications');
@@ -451,6 +451,63 @@ describe('M07 applications, domains and keys', () => {
       }
       logs.forEach((l) => l.mockRestore());
     });
+  });
+
+  it('a PRIVACY_OFFICER manages applications and domains (consent:manage) but never API keys (tenant_admin:manage)', async () => {
+    const app = await call<Schemas['Application']>(officerA, 'POST', '/applications', {
+      name: 'Officer site',
+      environment: 'STAGING',
+    });
+    expect(app.status).toBe(201);
+    const audit = await owner.auditEvent.findFirstOrThrow({
+      where: { tenantId: tenantA, action: 'application.created', targetId: app.body.id },
+    });
+    expect(audit.actorId).toBe(officerA.userId);
+    const domain = await call<Schemas['DomainCreated']>(
+      officerA,
+      'POST',
+      `/applications/${app.body.id}/domains`,
+      { hostname: 'officer.example.test', method: 'DNS_TXT' },
+    );
+    expect(domain.status).toBe(201);
+    const verify = await call<Schemas['DomainVerifyResult']>(
+      officerA,
+      'POST',
+      `/applications/${app.body.id}/domains/${domain.body.id}/verify`,
+    );
+    expect([verify.status, verify.body.status]).toEqual([200, 'FAILED']);
+    // Across tenants the officer's grant is no key: B's admin gets 404 on the officer's application.
+    expect(
+      (
+        await call(adminB, 'POST', `/applications/${app.body.id}/domains`, {
+          hostname: 'b.example.test',
+          method: 'DNS_TXT',
+        })
+      ).status,
+    ).toBe(404);
+
+    // API keys stay with CLIENT_ADMIN: create, rotate and revoke are refused and change nothing.
+    const keysBefore = await owner.apiKey.count({ where: { tenantId: tenantA } });
+    const made = await call(officerA, 'POST', `/applications/${app.body.id}/api-keys`, {
+      name: 'Officer key',
+      scopes: ['consent:read'],
+    });
+    expect([made.status, code(made)]).toEqual([403, 'role_not_permitted']);
+    const live = await call<Schemas['ApiKeyCreated']>(
+      adminA,
+      'POST',
+      `/applications/${app.body.id}/api-keys`,
+      { name: 'Admin key', scopes: ['consent:read'] },
+    );
+    expect(live.status).toBe(201);
+    secrets.push(live.body.secret);
+    for (const action of ['rotate', 'revoke']) {
+      const res = await call(officerA, 'POST', `/api-keys/${live.body.id}/${action}`);
+      expect([res.status, code(res)], action).toEqual([403, 'role_not_permitted']);
+    }
+    expect(await owner.apiKey.count({ where: { tenantId: tenantA } })).toBe(keysBefore + 1);
+    const row = await owner.apiKey.findUniqueOrThrow({ where: { id: live.body.id } });
+    expect([row.revokedAt, row.rotatedFromId]).toEqual([null, null]);
   });
 });
 

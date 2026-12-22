@@ -1,7 +1,8 @@
 /**
- * B5: per-application subject-signing secrets (list, create, rotate, revoke). Tenant admins only, the same
- * grant as API keys. The secret is returned once and kept ENCRYPTED (the server must recompute the HMAC of
- * a subject token, see subject-token.ts); the list never shows it. At most two are active per application,
+ * B5: per-application subject-signing secrets (list, create, rotate, revoke). `manage` on consent
+ * (CLIENT_ADMIN and PRIVACY_OFFICER), the same grant as applications and domains. The secret is returned
+ * once and kept ENCRYPTED (the server must recompute the HMAC of a subject token, see subject-token.ts);
+ * the list never shows it. At most two are active per application,
  * so a rotation can overlap: the old secret works until it is revoked.
  */
 import { randomBytes } from 'node:crypto';
@@ -12,7 +13,7 @@ import type { Schemas } from '@dpdp/shared-types';
 import { SUBJECT_SECRET_CONTEXT } from './subject-token.js';
 import { iso, isoOrNull, requireId } from './util.js';
 
-const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
+const MANAGE = { action: 'manage', module: 'consent' } as const;
 export const MAX_ACTIVE_SIGNING_SECRETS = 2;
 
 type Row = {

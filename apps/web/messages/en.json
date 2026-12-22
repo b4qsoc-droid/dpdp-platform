@@ -1977,6 +1977,7 @@
       "apiKeys": "API keys",
       "forYourServersOnlyA": "For your servers only. A key is shown once when created or rotated.",
       "noApiKeys": "No API keys.",
+      "apiKeysAdminOnly": "Only a client admin can create, rotate or revoke API keys.",
       "subjectSecrets": "Subject-signing secrets",
       "subjectSecretsIntro": "For your own backend only, never a browser or an app. Your backend signs a short-lived subject token with a secret so that a visitor can withdraw consent from your site (see docs/integration/subject-token.md). A secret is shown once when created or rotated; at most two can be active at a time.",
       "noSubjectSecrets": "No subject-signing secrets. Withdrawal from the website is refused until one exists.",

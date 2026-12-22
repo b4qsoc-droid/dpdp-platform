@@ -10,7 +10,8 @@ import type { Workspace } from '@/lib/session';
 
 /**
  * `module`: shown only to roles the API grants it to; `show`: a custom rule. Cosmetic: every page still
- * asks the API.
+ * asks the API. The D2 admin screens (applications, developer centre, privacy centre, webhooks) need
+ * `manage` on consent (CLIENT_ADMIN and PRIVACY_OFFICER), never `manage` on tenant_admin.
  */
 type NavItem = {
   href: string;
@@ -24,16 +25,16 @@ const NAV: NavItem[] = [
   { href: '/compliance', key: 'nav.compliance' },
   { href: '/governance', key: 'nav.governance', show: governanceReadable },
   { href: '/documents', key: 'nav.documents' },
-  { href: '/consent/applications', key: 'nav.applications', module: ['manage', 'tenant_admin'] },
+  { href: '/consent/applications', key: 'nav.applications', module: ['manage', 'consent'] },
   { href: '/consent/purposes', key: 'nav.purposes', module: ['read', 'consent'] },
   { href: '/consent/notices', key: 'nav.notices', module: ['read', 'notices'] },
   { href: '/consent/ledger', key: 'nav.ledger', module: ['read', 'consent'] },
   { href: '/consent/imports', key: 'nav.imports', module: ['create', 'consent'] },
-  { href: '/consent/developers', key: 'nav.developers', module: ['manage', 'tenant_admin'] },
-  { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'tenant_admin'] },
+  { href: '/consent/developers', key: 'nav.developers', module: ['manage', 'consent'] },
+  { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'consent'] },
   { href: '/privacy/requests', key: 'nav.requests', module: ['read', 'privacy_requests'] },
   { href: '/privacy/grievances', key: 'nav.grievances', module: ['read', 'grievances'] },
-  { href: '/consent/webhooks', key: 'nav.webhooks', module: ['manage', 'tenant_admin'] },
+  { href: '/consent/webhooks', key: 'nav.webhooks', module: ['manage', 'consent'] },
   { href: '/reports', key: 'nav.reports' },
   { href: '/settings/team', key: 'nav.team' },
   { href: '/settings/languages', key: 'nav.languages' },
