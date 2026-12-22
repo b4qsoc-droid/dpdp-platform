@@ -33,8 +33,7 @@ screens only react to its answers (401, 403, 404, 409, 422, 429 with the error e
 
 ## Limitations (also in the PR)
 
-- **No malware scanner is active by default.** The worker's file-scan queue records through `recordScanResult`, but
-  `FILE_SCANNER` defaults to `off`. The screens do not know whether a scanner runs: they say a file stays pending until
+- **The scanner depends on the environment.** The worker's file-scan queue records through `recordScanResult`; `FILE_SCANNER` is `off` in `.env.example` and `clamav` in the staging compose. The screens do not know whether a scanner runs: they say a file stays pending until
   it is scanned, and that it stays pending where no scanner runs. With `FILE_SCANNER=off` uploaded files cannot be
   approved or downloaded. The e2e test marks a file clean through that same service call
   (`markScanClean` in `e2e/governance-helpers.ts`); nothing in the app can do it.
@@ -52,7 +51,7 @@ screens only react to its answers (401, 403, 404, 409, 422, 429 with the error e
   screen. Tasks and findings as link targets are not offered.
 - Governance operations in `docs/openapi.yaml` stay `x-status: planned`: D1's contract test builds the route
   table without the governance routes (mounted by `apps/web` through `extraRoutes`).
-- P1 modules (retention, erasure, breach, vendors, risk, audit, data map) have no screens.
+- Retention, erasure, breach, vendors and audits have screens (`docs/D3-GOVERNANCE-P1-SCREENS.md`). Risk, DPIA and the data map have none.
 
 ## Changes outside D3's files (for D1 review)
 
