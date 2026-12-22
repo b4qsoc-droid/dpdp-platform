@@ -7,3 +7,4 @@ export { EmptyState } from './components/empty-state';
 export { Checkbox, Input, Select, Textarea } from './components/input';
 export { Label } from './components/label';
 export { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/table';
+export * from './icons';

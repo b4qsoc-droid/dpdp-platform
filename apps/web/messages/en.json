@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "DPDP Platform",
+    "name": "DPDP A Robo",
     "description": "Privacy management for the Digital Personal Data Protection Act, 2023."
   },
   "labels": {
@@ -389,6 +389,12 @@
   "shell": {
     "suspended": "Suspended",
     "navLabel": "Workspace"
+  },
+  "theme": {
+    "label": "Colour theme",
+    "system": "Follow the system",
+    "light": "Light",
+    "dark": "Dark"
   },
   "signIn": {
     "title": "Sign in",
