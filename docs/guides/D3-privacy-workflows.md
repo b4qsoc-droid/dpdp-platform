@@ -110,10 +110,10 @@ today. None is presented as working.
 4. **Data-level retention.** Rules are recorded and reviewed; the platform applies no retention period, deletes
    no data and creates no deletion task from a rule. Deletion happens in the client's own systems.
 5. **Data discovery (M18) is off.** The platform does not scan systems or classify data automatically.
-6. **Erasure requests from the privacy centre.** Until the hand-off from the privacy centre is merged, an
-   approved erasure request there creates no task in D3: create it manually from **Erasure**. Once it is merged,
-   a privacy-centre erasure request that is approved with no resolved subject is not handed to D3. The job fails
-   with a code, and staff must create the erasure task manually.
+6. **Erasure tasks from requests with no consent subject** cannot be checked against subject-level holds; staff
+   locate the records manually. (A workspace-wide hold still blocks them.)
+   6a. _Only until the erasure hand-off pull request is merged:_ an approved erasure request from the privacy
+   centre creates no task in D3; create it manually from **Erasure**.
 7. **Breach delivery proof is text only**, and nothing is sent to the Board or anyone else by the platform.
 8. **RoPA:** a record cannot be moved out of Draft on screen (API only), and the builder asks for the purpose
    id. There is no downloadable inventory CSV template and no import dry run.
