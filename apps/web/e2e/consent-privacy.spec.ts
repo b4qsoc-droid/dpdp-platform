@@ -201,6 +201,84 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(officer.getByTestId('purpose-newsletter').getByText('Approved')).toBeVisible();
   });
 
+  test('legacy import: a report with row numbers, then a different admin approves', async ({}, testInfo) => {
+    const shot = screenshotter(officer, testInfo);
+    const header = 'subject_ref,ref_type,purpose_key,purpose_version,decision,occurred_at';
+    const upload = async (page: Page, csv: string) => {
+      await page.goto('/consent/imports');
+      const form = page.getByTestId('form-import-csv');
+      await form
+        .getByLabel('Provenance')
+        .fill('Newsletter sign-ups collected on the old site in 2024.');
+      await form.getByLabel('CSV text').fill(csv);
+      await form.getByRole('button', { name: 'Upload for validation' }).click();
+      await expect(page.getByTestId('import-status')).toHaveText('Uploaded');
+    };
+
+    // A bad row rejects the whole file, and the report names the row and the code (never the value).
+    await upload(
+      officer,
+      `${header}\nlegacy-1,CLIENT_REF,newsletter,1,GRANTED,2024-05-01T10:00:00Z\nlegacy-2,CLIENT_REF,nope,1,GRANTED,2024-05-01T10:00:00Z\n`,
+    );
+    await officer.getByTestId('import-validate').getByRole('button').click();
+    await expect(officer.getByTestId('import-status')).toHaveText('Rejected');
+    await expect(officer.getByTestId('import-errors')).toContainText('2');
+    await expect(officer.getByTestId('import-errors')).toContainText('UNKNOWN_PURPOSE');
+    await expect(officer.getByTestId('import-errors')).not.toContainText('legacy-2');
+
+    // A clean file: the uploader (officer) cannot approve; a CLIENT_ADMIN who did not upload can.
+    await upload(
+      officer,
+      `${header}\nlegacy-1,CLIENT_REF,newsletter,1,GRANTED,2024-05-01T10:00:00Z\n`,
+    );
+    await officer.getByTestId('import-validate').getByRole('button').click();
+    await expect(officer.getByTestId('import-status')).toHaveText('Validated');
+    await expect(officer.getByTestId('import-approve')).toHaveCount(0);
+    await shot('37-import-validated');
+    await admin.goto(officer.url());
+    const approve = admin.getByTestId('import-approve');
+    await approve.getByRole('button', { name: 'Approve and import' }).click();
+    await approve.getByRole('button', { name: 'Yes, continue' }).click();
+    await expect(admin.getByTestId('import-status')).toHaveText('Imported');
+    await expect(admin.getByTestId('import-timeline')).not.toContainText('not yet');
+  });
+
+  test('cookie categories and trackers: add, refuse a bad pattern, switch off, preview', async ({}, testInfo) => {
+    const shot = screenshotter(admin, testInfo);
+    await admin.goto(`/consent/applications/${appId}/cookies`);
+    const essential = admin.getByTestId('add-category-essential');
+    await essential.getByLabel('Key').fill('necessary');
+    await essential.getByLabel('Name', { exact: true }).fill('Necessary');
+    await essential.getByLabel('Description').fill('Needed for the site to work.');
+    await essential.getByRole('button', { name: 'Add essential category' }).click();
+    await expect(admin.getByTestId('category-necessary')).toContainText('Essential');
+
+    const consent = admin.getByTestId('add-category-consent');
+    await consent.getByLabel('Key').fill('analytics');
+    await consent.getByLabel('Name', { exact: true }).fill('Analytics');
+    await consent.getByLabel('Description').fill('Counts visits.');
+    await consent.getByLabel('Controlling purpose').selectOption({ index: 0 });
+    await consent.getByRole('button', { name: 'Add category that needs consent' }).click();
+    const card = admin.getByTestId('category-analytics');
+    await expect(card).toContainText('Needs consent');
+
+    const add = card.getByTestId('add-tracker-analytics');
+    await add.getByLabel('Name', { exact: true }).fill('Visit counter');
+    await add.getByLabel('Pattern').fill('/regex.*/');
+    await add.getByRole('button', { name: 'Add tracker' }).click();
+    await expect(add.getByRole('alert')).toBeVisible();
+    await add.getByLabel('Pattern').fill('_ga*');
+    await add.getByRole('button', { name: 'Add tracker' }).click();
+    await expect(card.getByRole('cell', { name: '_ga*' })).toBeVisible();
+    const preview = admin.getByTestId('sdk-preview');
+    await expect(preview).toContainText('"pattern": "_ga*"');
+    await shot('38-cookies');
+
+    await card.getByTestId('toggle-analytics-_ga*').getByRole('button').click();
+    await expect(card.getByText('Switch on')).toBeVisible();
+    await expect(preview).not.toContainText('_ga*');
+  });
+
   test('notices: draft with a live preview, approve, publish; history is read-only', async ({}, testInfo) => {
     const shot = screenshotter(admin, testInfo);
     await admin.goto('/consent/notices');
@@ -572,6 +650,37 @@ test.describe.serial('consent and privacy screens', () => {
       .fill('We stopped the emails.');
     await officer.getByTestId('action-resolve').getByRole('button', { name: 'Resolve' }).click();
     await expect(gstatus).toHaveText('Resolved');
+  });
+
+  test('staff log a request and a grievance received by phone, and verify the identity', async ({}, testInfo) => {
+    const shot = screenshotter(officer, testInfo);
+    await officer.goto('/privacy/requests');
+    await officer.getByRole('link', { name: 'Log a request' }).click();
+    const form = officer.getByTestId('form-log-request');
+    await form.getByLabel('Type').selectOption('CORRECTION');
+    await form.getByLabel('Received by').selectOption('PHONE');
+    await form.getByLabel("Requester's name").fill('Pia Phone');
+    await form.getByLabel("Requester's phone").fill('+910000000042');
+    await form.getByLabel('What they asked').fill('Please correct my surname.');
+    await shot('36-log-request');
+    await form.getByRole('button', { name: 'Log a request' }).click();
+    const status = officer.getByTestId('request-status');
+    await expect(status).toHaveText('Identity pending');
+    await expect(officer.getByTestId('request-details')).toContainText('correct my surname');
+    const verify = officer.getByTestId('action-verify_identity');
+    await verify.getByLabel('How was identity checked?').selectOption('MANUAL_OTHER');
+    await verify.getByLabel('What was reviewed').fill('Called back on the number on file.');
+    await verify.getByRole('button', { name: 'Verify identity' }).click();
+    await expect(status).toHaveText('Verified');
+
+    await officer.goto('/privacy/grievances');
+    await officer.getByRole('link', { name: 'Log a grievance' }).click();
+    const g = officer.getByTestId('form-log-grievance');
+    await g.getByLabel('Received by').selectOption('IN_PERSON');
+    await g.getByLabel('What the complaint is about').fill('Asked at the counter about a notice.');
+    await g.getByRole('button', { name: 'Log a grievance' }).click();
+    await expect(officer.getByTestId('grievance-status')).toHaveText('Received');
+    await expect(officer.getByTestId('grievance-description')).toContainText('at the counter');
   });
 
   test('the Data Principal sees the staff response only in the privacy centre', async () => {

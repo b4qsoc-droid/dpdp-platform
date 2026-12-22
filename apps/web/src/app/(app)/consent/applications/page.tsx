@@ -15,6 +15,7 @@ import {
   TableRow,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { AccessDenied } from '@/components/access-denied';
 import { ActionButton, ApiForm } from '@/components/consent/api-controls';
 import { LoadError, MoreLink, PageHeader } from '@/components/consent/page-bits';
@@ -162,6 +163,14 @@ export default async function ApplicationsPage({
                 {snippet(app.site_key, apiBase)}
               </pre>
             </section>
+
+            <Link
+              href={`/consent/applications/${app.id}/cookies`}
+              className="text-sm text-primary underline"
+              data-testid={`cookies-${app.name}`}
+            >
+              {t('consent.cookies.title')}
+            </Link>
 
             <section aria-label={t('consent.applications.domains')} className="grid gap-3">
               <h3 className="font-medium">{t('consent.applications.domains')}</h3>

@@ -28,6 +28,8 @@ const NAV: NavItem[] = [
   { href: '/consent/purposes', key: 'nav.purposes', module: ['read', 'consent'] },
   { href: '/consent/notices', key: 'nav.notices', module: ['read', 'notices'] },
   { href: '/consent/ledger', key: 'nav.ledger', module: ['read', 'consent'] },
+  { href: '/consent/imports', key: 'nav.imports', module: ['create', 'consent'] },
+  { href: '/consent/developers', key: 'nav.developers', module: ['manage', 'tenant_admin'] },
   { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'tenant_admin'] },
   { href: '/privacy/requests', key: 'nav.requests', module: ['read', 'privacy_requests'] },
   { href: '/privacy/grievances', key: 'nav.grievances', module: ['read', 'grievances'] },
