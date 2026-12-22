@@ -210,6 +210,8 @@ export function screenshotter(page: Page, testInfo: TestInfo) {
   return async (name: string) => {
     if (testInfo.project.name !== 'screenshots') return;
     mkdirSync(shotsDir, { recursive: true });
+    // The top bar is sticky: capture from the top so it is drawn once, where it belongs.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: path.join(shotsDir, `${name}.png`), fullPage: true });
   };
 }
