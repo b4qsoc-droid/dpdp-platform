@@ -25,8 +25,9 @@ no screen yet.
 A legal hold stops erasure while it is active. **Retention → New legal hold.** Give a name and reason, and
 either choose the system it covers or describe the scope.
 
-> **Important:** if you do not choose a system, the hold covers **the whole workspace**. The "Scope description"
-> is a note for people; it does not narrow what the platform blocks. Choose the system when you mean one system.
+> **Important, and intended:** a hold with no system chosen covers **the whole workspace**, and blocks every
+> erasure task until it is released. The "Scope description" is a note for people; it does not narrow what the
+> platform blocks. The form does not warn you about this, so choose the system when you mean one system.
 
 Release a hold from the same page (it asks first; releasing needs a privacy officer or client admin). Released
 holds stay on record. Holds are never deleted.
@@ -102,28 +103,30 @@ today. None is presented as working.
 
 1. **Vendor contracts and due diligence.** Not on screen; the vendor list shows the fields the API returns.
 2. **Holds on a data principal or a RoPA record.** Not offered on screen. A hold with no system chosen covers
-   the whole workspace.
+   the whole workspace by design, and the hold form does not say so.
 3. **Case engine not shared.** The decision (Option A, 21 Dec 2026) keeps one shared state-machine library, with
    rights requests, grievances, breach and erasure each in their own tables and statuses. There is no common
    "cases" list or API.
 4. **Data-level retention.** Rules are recorded and reviewed; the platform applies no retention period, deletes
    no data and creates no deletion task from a rule. Deletion happens in the client's own systems.
 5. **Data discovery (M18) is off.** The platform does not scan systems or classify data automatically.
-6. **A data principal's erasure request does not create an erasure task.** Until the hand-off from the privacy
-   portal's approval event is merged, an approved erasure request in the portal creates no task here. Create
-   the task manually from **Erasure**.
+6. **Erasure requests from the privacy centre.** Until the hand-off from the privacy centre is merged, an
+   approved erasure request there creates no task in D3: create it manually from **Erasure**. Once it is merged,
+   a privacy-centre erasure request that is approved with no resolved subject is not handed to D3. The job fails
+   with a code, and staff must create the erasure task manually.
 7. **Breach delivery proof is text only**, and nothing is sent to the Board or anyone else by the platform.
 8. **RoPA:** a record cannot be moved out of Draft on screen (API only), and the builder asks for the purpose
    id. There is no downloadable inventory CSV template and no import dry run.
 9. **Reports do not list evidence items.** The readiness and control reports show each control's status (a
-   verified control whose evidence has lapsed shows as expired), not the evidence behind it.
+   verified control whose evidence has lapsed shows as expired), not the evidence behind it. This is a D1 report
+   item; D3 does not build it before the 24 Dec freeze.
 10. **Department owners** see no Governance screens.
 11. **Breach, retention and audit gaps on screen:** the affected data elements and breach actions log entries,
     editing or switching off a retention rule, recording a periodic retention review, and editing an audit's
     title, type, scope or dates are API only.
 12. **Evidence:** a file stays pending until the malware scanner has checked it, and where no scanner is
     running it stays pending. No screen can set an expiry date in the past.
-13. **Some module documents are out of date** (they predate the screens and the worker). See
-    `docs/D3-GATE-EVIDENCE.md`, Findings.
+13. **Module documents** were brought up to date on 22 Dec after the staging run; a later change to a screen or
+    job may make one stale again. Check the code when in doubt.
 14. **Staging evidence is from a local stack.** The gates in `docs/D3-GATE-EVIDENCE.md` ran on a developer
     machine; the shared staging server and a real mail provider are not yet covered.

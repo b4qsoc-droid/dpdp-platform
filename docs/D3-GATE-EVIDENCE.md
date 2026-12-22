@@ -107,9 +107,9 @@ The driver was run three times against the same stack. Runs 1 and 2 had failures
 ## Findings
 
 1. **Delivery proof is text only.** A breach notice records a reference (for example a receipt number). A file cannot be attached as proof in Phase 1.
-2. **Reports do not list evidence items.** The readiness and control reports show each control's status (a verified control whose evidence lapsed is shown as expired), but no report lists the evidence items themselves. `docs/RELEASE_GATES.md` T10.6 records this gap, but its reason ("the evidence module is not built") is out of date: the module is built and the gap is a missing report section. Adding it is a new feature, so it is a known limitation (D3 known limitations, item 9).
-3. **Several module documents are out of date.** They still say there is no worker, no scheduler, no UI or that the scanner is off, which the staging stack contradicts: `docs/M22-RETENTION-LEGAL-HOLDS.md`, `docs/M23-M26-ERASURE-BREACH.md`, `docs/M24-M25-VENDORS-RISK-DPIA.md`, `docs/M29-M38-EVIDENCE.md`, `docs/D3-GOVERNANCE-SCREENS.md` (scanner), and `docs/UAT_GUIDE.md` (says evidence and D3 governance are not built). This PR does not rewrite them; they need a separate docs fix.
-4. **A legal hold with no system chosen covers the whole workspace.** The hold form's "Scope description" is free text for people; it does not narrow what the platform blocks (see `docs/M22-RETENTION-LEGAL-HOLDS.md`). T08.3 used such a hold, and it blocked a task that named no system. Users should be told (done in the workflows guide).
+2. **Reports do not list evidence items.** The readiness and control reports show each control's status (a verified control whose evidence lapsed is shown as expired), but no report lists the evidence items themselves. It is a D1 report item; D3 does not build it before the 24 Dec freeze (D3 known limitations, item 9). `docs/RELEASE_GATES.md` T10.6 recorded the gap with a stale reason ("the evidence module is not built"); the reason is corrected in this PR.
+3. **Several module documents were out of date** (no worker, no scheduler, no UI, scanner off, evidence not built): `docs/M22-RETENTION-LEGAL-HOLDS.md`, `docs/M23-M26-ERASURE-BREACH.md`, `docs/M24-M25-VENDORS-RISK-DPIA.md`, `docs/M29-M38-EVIDENCE.md`, `docs/M30-M21-M39-AUDIT-MAPPING.md`, `docs/D3-GOVERNANCE-SCREENS.md` and `docs/UAT_GUIDE.md`. Corrected in this PR (docs only) against the code and the staging run.
+4. **A legal hold with no system chosen covers the whole workspace.** This is intended: `findBlockingHolds` treats a hold with no target as workspace-wide, and two tests assert it. The hold form's "Scope description" is free text for people and does not narrow it, and the form does not warn about it. T08.3 used such a hold and it blocked a task that named no system. Documented in the workflows guide.
 5. **The RoPA screen cannot move a record out of Draft.** The page says so itself. Approval is available through the API only.
 6. **The RoPA builder asks for the purpose id**, not a name, until D2's purposes screen is in develop.
 7. **There is no downloadable CSV template** for the inventory import. The guide lists the columns.
@@ -127,10 +127,9 @@ The driver was run three times against the same stack. Runs 1 and 2 had failures
 
 ## Screenshots
 
-The 19 files in `docs/screenshots/d3-gates/` were viewed before committing. The ones checked closely
-(`t10-3`, `t09-6`, `t12-3`, `t12-2`, `t08-3`, `t12-5`, `t10-7`) show only `TEST-` names, synthetic user names,
-and `@example.test` addresses. The other twelve use the same page header and `TEST-` content. A reviewer should
-open them before the release sign-off, since this check was by eye.
+The 19 files in `docs/screenshots/d3-gates/` were viewed before committing. Seven were checked closely (`t10-3`, `t09-6`, `t12-3-evidence-scanned-clean`, `t12-2`, `t08-3`, `t12-5`, `t10-7`) and show only `TEST-` names, synthetic user names and `@example.test` addresses. The other twelve use the same page header and `TEST-` content but were not checked closely; the owner reviews them before sign-off:
+
+`t08-1-ropa-linked-to-asset`, `t08-2-retention-review-created`, `t08-4-processor-tasks-closed`, `t09-1-breach-clock`, `t09-3-incident-in-window`, `t09-5-close-refused`, `t09-5-closed-after-cert-in`, `t10-0-readiness-two-verified`, `t10-1-readiness-after-expiry`, `t10-2-readiness-after-rejection`, `t12-3-evidence-pending-scan`, `t12-4-readiness` (all `.png`).
 
 ## Re-running
 

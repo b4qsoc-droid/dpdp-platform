@@ -1,13 +1,13 @@
 # M23 Erasure and M26 Breach (D3)
 
-| Field  | Value                                                                                                                                                   |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status | Services, routes, contracts and tests done. **Not served yet** (no `apps/web`, no worker). No UI.                                                       |
-| Code   | `packages/governance/src/erasure/`, `src/breach/`, on top of `src/cases/` (the case engine state machine)                                               |
-| Tables | `deletion_tasks`, `incidents`, `incident_notifications`, `incident_actions`, `incident_data_elements`, plus `tasks`, `outbox_events`. No schema change. |
-| API    | `docs/openapi.yaml` tag `governance`: `/erasure` (+ 10 actions), `/incidents` (+ transitions, extension, actions, notifications)                        |
-| Events | `deletion_task.completed` and `incident.created` (both already in `docs/events.md`; now produced)                                                       |
-| Tests  | `packages/governance/test/erasure.test.ts`, `breach.test.ts`                                                                                            |
+| Field  | Value                                                                                                                                                      |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status | Services, routes, contracts and tests done. Served by `apps/web` with screens (`docs/D3-GOVERNANCE-P1-SCREENS.md`); the worker sends the breach reminders. |
+| Code   | `packages/governance/src/erasure/`, `src/breach/`, on top of `src/cases/` (the case engine state machine)                                                  |
+| Tables | `deletion_tasks`, `incidents`, `incident_notifications`, `incident_actions`, `incident_data_elements`, plus `tasks`, `outbox_events`. No schema change.    |
+| API    | `docs/openapi.yaml` tag `governance`: `/erasure` (+ 10 actions), `/incidents` (+ transitions, extension, actions, notifications)                           |
+| Events | `deletion_task.completed` and `incident.created` (both already in `docs/events.md`; now produced)                                                          |
+| Tests  | `packages/governance/test/erasure.test.ts`, `breach.test.ts`                                                                                               |
 
 ## How the case engine is used
 
@@ -82,8 +82,7 @@ Consultants have no access to incidents. Auditors read only. Another tenant alwa
 
 ## Limitations
 
-- **No worker or scheduler exists**, so nothing yet turns the due dates into reminders. The tasks carry
-  the due dates for D1's `reminders` queue.
+- **Reminders:** the worker mails client admins and privacy officers about an open immediate-notice task and about the detailed report when about 24 h and 6 h are left (category and link only). Erasure task due dates raise no reminder.
 - **No `case_events` table** (reverted; see the proposal's decision section): history is in audit events and the incident action log.
 - A `records_deleted` count is entered by the operator. The platform cannot verify it.
 - The deletion evidence only has to exist and not be rejected, expired or superseded. It does not have to
@@ -93,4 +92,4 @@ Consultants have no access to incidents. Auditors read only. Another tenant alwa
   and are never written to audit rows or events.
 - The CERT-In task has no deadline and the closing gates are product rules, both for the legal owner to
   confirm. No statutory wording is built in.
-- No UI, no HTTP serving until `apps/web` mounts `createGovernanceRoutes({ storage })`.
+- Served by `apps/web`; screens: `docs/D3-GOVERNANCE-P1-SCREENS.md`. Recording breach actions (containment, investigation, remediation) and the affected data elements have no screen (API only).
