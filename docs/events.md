@@ -136,7 +136,7 @@ catalogue and travel as `due_at`.
 
 ### Rights and grievance event rules (D2, M15/M16)
 
-- `privacy_request.created`: portal (actor `DATA_PRINCIPAL`) or staff intake (actor `USER`). `due_at` is
+- `privacy_request.created`: portal (actor `DATA_PRINCIPAL`) or staff intake (actor `USER`); `grievance.created` likewise (`POST /grievances`). `due_at` is
   `null` until the tenant sets `tenant_profiles.rights_response_days`; no period is assumed.
   `grievance.created` carries `due_at` = received + `grievance_sla_days` (1 to 90).
 - `*.status_changed` is written in the same transaction as every guarded action. `escalate` and

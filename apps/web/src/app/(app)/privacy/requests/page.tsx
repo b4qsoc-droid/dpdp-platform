@@ -2,6 +2,7 @@ import type { Schemas } from '@dpdp/shared-types';
 import {
   Badge,
   Button,
+  buttonVariants,
   Card,
   CardContent,
   EmptyState,
@@ -21,6 +22,7 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
+import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { getT } from '@/i18n/server';
 
@@ -79,7 +81,16 @@ export default async function RequestsPage({
             ? t('privacy.requests.youSeeOnlyRequestsAssigned')
             : t('privacy.requests.requestsFromDataPrincipalsAccess')
         }
-      />
+      >
+        {roleMay(membership.role, 'create', 'privacy_requests') ? (
+          <Link
+            href="/privacy/requests/new"
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            {t('privacy.intake.newRequest')}
+          </Link>
+        ) : null}
+      </PageHeader>
       <form
         method="get"
         className="flex flex-wrap items-end gap-3"

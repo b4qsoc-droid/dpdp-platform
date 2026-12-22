@@ -2280,6 +2280,29 @@
       "description": "Description",
       "actions": "Actions",
       "yourRoleCanReadThis": "Your role can read this grievance but not act on it."
+    },
+    "intake": {
+      "logRequest": "Log a request",
+      "requestIntro": "Record a rights request that reached you by email, phone, post or in person. It starts at \"Identity pending\": check who the person is, then record the check on the request.",
+      "receivedBy": "Received by",
+      "requesterName": "Requester's name",
+      "requesterEmail": "Requester's email",
+      "requesterPhone": "Requester's phone",
+      "contactHint": "Give at least an email or a phone number. Both are stored encrypted.",
+      "whatTheyAsked": "What they asked",
+      "detailsHint": "Documents are not uploaded in this version. Describe what was received and keep the originals in your own records.",
+      "contactMissing": "Enter an email address or a phone number for the requester.",
+      "nextStep": "Next: on the request, use \"Verify identity\" to record how the person was identified. Nothing can be done on the request before that.",
+      "logGrievance": "Log a grievance",
+      "grievanceIntro": "Record a grievance that reached you by email, phone, post or in person. The due date is set from your published grievance response period.",
+      "backToGrievances": "Back to grievances",
+      "category": "Category",
+      "complainantEmail": "Complainant's email (optional)",
+      "complainantEmailHint": "Stored encrypted. Without it, the response is recorded on the grievance but no email can be sent. The name and phone number are not stored on a grievance.",
+      "grievanceDescription": "What the complaint is about",
+      "slaInvalid": "Set the grievance response period (1 to 90 days) in the privacy centre settings first.",
+      "newRequest": "Log a request",
+      "newGrievance": "Log a grievance"
     }
   },
   "portal": {

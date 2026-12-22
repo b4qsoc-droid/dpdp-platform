@@ -2,6 +2,7 @@ import type { Schemas } from '@dpdp/shared-types';
 import {
   Badge,
   Button,
+  buttonVariants,
   Card,
   CardContent,
   EmptyState,
@@ -21,6 +22,7 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
+import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { getT } from '@/i18n/server';
 
@@ -44,7 +46,7 @@ export default async function GrievancesPage({
 }) {
   const t = await getT();
   const q = await searchParams;
-  await requireWorkspace();
+  const { membership } = await requireWorkspace();
   const qs = new URLSearchParams({ limit: '25' });
   for (const k of ['status', 'overdue', 'cursor'] as const) if (q[k]) qs.set(k, q[k]);
   const [list, members] = await Promise.all([
@@ -60,8 +62,17 @@ export default async function GrievancesPage({
     <div className="grid gap-6">
       <PageHeader
         title={t('privacy.grievances.grievances')}
-        intro="Complaints raised by Data Principals in the privacy centre. Each has a due date set when it was received."
-      />
+        intro="Complaints raised by Data Principals in the privacy centre, or logged by staff. Each has a due date set when it was received."
+      >
+        {roleMay(membership.role, 'create', 'grievances') ? (
+          <Link
+            href="/privacy/grievances/new"
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            {t('privacy.intake.newGrievance')}
+          </Link>
+        ) : null}
+      </PageHeader>
       <form
         method="get"
         className="flex flex-wrap items-end gap-3"

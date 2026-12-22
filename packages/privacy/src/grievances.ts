@@ -6,6 +6,7 @@
  * event row, an audit event (ids and enums) and `grievance.status_changed`.
  */
 import { HttpError, defineRoute, notFound, parsePage, toPage } from '@dpdp/auth';
+import { normaliseEmail } from '@dpdp/crypto';
 import { withTenant, writeAuditEvent, type Prisma } from '@dpdp/database';
 import type { Schemas } from '@dpdp/shared-types';
 import { z } from 'zod';
@@ -41,6 +42,7 @@ import {
   type PrivacyRuntime,
 } from './runtime.js';
 import { iso, requireId } from './util.js';
+import { emailSubjectRefs } from './verify.js';
 
 const MODULE = 'grievances' as const;
 const LIMITS = { ip: { window: 60, max: 60 }, slug: { window: 60, max: 600 } };
@@ -67,6 +69,16 @@ const createBody = z
   .object({
     category: z.enum(CATEGORIES),
     description: text(5000),
+    privacy_request_id: z.uuid().optional(),
+  })
+  .strict();
+
+const intakeBody = z
+  .object({
+    channel: z.enum(['EMAIL', 'PHONE', 'POST', 'IN_PERSON']),
+    category: z.enum(CATEGORIES),
+    description: text(5000),
+    complainant_email: z.email().max(254).optional(),
     privacy_request_id: z.uuid().optional(),
   })
   .strict();
@@ -301,6 +313,122 @@ export function grievancePortalRoutes(rt: PrivacyRuntime) {
 }
 
 export function grievanceStaffRoutes(rt: PrivacyRuntime) {
+  const intake = defineRoute({
+    method: 'POST',
+    path: '/api/v1/grievances',
+    auth: 'tenant',
+    permission: { action: 'create', module: MODULE },
+    body: intakeBody,
+    handler: async ({ ctx, body }) => {
+      const cipher = rt.cipher();
+      const tenantId = ctx.tenantId;
+      const email = body.complainant_email ? normaliseEmail(body.complainant_email) : null;
+      const row = await withReference('GR', (reference) =>
+        withTenant(ctx.db, async (db) => {
+          const profile = await db.tenantProfile.findUnique({
+            where: { tenantId },
+            select: { grievanceSlaDays: true },
+          });
+          const days = profile?.grievanceSlaDays;
+          if (!validGrievanceSla(days)) {
+            throw new HttpError(
+              409,
+              'sla_invalid',
+              'The grievance response period of this organisation is not configured correctly',
+            );
+          }
+          if (body.privacy_request_id) {
+            const own = await db.privacyRequest.findFirst({
+              where: { id: body.privacy_request_id, tenantId },
+              select: { id: true },
+            });
+            if (!own)
+              throw new HttpError(
+                400,
+                'invalid_privacy_request',
+                'privacy_request_id is not a request of this workspace',
+              );
+          }
+          const refs = email ? emailSubjectRefs(rt.hasher, email) : null;
+          const subject = refs
+            ? await db.subject.findFirst({
+                where: { tenantId, OR: refs.refs.map((r) => ({ refType: r.t, refHash: r.h })) },
+                select: { id: true },
+              })
+            : null;
+          const now = new Date();
+          const created = await db.grievance.create({
+            data: {
+              tenantId,
+              reference,
+              status: 'RECEIVED',
+              channel: body.channel,
+              category: body.category,
+              subjectId: subject?.id ?? null,
+              ...(email
+                ? {
+                    complainantEmailEnc: await encBytes(
+                      cipher,
+                      tenantId,
+                      'grievances.complainant_email_enc',
+                      email,
+                    ),
+                    complainantEmailHash: refs!.sub,
+                  }
+                : {}),
+              descriptionEnc: await encBytes(
+                cipher,
+                tenantId,
+                'grievances.description_enc',
+                body.description,
+              ),
+              privacyRequestId: body.privacy_request_id ?? null,
+              receivedAt: now,
+              dueAt: addDays(now, days),
+            },
+          });
+          await db.grievanceEvent.create({
+            data: {
+              tenantId,
+              grievanceId: created.id,
+              fromStatus: null,
+              toStatus: 'RECEIVED',
+              eventType: 'CREATED',
+              actorType: ctx.db.actorType,
+              actorId: ctx.db.actorId,
+            },
+          });
+          await emit(
+            db,
+            ctx.db,
+            'grievance.created',
+            'grievance',
+            created.id,
+            subject?.id ?? null,
+            {
+              case_id: created.id,
+              case_type: 'GRIEVANCE',
+              due_at: iso(created.dueAt),
+            },
+          );
+          await writeAuditEvent(db, ctx.db, {
+            action: 'grievance.created',
+            targetType: 'grievance',
+            targetId: created.id,
+            metadata: {
+              category: body.category,
+              channel: body.channel,
+              slaDays: days,
+              linkedRequest: created.privacyRequestId !== null,
+            },
+          });
+          return created;
+        }),
+      );
+      return { status: 201, body: grievanceSummary(row) };
+    },
+  });
+
   const list = defineRoute({
     method: 'GET',
     path: '/api/v1/grievances',
@@ -535,5 +663,5 @@ export function grievanceStaffRoutes(rt: PrivacyRuntime) {
     },
   });
 
-  return [list, detail, patch];
+  return [intake, list, detail, patch];
 }

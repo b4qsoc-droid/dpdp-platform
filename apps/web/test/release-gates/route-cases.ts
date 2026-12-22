@@ -660,6 +660,9 @@ export const REQUESTS: Record<string, (ids: Ids) => CaseRequest> = {
     params: { id: i.privacyRequest },
     body: { action: 'assign', assignee_user_id: i.user },
   }),
+  'POST /grievances': () => ({
+    body: { channel: 'EMAIL', category: 'OTHER', description: 'TEST gate grievance intake' },
+  }),
   'GET /grievances': () => ({}),
   'GET /grievances/{id}': (i) => ({ params: { id: i.grievance } }),
   'PATCH /grievances/{id}': (i) => ({

@@ -2570,6 +2570,18 @@ components:
             events: { type: array, items: { $ref: '#/components/schemas/PrivacyCaseEvent' } }
             communications:
               { type: array, items: { $ref: '#/components/schemas/CaseCommunication' } }
+    GrievanceIntake:
+      type: object
+      additionalProperties: false
+      required: [channel, category, description]
+      description: Manual intake by staff of a grievance received outside the privacy centre.
+      properties:
+        channel: { type: string, enum: [EMAIL, PHONE, POST, IN_PERSON] }
+        category:
+          { type: string, enum: [NOTICE, CONSENT, RIGHTS_REQUEST, DATA_ACCURACY, SECURITY, OTHER] }
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        complainant_email: { type: string, format: email, maxLength: 254 }
+        privacy_request_id: { type: string, format: uuid }
     GrievanceUpdate:
       description: >
         One action per call. Invalid transitions return 409 `invalid_transition` with the current
@@ -10441,7 +10453,7 @@ paths:
       x-permission: { action: read, module: grievances }
       summary: 'Grievances (staff session, `grievances` module).'
       description: |
-        Grievances are opened by the Data Principal in the privacy centre.
+        Grievances are opened by the Data Principal in the privacy centre, or entered by staff (`POST /grievances`).
       security: [{ session: [] }]
       parameters:
         - { $ref: '#/components/parameters/Cursor' }
@@ -10461,6 +10473,30 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createGrievance
+      tags: [privacy]
+      x-status: implemented
+      x-owner: D2
+      x-permission: { action: create, module: grievances }
+      summary: 'Manual intake of a grievance received by email, phone, post or in person.'
+      description: |
+        Starts at RECEIVED with `due_at` = received + the published `grievance_sla_days` (409 `sla_invalid`
+        when it is not configured). The complainant's name and phone are not stored on a grievance; the optional
+        email is encrypted and is the only address an update email can go to. Emits `grievance.created`.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/GrievanceIntake' } } }
+      responses:
+        '201':
+          description: OK
+          content:
+            { application/json: { schema: { $ref: '#/components/schemas/GrievanceSummary' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /grievances/{id}:
     get:
       operationId: getGrievance

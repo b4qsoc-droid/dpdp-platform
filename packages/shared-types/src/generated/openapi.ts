@@ -2533,11 +2533,17 @@ export interface paths {
         };
         /**
          * Grievances (staff session, `grievances` module).
-         * @description Grievances are opened by the Data Principal in the privacy centre.
+         * @description Grievances are opened by the Data Principal in the privacy centre, or entered by staff (`POST /grievances`).
          */
         get: operations["listGrievances"];
         put?: never;
-        post?: never;
+        /**
+         * Manual intake of a grievance received by email, phone, post or in person.
+         * @description Starts at RECEIVED with `due_at` = received + the published `grievance_sla_days` (409 `sla_invalid`
+         *     when it is not configured). The complainant's name and phone are not stored on a grievance; the optional
+         *     email is encrypted and is the only address an update email can go to. Emits `grievance.created`.
+         */
+        post: operations["createGrievance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6212,6 +6218,18 @@ export interface components {
             closed_at: string | null;
             events: components["schemas"]["PrivacyCaseEvent"][];
             communications: components["schemas"]["CaseCommunication"][];
+        };
+        /** @description Manual intake by staff of a grievance received outside the privacy centre. */
+        GrievanceIntake: {
+            /** @enum {string} */
+            channel: "EMAIL" | "PHONE" | "POST" | "IN_PERSON";
+            /** @enum {string} */
+            category: "NOTICE" | "CONSENT" | "RIGHTS_REQUEST" | "DATA_ACCURACY" | "SECURITY" | "OTHER";
+            description: string;
+            /** Format: email */
+            complainant_email?: string;
+            /** Format: uuid */
+            privacy_request_id?: string;
         };
         /** @description One action per call. Invalid transitions return 409 `invalid_transition` with the current status. */
         GrievanceUpdate: {
@@ -13449,6 +13467,34 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    createGrievance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrievanceIntake"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrievanceSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     getGrievance: {

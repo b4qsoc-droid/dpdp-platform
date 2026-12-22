@@ -1091,6 +1091,95 @@ describe('M16 grievances', () => {
   });
 });
 
+describe('M16 staff grievance intake', () => {
+  const body = (over: Record<string, unknown> = {}) => ({
+    channel: 'PHONE',
+    category: 'NOTICE',
+    description: `${MARK} taken by phone`,
+    ...over,
+  });
+
+  it('logs a grievance received by phone: due date from the setting, encrypted, outbox without personal data', async () => {
+    await owner.tenantProfile.update({
+      where: { tenantId: tenantA },
+      data: { grievanceSlaDays: 10 },
+    });
+    try {
+      const email = `phone-gr-${hex()}@example.test`;
+      const res = await staff<Schemas['GrievanceSummary']>(
+        officerA.browser,
+        'POST',
+        '/grievances',
+        body({ complainant_email: email }),
+      );
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: 'RECEIVED', channel: 'PHONE', category: 'NOTICE' });
+      expect(new Date(res.body.due_at).getTime() - new Date(res.body.received_at).getTime()).toBe(
+        10 * 24 * 3600 * 1000,
+      );
+      const row = await owner.grievance.findUniqueOrThrow({ where: { id: res.body.id } });
+      expect(Buffer.from(row.descriptionEnc!).includes(MARK)).toBe(false);
+      expect(Buffer.from(row.complainantEmailEnc!).includes(email)).toBe(false);
+      const ev = await owner.outboxEvent.findFirstOrThrow({
+        where: { aggregateId: res.body.id, eventType: 'grievance.created' },
+      });
+      expect(JSON.stringify(ev.payload)).not.toMatch(/MARK|phone-gr/);
+      const detail = await staff<Schemas['GrievanceDetail']>(
+        officerA.browser,
+        'GET',
+        `/grievances/${res.body.id}`,
+      );
+      expect(detail.body).toMatchObject({
+        description: `${MARK} taken by phone`,
+        complainant_email: email,
+      });
+      // Without an email it is still logged (no address to write to).
+      expect((await staff(officerA.browser, 'POST', '/grievances', body())).status).toBe(201);
+    } finally {
+      await owner.tenantProfile.update({
+        where: { tenantId: tenantA },
+        data: { grievanceSlaDays: 30 },
+      });
+    }
+  });
+
+  it('refuses a foreign request link, bad bodies and other callers', async () => {
+    await owner.tenantProfile.update({
+      where: { tenantId: tenantA },
+      data: { grievanceSlaDays: 10 },
+    });
+    try {
+      expect(
+        (
+          await staff(
+            officerA.browser,
+            'POST',
+            '/grievances',
+            body({ privacy_request_id: randomUUID() }),
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (await staff(officerA.browser, 'POST', '/grievances', body({ tenant_id: tenantB }))).status,
+      ).toBe(400);
+      expect(
+        (await staff(officerA.browser, 'POST', '/grievances', body({ channel: 'SMS' }))).status,
+      ).toBe(400);
+      expect((await staff(auditorA, 'POST', '/grievances', body())).status).toBe(403);
+      expect((await api('/grievances', { body: body() })).status).toBe(401);
+      expect(
+        (await api('/grievances', { body: body(), headers: { authorization: `Bearer ${apiKey}` } }))
+          .status,
+      ).toBe(401);
+    } finally {
+      await owner.tenantProfile.update({
+        where: { tenantId: tenantA },
+        data: { grievanceSlaDays: 30 },
+      });
+    }
+  });
+});
+
 describe('privacy of stored data, events and logs', () => {
   it('holds no plaintext personal data outside the encrypted columns', async () => {
     const [
