@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LookupHasher,
   generateApiKey,
+  hmacSha256,
   parseApiKey,
   randomToken,
   safeEqual,
@@ -60,5 +61,15 @@ describe('tokens', () => {
     expect(randomToken()).not.toBe(t);
     expect(safeEqual(t, t)).toBe(true);
     expect(safeEqual(t, `${t}x`)).toBe(false);
+  });
+});
+
+describe('hmacSha256', () => {
+  it('matches the RFC 4231 test case 2 vector and differs per key and message', () => {
+    expect(hmacSha256('Jefe', 'what do ya want for nothing?').toString('hex')).toBe(
+      '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+    );
+    expect(hmacSha256('Jefe', 'a').equals(hmacSha256('Jefe', 'b'))).toBe(false);
+    expect(hmacSha256('Jefe', 'a').equals(hmacSha256('Jeff', 'a'))).toBe(false);
   });
 });

@@ -49,6 +49,7 @@ Vitest · Playwright · Docker Compose · GitHub Actions · pnpm workspaces.
 | `packages/ui`           | Design system (shadcn/ui based)                                  | D1        |
 | `packages/consent`      | Purposes, notices, consent ledger, processing validation         | D2        |
 | `packages/privacy`      | Privacy centre, rights requests, grievances, nominations         | D2        |
+| `packages/webhooks`     | Signed webhooks: endpoint API, SSRF guard, signing (M32)         | D2        |
 | `packages/web-sdk`      | Versioned browser SDK                                            | D2        |
 | `packages/governance`   | Inventory, RoPA, retention, erasure, vendors, risk, breach       | D3        |
 | `packages/compliance`   | Catalogue, assessments, controls, evidence, readiness, reports   | D1 / D3   |

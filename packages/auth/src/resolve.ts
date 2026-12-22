@@ -16,12 +16,14 @@ import {
   mintPlatformContext,
   mintTenantContext,
   resolveApiKeyPrefix,
+  resolvePrivacyCentreSlug,
   resolveSiteKey,
 } from '@dpdp/database/internal';
 import type { Auth } from './auth.js';
 import type {
   ApiKeyRequestContext,
   PlatformRequestContext,
+  PrivacyCentreRequestContext,
   SessionInfo,
   SiteKeyRequestContext,
   TenantRequestContext,
@@ -339,5 +341,38 @@ export async function resolveSiteKeyContext(
     origin: origin.origin,
     tenantStatus: app.tenantStatus,
     billing: await loadBillingForTenant(app.tenantId),
+  });
+}
+
+/**
+ * Public privacy centre: the tenant is derived from the slug only. Returns null for an unknown slug
+ * or a closed tenant; callers must answer unpublished and unknown identically (404). Suspended
+ * tenants stay reachable: Data Principal rights are essential.
+ */
+export async function resolvePrivacyCentreContext(
+  { hasher }: Pick<ResolverDeps, 'hasher'>,
+  slug: string,
+  request: Request,
+  requestId: string,
+): Promise<PrivacyCentreRequestContext | null> {
+  const centre = await resolvePrivacyCentreSlug(slug);
+  if (!centre || centre.tenantStatus === 'CLOSED') return null;
+  const db = mintTenantContext({
+    tenantId: centre.tenantId,
+    userId: null,
+    actorType: 'DATA_PRINCIPAL',
+    actorId: null,
+    source: 'privacy_centre',
+    requestId,
+    ...requestHashes(request, hasher),
+  });
+  return Object.freeze({
+    kind: 'privacy_centre',
+    requestId,
+    db,
+    tenantId: centre.tenantId,
+    privacyCentreId: centre.privacyCentreId,
+    isPublished: centre.isPublished,
+    tenantStatus: centre.tenantStatus,
   });
 }

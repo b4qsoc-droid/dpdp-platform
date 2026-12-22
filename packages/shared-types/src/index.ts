@@ -19,11 +19,12 @@ export type EventType = Schemas['EventType'];
 /** Every outbox event type. A test checks this list against docs/openapi.yaml and docs/events.md. */
 export const EVENT_TYPES = [
   'consent.granted',
-  'consent.denied',
+  'consent.declined',
   'consent.withdrawn',
   'notice.published',
   'privacy_request.created',
   'privacy_request.status_changed',
+  'privacy_request.erasure_approved',
   'grievance.created',
   'grievance.status_changed',
   'incident.created',
@@ -47,6 +48,8 @@ export const EVENT_TYPES = [
   'control.status_changed',
   'task.status_changed',
   'readiness.snapshot_created',
+  'webhook.test',
+  'webhook.redelivery_requested',
 ] as const satisfies readonly EventType[];
 
 // Compile-time check that EVENT_TYPES covers the whole EventType enum.
@@ -56,11 +59,12 @@ export const _eventTypesAreExhaustive: MissingEventTypes extends never ? true : 
 /** Envelope + typed `data` for each event type. */
 export interface EventByType {
   'consent.granted': Schemas['ConsentGrantedEvent'];
-  'consent.denied': Schemas['ConsentDeniedEvent'];
+  'consent.declined': Schemas['ConsentDeclinedEvent'];
   'consent.withdrawn': Schemas['ConsentWithdrawnEvent'];
   'notice.published': Schemas['NoticePublishedEvent'];
   'privacy_request.created': Schemas['PrivacyRequestCreatedEvent'];
   'privacy_request.status_changed': Schemas['PrivacyRequestStatusChangedEvent'];
+  'privacy_request.erasure_approved': Schemas['PrivacyRequestErasureApprovedEvent'];
   'grievance.created': Schemas['GrievanceCreatedEvent'];
   'grievance.status_changed': Schemas['GrievanceStatusChangedEvent'];
   'incident.created': Schemas['IncidentCreatedEvent'];
@@ -84,6 +88,8 @@ export interface EventByType {
   'control.status_changed': Schemas['ControlStatusChangedEvent'];
   'task.status_changed': Schemas['TaskStatusChangedEvent'];
   'readiness.snapshot_created': Schemas['ReadinessSnapshotCreatedEvent'];
+  'webhook.test': Schemas['WebhookTestEvent'];
+  'webhook.redelivery_requested': Schemas['WebhookRedeliveryRequestedEvent'];
 }
 
 export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
@@ -91,11 +97,12 @@ export type EventEnvelope<T extends EventType = EventType> = EventByType[T];
 /** Schema version per event type. Bump on any breaking change to `data` (docs/events.md). */
 export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze({
   'consent.granted': 1,
-  'consent.denied': 1,
+  'consent.declined': 1,
   'consent.withdrawn': 1,
   'notice.published': 1,
   'privacy_request.created': 1,
   'privacy_request.status_changed': 1,
+  'privacy_request.erasure_approved': 1,
   'grievance.created': 1,
   'grievance.status_changed': 1,
   'incident.created': 1,
@@ -119,4 +126,6 @@ export const EVENT_VERSIONS: Readonly<Record<EventType, number>> = Object.freeze
   'control.status_changed': 1,
   'task.status_changed': 1,
   'readiness.snapshot_created': 1,
+  'webhook.test': 1,
+  'webhook.redelivery_requested': 1,
 });

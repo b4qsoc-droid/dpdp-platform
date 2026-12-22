@@ -1,0 +1,29 @@
+{
+  "name": "@dpdp/webhooks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Signed webhooks (M32): endpoint API, SSRF guard, signing. The delivery worker lives in apps/worker. Owner: Developer 2.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dpdp/auth": "workspace:*",
+    "@dpdp/crypto": "workspace:*",
+    "@dpdp/database": "workspace:*",
+    "@dpdp/shared-types": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "ioredis": "6.2.0",
+    "dotenv": "18.0.10",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

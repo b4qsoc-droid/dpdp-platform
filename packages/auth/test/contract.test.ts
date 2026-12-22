@@ -13,6 +13,7 @@ import { createTestServer } from './support/helpers.js';
 interface Operation {
   operationId: string;
   'x-status': 'implemented' | 'planned';
+  'x-owner'?: string;
   /** `web-route`: a Next.js route handler outside the REST router (health and readiness). */
   'x-served-by'?: 'web-route';
   'x-permission'?: { action: string; module: string };
@@ -39,7 +40,12 @@ function implementedOperations() {
   for (const [path, item] of Object.entries(spec.paths)) {
     for (const method of METHODS) {
       const op = item[method];
-      if (op?.['x-status'] === 'implemented' && op['x-served-by'] === undefined)
+      // Routes owned by D2 are served by @dpdp/consent and checked by its own contract test.
+      if (
+        op?.['x-status'] === 'implemented' &&
+        op['x-owner'] !== 'D2' &&
+        op['x-served-by'] === undefined
+      )
         out.set(`${method.toUpperCase()} ${path}`, op);
     }
   }

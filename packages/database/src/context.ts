@@ -7,7 +7,7 @@
 import type { ActorType, PlatformRole } from './generated/prisma/enums.js';
 
 /** Where the tenant was derived from. Never "body", "path" or "query". */
-export type ContextSource = 'session' | 'api_key' | 'site_key' | 'job';
+export type ContextSource = 'session' | 'api_key' | 'site_key' | 'privacy_centre' | 'job';
 
 export interface TenantContext {
   readonly kind: 'tenant';

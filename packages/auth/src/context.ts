@@ -93,6 +93,17 @@ export interface SiteKeyRequestContext {
   readonly billing: TenantBilling;
 }
 
+/** A public privacy-centre request: tenant derived from the slug, acts as a Data Principal. */
+export interface PrivacyCentreRequestContext {
+  readonly kind: 'privacy_centre';
+  readonly requestId: string;
+  readonly db: TenantContext;
+  readonly tenantId: string;
+  readonly privacyCentreId: string;
+  readonly isPublished: boolean;
+  readonly tenantStatus: TenantStatus;
+}
+
 export interface PublicRequestContext {
   readonly kind: 'public';
   readonly requestId: string;

@@ -9,6 +9,7 @@ export {
 export {
   LookupHasher,
   generateApiKey,
+  hmacSha256,
   normaliseEmail,
   parseApiKey,
   randomToken,

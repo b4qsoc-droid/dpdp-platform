@@ -42,6 +42,8 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface JsonResult {
   status?: number;
   body: unknown;
+  /** Extra response headers (e.g. a short Cache-Control on GET /sdk/config). Overrides the defaults. */
+  headers?: Readonly<Record<string, string>>;
 }
 
 interface HandlerArgs<C, B> {
@@ -242,7 +244,7 @@ function json(
   body: unknown,
   requestId: string,
   setCookie: string[] = [],
-  extraHeaders: Record<string, string> = {},
+  extraHeaders: Readonly<Record<string, string>> = {},
 ): Response {
   const headers = new Headers({
     'content-type': 'application/json; charset=utf-8',
@@ -298,7 +300,27 @@ export interface Router {
   handle(request: Request): Promise<Response>;
 }
 
+/**
+ * Refuses a table that declares one method and path twice, which would make the second route
+ * unreachable (or a second route silently win). The one allowed pair is exactly one site_key and one
+ * api_key route (the browser SDK and the server variant of /consent/events and /consent/withdraw).
+ * Parameter names do not matter: `/a/:id` and `/a/:name` are the same route.
+ */
+export function assertNoDuplicateRoutes(routes: readonly RouteDefinition[]): void {
+  const seen = new Map<string, AuthMode[]>();
+  for (const route of routes) {
+    const key = `${route.method} ${route.path.replace(/:[^/]+/g, ':')}`;
+    seen.set(key, [...(seen.get(key) ?? []), route.auth]);
+  }
+  for (const [key, modes] of seen) {
+    if (modes.length === 1) continue;
+    const pair = modes.length === 2 && modes.includes('site_key') && modes.includes('api_key');
+    if (!pair) throw new Error(`Duplicate route ${key} (${modes.join(', ')})`);
+  }
+}
+
 export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinition[]): Router {
+  assertNoDuplicateRoutes(routes);
   const compiled = routes.map(compile);
   const appOrigin = new URL(deps.env.APP_BASE_URL).origin;
 
@@ -329,17 +351,19 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
       }
     }
 
-    let match: { c: CompiledRoute; values: string[] } | null = null;
+    const matches: { c: CompiledRoute; values: string[] }[] = [];
     let pathMatched = false;
     for (const c of compiled) {
       const m = c.pattern.exec(url.pathname);
       if (!m) continue;
       pathMatched = true;
-      if (c.route.method === request.method) {
-        match = { c, values: m.slice(1) };
-        break;
-      }
+      if (c.route.method === request.method) matches.push({ c, values: m.slice(1) });
     }
+    // One method+path may be declared twice, once as a site_key route (browser SDK, gets CORS) and
+    // once as an api_key route (server). X-Site-Key picks the SDK variant; otherwise the first other one.
+    const wantsSite = request.headers.has('x-site-key');
+    const match =
+      matches.find((x) => (x.c.route.auth === 'site_key') === wantsSite) ?? matches[0] ?? null;
     if (!match) {
       return pathMatched
         ? errorResponse(new HttpError(405, 'method_not_allowed', 'Method not allowed'), requestId)
@@ -448,7 +472,7 @@ export function createRouter(deps: ResolverDeps, routes: readonly RouteDefinitio
         break;
       }
     }
-    return json(result.status ?? 200, result.body, requestId, setCookie);
+    return json(result.status ?? 200, result.body, requestId, setCookie, result.headers);
   }
 
   return {

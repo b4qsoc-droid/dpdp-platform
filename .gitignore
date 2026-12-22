@@ -46,6 +46,10 @@ desktop.ini
 *.dump
 *.sql.gz
 
+# Local synthetic seed output for examples/test-site (holds a local-only server key)
+examples/test-site/.seed.json
+test-results/
+playwright-report/
 # Written by `next dev`; not part of the repository
 apps/web/AGENTS.md
 
