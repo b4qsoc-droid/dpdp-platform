@@ -8,7 +8,7 @@
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { sha256Hex } from '@dpdp/crypto';
-import { seedMembership, type OwnerClient } from '@dpdp/database/test-support';
+import { auditSafeSuffix, seedMembership, type OwnerClient } from '@dpdp/database/test-support';
 import type { Schemas } from '@dpdp/shared-types';
 import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest';
 import type { SeedDefaultControls } from '../src/default-controls.js';
@@ -154,7 +154,7 @@ beforeAll(async () => {
   });
 
   // Reference data the platform operator would normally maintain (synthetic, test-only).
-  const suffix = randomBytes(4).toString('hex');
+  const suffix = auditSafeSuffix();
   trialPlanId = (
     await owner.plan.create({
       data: {
@@ -641,7 +641,7 @@ describe('POST /api/v1/tenants refusals leave nothing behind', () => {
 
     const second = await owner.plan.create({
       data: {
-        code: `TRIAL2-${randomBytes(4).toString('hex')}`,
+        code: `TRIAL2-${auditSafeSuffix()}`,
         name: 'Second trial',
         isTrial: true,
         trialDays: 7,

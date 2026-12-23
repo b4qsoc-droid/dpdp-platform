@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { config as loadEnv } from 'dotenv';
+import { auditStringProblem } from '../src/audit.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { AgreementType } from '../src/generated/prisma/enums.js';
 
@@ -78,6 +79,17 @@ function fail(dir: string, message: string): never {
   throw new ReferenceDataError(`reference set ${path.basename(dir)}: ${message}`);
 }
 
+/**
+ * Plan codes and agreement versions are written to audit metadata (tenant.created, subscription and
+ * agreement events). One the audit guard would refuse makes every sign-up fail with a 500, so it is
+ * refused here, at load time. The value is not echoed: the rule exists to keep phone/ID-like numbers
+ * out of logs.
+ */
+function requireAuditSafe(dir: string, field: string, value: string): void {
+  const problem = auditStringProblem(value);
+  if (problem) fail(dir, `${field} fails the audit metadata rules: ${problem}`);
+}
+
 function readJson(dir: string, name: string): unknown {
   const file = path.join(dir, name);
   if (!existsSync(file)) fail(dir, `${name} is missing`);
@@ -104,6 +116,7 @@ function parsePlans(dir: string, raw: unknown): ReferencePlan[] {
     if (!isObject(p)) fail(dir, `${at} must be an object`);
     if (typeof p.code !== 'string' || !/^[A-Z][A-Z0-9_]{1,31}$/.test(p.code))
       fail(dir, `${at}.code must be UPPER_CASE (2 to 32 characters)`);
+    requireAuditSafe(dir, `${at}.code`, p.code);
     if (seen.has(p.code)) fail(dir, `${at}.code ${p.code} is listed twice`);
     seen.add(p.code);
     if (typeof p.name !== 'string' || p.name.trim() === '') fail(dir, `${at}.name is required`);
@@ -159,6 +172,7 @@ function parseAgreements(dir: string, raw: unknown): ReferenceAgreement[] {
       fail(dir, `${at}.type must be one of ${AGREEMENT_TYPES.join(', ')}`);
     if (typeof a.version !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(a.version))
       fail(dir, `${at}.version must be 1 to 40 characters of letters, digits, . _ -`);
+    requireAuditSafe(dir, `${at}.version`, a.version);
     const key = `${a.type}/${a.version}`;
     if (seen.has(key)) fail(dir, `${at}: ${key} is listed twice`);
     seen.add(key);

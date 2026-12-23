@@ -8,11 +8,16 @@
  *   - GET /api/v1/tenant/subscription reports it.
  * Real Better Auth, Postgres, Redis. Synthetic @example.test identities only.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { LookupHasher } from '@dpdp/crypto';
 import { computeBilling } from '@dpdp/database';
 import { mintTenantContext } from '@dpdp/database/internal';
-import { seedMembership, seedTenant, type OwnerClient } from '@dpdp/database/test-support';
+import {
+  auditSafeSuffix,
+  seedMembership,
+  seedTenant,
+  type OwnerClient,
+} from '@dpdp/database/test-support';
 import type { Schemas } from '@dpdp/shared-types';
 import { afterAll, beforeAll, describe, expect, it, inject } from 'vitest';
 import type {
@@ -435,8 +440,6 @@ interface Admin extends Actor {
   tenantId: string;
 }
 
-const suffix = () => randomBytes(4).toString('hex');
-
 async function newUser(label: string): Promise<Actor> {
   const browser = new Browser(server);
   const email = uniqueEmail(label);
@@ -447,7 +450,7 @@ async function newUser(label: string): Promise<Actor> {
 async function makePlan(keys: string[], limits: Record<string, number> = {}) {
   return owner.plan.create({
     data: {
-      code: `T-${suffix()}`,
+      code: `T-${auditSafeSuffix()}`,
       name: 'Test plan',
       entitlements: {
         create: [

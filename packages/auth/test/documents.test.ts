@@ -4,8 +4,8 @@
  * triggers) and Redis; in-memory object storage. Templates are SYNTHETIC ("TEST-TEMPLATE-1"): the
  * platform never writes policy or template text, and none of the strings below is, or imitates, one.
  */
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { seedPlatformStaff, type OwnerClient } from '@dpdp/database/test-support';
+import { createHash, randomUUID } from 'node:crypto';
+import { auditSafeSuffix, seedPlatformStaff, type OwnerClient } from '@dpdp/database/test-support';
 import { createMemoryStorage, type MemoryStorage } from '@dpdp/storage';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadAuthEnv } from '../src/env.js';
@@ -34,7 +34,7 @@ const h = harness(
 );
 
 const sha256 = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
-const tag = () => randomBytes(3).toString('hex');
+const tag = () => auditSafeSuffix();
 
 /** A synthetic template body that uses every supported placeholder. */
 const SYNTHETIC_BODY = [

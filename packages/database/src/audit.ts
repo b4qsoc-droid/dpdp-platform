@@ -44,6 +44,21 @@ const SAFE_STRING = /^[A-Za-z0-9_.:\-/]{0,128}$/;
 const LONG_DIGITS = /\d{7,}/;
 const MAX_KEYS = 24;
 
+/**
+ * Why a string would be refused as an audit metadata value, or null when it is allowed. Data that is
+ * later written to audit metadata (plan codes, agreement versions) is checked with this when it is
+ * loaded, so a bad value is refused at load time rather than failing a request later.
+ */
+export function auditStringProblem(value: string): string | null {
+  if (!SAFE_STRING.test(value)) {
+    return "only identifier-like strings are allowed (no spaces, '@' or free text)";
+  }
+  if (!isUuid(value) && LONG_DIGITS.test(value)) {
+    return 'long digit sequences are not allowed (possible phone/ID number)';
+  }
+  return null;
+}
+
 export function assertSafeAuditMetadata(metadata: unknown): asserts metadata is AuditMetadata {
   if (metadata === undefined) return;
   if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
@@ -70,16 +85,8 @@ export function assertSafeAuditMetadata(metadata: unknown): asserts metadata is 
       continue;
     }
     if (typeof value === 'string') {
-      if (!SAFE_STRING.test(value)) {
-        throw new AuditMetadataError(
-          `metadata.${key}: only identifier-like strings are allowed (no spaces, '@' or free text)`,
-        );
-      }
-      if (!isUuid(value) && LONG_DIGITS.test(value)) {
-        throw new AuditMetadataError(
-          `metadata.${key}: long digit sequences are not allowed (possible phone/ID number)`,
-        );
-      }
+      const problem = auditStringProblem(value);
+      if (problem) throw new AuditMetadataError(`metadata.${key}: ${problem}`);
       continue;
     }
     throw new AuditMetadataError(`metadata.${key}: nested values are not allowed`);

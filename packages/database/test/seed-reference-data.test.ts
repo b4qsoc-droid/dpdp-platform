@@ -8,6 +8,8 @@ import {
   MODULE_KEYS,
   PLACEHOLDER_AGREEMENTS,
   PLACEHOLDER_NOTICE,
+  PLACEHOLDER_PLANS,
+  assertPlaceholdersAuditSafe,
   seedReferenceData,
 } from '../scripts/seed-reference-data.js';
 import { getClient } from '../src/internal.js';
@@ -21,6 +23,24 @@ beforeAll(() => {
 
 afterAll(async () => {
   await owner.$disconnect();
+});
+
+describe('assertPlaceholdersAuditSafe (plan codes and agreement versions reach audit metadata)', () => {
+  it('accepts the built-in placeholder values', () => {
+    expect(() => assertPlaceholdersAuditSafe()).not.toThrow();
+  });
+
+  it('refuses a plan code or agreement version the audit guard would reject, naming the field', () => {
+    expect(() =>
+      assertPlaceholdersAuditSafe([...PLACEHOLDER_PLANS, { code: 'PLAN1234567' }]),
+    ).toThrow(/PLACEHOLDER_PLANS\[3\]\.code fails the audit metadata rules: long digit sequences/);
+    expect(() => assertPlaceholdersAuditSafe(PLACEHOLDER_PLANS, '20261222')).toThrow(
+      /AGREEMENT_VERSION fails the audit metadata rules: long digit sequences/,
+    );
+    expect(() => assertPlaceholdersAuditSafe(PLACEHOLDER_PLANS, 'v 0.1')).toThrow(
+      /AGREEMENT_VERSION fails the audit metadata rules: only identifier-like strings/,
+    );
+  });
 });
 
 describe('seedReferenceData', () => {

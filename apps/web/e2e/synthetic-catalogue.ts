@@ -1,14 +1,14 @@
+import { auditSafeSuffix } from '@dpdp/database/test-support';
 /**
  * A SYNTHETIC catalogue document for the browser test (docs/CATALOGUE_FORMAT.md). Every reference,
  * code, title and question is an obviously fake placeholder; none of it is, or paraphrases, statutory
  * text. A copy of the auth package's test fixture, because e2e must not import another package's tests.
  */
-import { randomBytes } from 'node:crypto';
 
 export function syntheticCatalogue(overrides: Record<string, unknown> = {}) {
   return {
     format: 'dpdp-catalogue/1',
-    framework: { code: `TEST-FW-${randomBytes(3).toString('hex')}`, name: 'Synthetic framework' },
+    framework: { code: `TEST-FW-${auditSafeSuffix()}`, name: 'Synthetic framework' },
     version: '0.0.1-test',
     legal_source_note: 'Synthetic test data. Not a legal source.',
     questions: [

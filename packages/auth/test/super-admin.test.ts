@@ -4,9 +4,10 @@
  * verifier. Every platform action must leave a PlatformAuditEvent carrying its request id.
  * Real Better Auth, Postgres, Redis. Synthetic @example.test identities only.
  */
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { LookupHasher } from '@dpdp/crypto';
 import {
+  auditSafeSuffix,
   seedMembership,
   seedPlatformStaff,
   seedTenant,
@@ -34,17 +35,6 @@ type TenantStatus = Schemas['TenantStatus'];
 
 const DAY = 24 * 60 * 60 * 1000;
 const ALL_MODULES = MODULES.map((m) => `module.${m}`);
-/**
- * Plan codes end up in audit metadata, whose guard rejects any string with 7 or more consecutive digits
- * (it could be a phone or account number). Six letters plus a number of at most two digits can never
- * contain such a run, unlike random hex, which does by chance about 1 time in 30.
- */
-const suffix = () => {
-  const letters = Array.from({ length: 6 }, () => 'abcdefghijklmnopqrstuvwxyz'[randomInt(26)]).join(
-    '',
-  );
-  return `${letters}${randomInt(100)}`;
-};
 
 let server: AuthServer;
 let moduleServer: AuthServer;
@@ -119,7 +109,7 @@ function createPlan(
 ) {
   return owner.plan.create({
     data: {
-      code: `${opts.trial ? 'TRIAL' : 'PLAN'}-${suffix()}`,
+      code: `${opts.trial ? 'TRIAL' : 'PLAN'}-${auditSafeSuffix()}`,
       name: opts.trial ? 'Trial (test)' : 'Paid (test)',
       isTrial: opts.trial ?? false,
       trialDays: opts.trial ? 14 : null,
