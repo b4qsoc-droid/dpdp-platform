@@ -5,7 +5,7 @@
  * outbox, audit, notification and log output. All identities are synthetic (@example.test).
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { ROLE_GRANTS, type AuthServer } from '@dpdp/auth';
+import type { AuthServer } from '@dpdp/auth';
 import {
   seedApplication,
   seedMembership,
@@ -594,18 +594,15 @@ describe('M14 settings: rights_response_days and the privacy contact, through th
     await put(adminA, settings());
   });
 
-  it('403 for roles without consent:manage; a privacy officer follows the role grants', async () => {
+  it('403 for roles without consent:manage; a privacy officer may manage', async () => {
     for (const br of [auditorA, deptA.browser]) {
       const g = await staff<Err>(br, 'GET', '/privacy-centre/settings');
       expect([g.status, g.body.error.code]).toEqual([403, 'role_not_permitted']);
       expect((await put(br, settings({ rights_response_days: 5 }))).status).toBe(403);
     }
-    // D1 grants PRIVACY_OFFICER consent:manage (fix/d2-roles-rbac). Until that merges the officer is refused.
-    const expected = ROLE_GRANTS.PRIVACY_OFFICER.consent?.includes('manage') ? 200 : 403;
-    expect((await staff(officerA.browser, 'GET', '/privacy-centre/settings')).status).toBe(
-      expected,
-    );
-    expect((await put(officerA.browser, settings())).status).toBe(expected);
+    // D1 granted PRIVACY_OFFICER consent:manage (fix/d2-roles-rbac): the officer manages the settings.
+    expect((await staff(officerA.browser, 'GET', '/privacy-centre/settings')).status).toBe(200);
+    expect((await put(officerA.browser, settings())).status).toBe(200);
   });
 });
 

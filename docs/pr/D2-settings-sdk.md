@@ -23,7 +23,7 @@ Branch `fix/d2-settings-sdk` -> `develop` (separate from #19). Schema change **n
 
 ### Role status
 
-`rbac.ts` is untouched. Today only `CLIENT_ADMIN` holds `consent:manage`; the API test for `PRIVACY_OFFICER` asserts "200 if `ROLE_GRANTS` grants
+`rbac.ts` is untouched; D1's `fix/d2-roles-rbac` (#22) is merged in, so PRIVACY_OFFICER manages these settings (API test and the existing officer e2e pass).
 consent:manage, else 403", so it passes before and after D1's `fix/d2-roles-rbac` merges. **After that merge:** re-run `pnpm test`, and add a Playwright
 check that the officer opens `/privacy/centre/contact`, saves, and publishes (D1 also changes the existing "officer sees no ... `/privacy/centre`" e2e step).
 
