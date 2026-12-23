@@ -61,7 +61,8 @@ export default async function DevelopersPage() {
   const header = (
     <PageHeader title={t('consent.developers.title')} intro={t('consent.developers.intro')} />
   );
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gate (the API decides): `manage` on consent, i.e. CLIENT_ADMIN and PRIVACY_OFFICER.
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         {header}

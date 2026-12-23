@@ -1,8 +1,9 @@
-import { Badge } from '@dpdp/ui';
-import Link from 'next/link';
+import { Badge, Building2 } from '@dpdp/ui';
 import type { ReactNode } from 'react';
 import { Brand } from '@/components/brand';
-import { SignOutButton } from '@/components/sign-out-button';
+import { ShellFrame, type NavIcon, type ShellNavGroup } from '@/components/shell-frame';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { UserMenu } from '@/components/user-menu';
 import { getT } from '@/i18n/server';
 import { roleLabel } from '@/lib/format';
 import { governanceReadable, roleMay } from '@/lib/role-hints';
@@ -15,30 +16,97 @@ import type { Workspace } from '@/lib/session';
 type NavItem = {
   href: string;
   key: string;
+  icon: NavIcon;
   module?: [Parameters<typeof roleMay>[1], Parameters<typeof roleMay>[2]];
   show?: (role: Workspace['membership']['role']) => boolean;
 };
 
-const NAV: NavItem[] = [
-  { href: '/workspace', key: 'nav.home' },
-  { href: '/compliance', key: 'nav.compliance' },
-  { href: '/governance', key: 'nav.governance', show: governanceReadable },
-  { href: '/documents', key: 'nav.documents' },
-  { href: '/consent/applications', key: 'nav.applications', module: ['manage', 'tenant_admin'] },
-  { href: '/consent/purposes', key: 'nav.purposes', module: ['read', 'consent'] },
-  { href: '/consent/notices', key: 'nav.notices', module: ['read', 'notices'] },
-  { href: '/consent/ledger', key: 'nav.ledger', module: ['read', 'consent'] },
-  { href: '/consent/imports', key: 'nav.imports', module: ['create', 'consent'] },
-  { href: '/consent/developers', key: 'nav.developers', module: ['manage', 'tenant_admin'] },
-  { href: '/privacy/centre', key: 'nav.privacyCentre', module: ['manage', 'tenant_admin'] },
-  { href: '/privacy/requests', key: 'nav.requests', module: ['read', 'privacy_requests'] },
-  { href: '/privacy/grievances', key: 'nav.grievances', module: ['read', 'grievances'] },
-  { href: '/consent/webhooks', key: 'nav.webhooks', module: ['manage', 'tenant_admin'] },
-  { href: '/reports', key: 'nav.reports' },
-  { href: '/settings/team', key: 'nav.team' },
-  { href: '/settings/languages', key: 'nav.languages' },
-  { href: '/settings/subscription', key: 'nav.plan' },
-  { href: '/settings/support-access', key: 'nav.supportAccess' },
+/** Sidebar groups. A group whose links are all hidden for the role is left out. */
+const NAV: Array<{ key: string | null; items: NavItem[] }> = [
+  { key: null, items: [{ href: '/workspace', key: 'nav.home', icon: 'home' }] },
+  {
+    key: 'nav.groups.compliance',
+    items: [
+      { href: '/compliance', key: 'nav.compliance', icon: 'compliance' },
+      { href: '/reports', key: 'nav.reports', icon: 'reports' },
+    ],
+  },
+  {
+    key: 'nav.groups.governance',
+    items: [
+      { href: '/governance', key: 'nav.governance', icon: 'governance', show: governanceReadable },
+      { href: '/documents', key: 'nav.documents', icon: 'documents' },
+    ],
+  },
+  {
+    key: 'nav.groups.consentPrivacy',
+    items: [
+      {
+        href: '/consent/applications',
+        key: 'nav.applications',
+        icon: 'applications',
+        module: ['manage', 'consent'],
+      },
+      {
+        href: '/consent/purposes',
+        key: 'nav.purposes',
+        icon: 'purposes',
+        module: ['read', 'consent'],
+      },
+      {
+        href: '/consent/notices',
+        key: 'nav.notices',
+        icon: 'notices',
+        module: ['read', 'notices'],
+      },
+      { href: '/consent/ledger', key: 'nav.ledger', icon: 'ledger', module: ['read', 'consent'] },
+      {
+        href: '/consent/imports',
+        key: 'nav.imports',
+        icon: 'imports',
+        module: ['create', 'consent'],
+      },
+      {
+        href: '/consent/developers',
+        key: 'nav.developers',
+        icon: 'developers',
+        module: ['manage', 'consent'],
+      },
+      {
+        href: '/privacy/centre',
+        key: 'nav.privacyCentre',
+        icon: 'privacyCentre',
+        module: ['manage', 'consent'],
+      },
+      {
+        href: '/privacy/requests',
+        key: 'nav.requests',
+        icon: 'requests',
+        module: ['read', 'privacy_requests'],
+      },
+      {
+        href: '/privacy/grievances',
+        key: 'nav.grievances',
+        icon: 'grievances',
+        module: ['read', 'grievances'],
+      },
+      {
+        href: '/consent/webhooks',
+        key: 'nav.webhooks',
+        icon: 'webhooks',
+        module: ['manage', 'consent'],
+      },
+    ],
+  },
+  {
+    key: 'nav.groups.settings',
+    items: [
+      { href: '/settings/team', key: 'nav.team', icon: 'team' },
+      { href: '/settings/languages', key: 'nav.languages', icon: 'languages' },
+      { href: '/settings/subscription', key: 'nav.plan', icon: 'plan' },
+      { href: '/settings/support-access', key: 'nav.supportAccess', icon: 'supportAccess' },
+    ],
+  },
 ];
 
 export async function AppShell({
@@ -50,47 +118,62 @@ export async function AppShell({
 }) {
   const { me, membership } = workspace;
   const t = await getT();
+  const visible = (item: NavItem) =>
+    (!item.module || roleMay(membership.role, ...item.module)) &&
+    (item.show?.(membership.role) ?? true);
+
+  const groups: ShellNavGroup[] = NAV.map((group) => ({
+    label: group.key ? t(group.key) : null,
+    items: group.items
+      .filter(visible)
+      .map((item) => ({ href: item.href, label: t(item.key), icon: item.icon })),
+  })).filter((group) => group.items.length > 0);
+  // Platform staff: the same test the console's own guard starts with (requireStaff); the console
+  // still checks the role and the second factor itself.
+  if (me.platform_role) {
+    groups.push({
+      label: t('nav.groups.admin'),
+      items: [{ href: '/admin', label: t('admin.console'), icon: 'admin' }],
+    });
+  }
+
   return (
-    <div className="min-h-screen">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-4 px-4">
-          <div className="flex items-center gap-4">
-            <Brand href="/workspace" />
-            <span className="text-sm font-medium" data-testid="workspace-name">
+    <ShellFrame
+      brand={<Brand href="/workspace" />}
+      navLabel={t('shell.navLabel')}
+      groups={groups}
+      topBar={
+        <>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Building2
+              className="hidden size-4 shrink-0 text-muted-foreground sm:block"
+              aria-hidden="true"
+            />
+            <span
+              className="truncate font-heading text-sm font-semibold text-foreground"
+              data-testid="workspace-name"
+            >
               {membership.tenant_name}
             </span>
             {membership.tenant_status === 'SUSPENDED' ? (
               <Badge variant="destructive">{t('shell.suspended')}</Badge>
             ) : null}
           </div>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Badge variant="secondary">{roleLabel(t, membership.role)}</Badge>
-            <span className="hidden sm:inline" data-testid="signed-in-as">
-              {me.user.email}
-            </span>
-            <SignOutButton />
+          <div className="flex shrink-0 items-center gap-2">
+            <Badge variant="secondary" className="hidden md:inline-flex">
+              {roleLabel(t, membership.role)}
+            </Badge>
+            <ThemeToggle className="hidden sm:inline-flex" />
+            <UserMenu
+              email={me.user.email}
+              badge={<Badge variant="secondary">{roleLabel(t, membership.role)}</Badge>}
+              mobileFooter={<ThemeToggle />}
+            />
           </div>
-        </div>
-        <nav
-          aria-label={t('shell.navLabel')}
-          className="mx-auto flex max-w-5xl flex-wrap gap-1 px-4 pb-1 text-sm"
-        >
-          {NAV.filter(
-            (item) =>
-              (!item.module || roleMay(membership.role, ...item.module)) &&
-              (item.show?.(membership.role) ?? true),
-          ).map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              {t(item.key)}
-            </Link>
-          ))}
-        </nav>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
-    </div>
+        </>
+      }
+    >
+      {children}
+    </ShellFrame>
   );
 }

@@ -28,6 +28,7 @@ tester.run('no-hardcoded-ui-strings', noHardcodedUiStrings, {
     "send('POST', '/api/v1/documents', {});",
     "const NAV = [{ href: '/documents', key: 'nav.documents' }];",
     "const k = e.feature_key.replace('module.', '');",
+    "const a = <LoadError what={t('consent.what.webhooks')} />;",
     'const a = <span>{count}</span>;',
     "const a = <span>{' · '}</span>;",
     "switch (x) { case 'Some value': break; }",
@@ -38,6 +39,7 @@ tester.run('no-hardcoded-ui-strings', noHardcodedUiStrings, {
       code: "const a = <Button>{busy ? 'Saving…' : 'Save'}</Button>;",
       errors: [{ messageId: 'literal' }, { messageId: 'literal' }],
     },
+    { code: 'const a = <AccessDenied what="webhooks" />;', errors: [{ messageId: 'attribute' }] },
     { code: 'const a = <Input placeholder="Your email" />;', errors: [{ messageId: 'attribute' }] },
     { code: 'const a = <Field label="Email" />;', errors: [{ messageId: 'attribute' }] },
     {

@@ -28,7 +28,7 @@ export default async function NoticeVersionPage({
     `/api/v1/notices/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}`,
   );
   if (res.status === 404) notFound();
-  if (!res.data) return <LoadError result={res} what="This notice version" />;
+  if (!res.data) return <LoadError result={res} what={t('consent.what.noticeVersion')} />;
   const v = res.data;
   const purposes = await api<Schemas['PurposePage']>('GET', '/api/v1/purposes?limit=100');
   const names = new Map(

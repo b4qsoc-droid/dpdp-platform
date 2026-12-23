@@ -310,13 +310,30 @@ describe('admin: privacy centre settings and publishing', () => {
     expect((await put(adminA, { branding: { logo_file_id: randomUUID() } })).status).toBe(400);
   });
 
-  it('denies other roles, anonymous callers and cross-tenant reads', async () => {
+  it('lets a PRIVACY_OFFICER manage it (consent:manage); denies other roles, anonymous callers and cross-tenant reads', async () => {
     expect((await api('/privacy-centre')).status).toBe(401);
     const officer = await newAdmin('m14-officer');
     await seedMembership(owner, tenantA, officer.userId, 'PRIVACY_OFFICER');
     await selectTenant(officer.browser, tenantA);
-    expect((await admin(officer.browser, 'GET', '/privacy-centre')).status).toBe(403);
-    expect((await put(officer.browser)).status).toBe(403);
+    const read = await admin<Schemas['PrivacyCentreSettings']>(
+      officer.browser,
+      'GET',
+      '/privacy-centre',
+    );
+    expect(read.status).toBe(200);
+    // The officer saves the same settings back (the centre is published, so the slug must not change).
+    const saved = await admin(officer.browser, 'PUT', '/privacy-centre', {
+      slug: read.body.slug,
+      display_name: read.body.display_name,
+      branding: read.body.branding,
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const consultant = await newAdmin('m14-consultant');
+    await seedMembership(owner, tenantA, consultant.userId, 'CONSULTANT');
+    await selectTenant(consultant.browser, tenantA);
+    const refused = await admin(consultant.browser, 'GET', '/privacy-centre');
+    expect([refused.status, code(refused)]).toEqual([403, 'role_not_permitted']);
+    expect((await put(consultant.browser)).status).toBe(403);
     // Tenant B sees none of A's centre.
     expect((await admin(adminB, 'GET', '/privacy-centre')).status).toBe(404);
   });

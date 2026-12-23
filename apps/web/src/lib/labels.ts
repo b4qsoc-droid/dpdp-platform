@@ -1,3 +1,5 @@
+import type { BadgeVariant } from '@dpdp/ui';
+
 /** "IN_PROGRESS" -> "In progress". Enum values are shown as words; the API value stays the truth. */
 export const humanize = (value: string | null | undefined): string => {
   if (!value) return '–';
@@ -6,9 +8,7 @@ export const humanize = (value: string | null | undefined): string => {
 };
 
 /** Badge colour for the statuses the consent and privacy screens show. */
-export function statusVariant(
-  status: string,
-): 'default' | 'secondary' | 'outline' | 'success' | 'warning' | 'destructive' {
+export function statusVariant(status: string): BadgeVariant {
   switch (status) {
     case 'APPROVED':
     case 'PUBLISHED':
@@ -35,6 +35,12 @@ export function statusVariant(
     case 'WITHDRAWN':
     case 'DECLINED':
       return 'destructive';
+    case 'EXPIRED':
+      return 'attention';
+    case 'IN_PROGRESS':
+    case 'IN_REVIEW':
+    case 'PROCESSING':
+      return 'info';
     case 'SUPERSEDED':
       return 'outline';
     default:

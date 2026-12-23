@@ -4791,110 +4791,6 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/Recipient' } }
         next_cursor: { type: [string, 'null'] }
 
-    # ---- Case engine (D3). Contract proposal: persistence needs D1 review, see
-    # docs/proposals/D3-case-engine-schema.md. Rights and grievance cases are created by D2's
-    # endpoints and read here; POST /cases creates only the D3 case types.
-    CaseType:
-      type: string
-      enum: [retention_review, erasure, breach, rights, grievance, register_review]
-    CaseCreatableType:
-      type: string
-      enum: [retention_review, erasure, breach, register_review]
-    CaseEventKind:
-      type: string
-      enum: [created, transition, reopen, escalate]
-    Case:
-      type: object
-      required:
-        [
-          id,
-          case_type,
-          status,
-          title,
-          assignee_user_id,
-          due_at,
-          reopen_count,
-          escalation_level,
-          source_type,
-          source_id,
-          created_at,
-          updated_at,
-        ]
-      properties:
-        id: { type: string, format: uuid }
-        case_type: { $ref: '#/components/schemas/CaseType' }
-        status:
-          type: string
-          description: Workflow state. The allowed values depend on `case_type`.
-        title: { type: string, maxLength: 200, description: Short label. No personal data. }
-        assignee_user_id: { type: [string, 'null'], format: uuid }
-        due_at: { type: [string, 'null'], format: date-time }
-        reopen_count: { type: integer, minimum: 0 }
-        escalation_level: { type: integer, minimum: 0 }
-        source_type: { type: [string, 'null'], description: 'e.g. retention_rule, incident.' }
-        source_id: { type: [string, 'null'], format: uuid }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    CaseCreate:
-      type: object
-      additionalProperties: false
-      required: [case_type, title]
-      properties:
-        case_type: { $ref: '#/components/schemas/CaseCreatableType' }
-        title: { type: string, minLength: 1, maxLength: 200 }
-        assignee_user_id: { type: [string, 'null'], format: uuid }
-        due_at: { type: [string, 'null'], format: date-time }
-        source_type: { type: [string, 'null'], maxLength: 64 }
-        source_id: { type: [string, 'null'], format: uuid }
-    CaseTransition:
-      type: object
-      additionalProperties: false
-      required: [to_status]
-      properties:
-        to_status: { type: string }
-        reason:
-          type: string
-          maxLength: 1000
-          description: Required for refusals, rejections, failures and cancellations.
-        assignee_user_id: { type: string, format: uuid, description: Required when assigning. }
-        approver_user_id:
-          { type: string, format: uuid, description: Required to approve an erasure. }
-        blocking_hold_id:
-          { type: string, format: uuid, description: Required to block an erasure by a legal hold. }
-        confirmation_evidence_id:
-          { type: string, format: uuid, description: Required to complete an erasure. }
-    CaseReason:
-      type: object
-      additionalProperties: false
-      required: [reason]
-      properties:
-        reason: { type: string, minLength: 1, maxLength: 1000 }
-        assignee_user_id: { type: string, format: uuid, description: New owner when escalating. }
-    GovernanceCaseEvent:
-      type: object
-      required: [id, case_id, kind, from_status, to_status, actor_user_id, reason, occurred_at]
-      properties:
-        id: { type: string, format: uuid }
-        case_id: { type: string, format: uuid }
-        kind: { $ref: '#/components/schemas/CaseEventKind' }
-        from_status: { type: [string, 'null'] }
-        to_status: { type: string }
-        actor_user_id: { type: string, format: uuid }
-        reason: { type: [string, 'null'] }
-        occurred_at: { type: string, format: date-time }
-    CasePage:
-      type: object
-      required: [data, next_cursor]
-      properties:
-        data: { type: array, items: { $ref: '#/components/schemas/Case' } }
-        next_cursor: { type: [string, 'null'] }
-    CaseEventPage:
-      type: object
-      required: [data, next_cursor]
-      properties:
-        data: { type: array, items: { $ref: '#/components/schemas/GovernanceCaseEvent' } }
-        next_cursor: { type: [string, 'null'] }
-
     # ---- Compliance (M27 assessment, M36 Rule 6 structure, M37 tasks, M40 readiness) ----------
     ControlStatus:
       type: string
@@ -6674,8 +6570,10 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create an application and its public site key (server-generated).'
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). Server API keys of the application need `manage` on tenant_admin (CLIENT_ADMIN only).
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -6697,7 +6595,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Register a domain. The verification token is returned once; only its SHA-256 is stored.'
       security: [{ session: [] }]
       parameters:
@@ -6721,7 +6619,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Check the domain proof. DNS_TXT is implemented. HTTP_FILE returns 501 (not implemented).'
       security: [{ session: [] }]
       parameters:
@@ -6747,6 +6645,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Create a scoped server key. The secret is returned once; only an HMAC is stored.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin). A PRIVACY_OFFICER who manages the application is refused (403 `role_not_permitted`).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6770,6 +6670,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6789,6 +6691,8 @@ paths:
       x-owner: D2
       x-permission: { action: manage, module: tenant_admin }
       summary: 'Revoke a key immediately.'
+      description: >-
+        CLIENT_ADMIN only (`manage` on tenant_admin).
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6806,8 +6710,10 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: "List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned."
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers creating, rotating and revoking these secrets.
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6827,7 +6733,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create a subject-signing secret. It is returned once; the server keeps it encrypted.'
       description: |
         The client's backend signs a short-lived subject token with this secret for every browser
@@ -6854,7 +6760,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Issue a replacement secret (rotated_from_id set). The old secret keeps working until it is revoked.'
       security: [{ session: [] }]
       parameters:
@@ -6877,7 +6783,7 @@ paths:
       tags: [consent]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Revoke a secret immediately. Tokens signed with it are refused from this moment.'
       security: [{ session: [] }]
       parameters:
@@ -9901,8 +9807,10 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'The tenants privacy centre settings.'
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers changing, publishing and unpublishing the centre.
       security: [{ session: [] }]
       responses:
         '200':
@@ -9917,7 +9825,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Create or change the privacy centre (slug, display name, branding).'
       description: |
         The slug cannot change while the centre is published (409). Branding is validated against an allow-list.
@@ -9997,7 +9905,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Publish the privacy centre.'
       description: |
         400 unless the tenant has a privacy contact (name and email) and at least one PUBLISHED notice. Audited.
@@ -10017,7 +9925,7 @@ paths:
       tags: [privacy]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       summary: 'Take the privacy centre offline.'
       security: [{ session: [] }]
       responses:
@@ -12770,9 +12678,11 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
+      description: >-
+        CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers every webhook operation.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/WebhookCreate' } } }
@@ -12789,7 +12699,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: List webhook endpoints (never their secrets).
       parameters:
@@ -12808,7 +12718,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -12824,7 +12734,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Change the description, the subscribed events or the status (ACTIVE or DISABLED).
       parameters:
@@ -12847,7 +12757,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Rotate the signing secret. The old one keeps signing alongside the new one for 24 hours.
       parameters:
@@ -12866,7 +12776,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Queue a signed `webhook.test` event to this endpoint only. Needs an ACTIVE endpoint.
       parameters:
@@ -12885,7 +12795,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Delivery log, newest first, including retries and dead-lettered attempts. No event payloads.
       parameters:
@@ -12907,7 +12817,7 @@ paths:
       tags: [integrations]
       x-status: implemented
       x-owner: D2
-      x-permission: { action: manage, module: tenant_admin }
+      x-permission: { action: manage, module: consent }
       security: [{ session: [] }]
       summary: Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight.
       parameters:
@@ -12920,184 +12830,6 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-
-  # ------------------------------------------------------------------ D3 case engine (planned)
-  /cases:
-    get:
-      operationId: listCases
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: List cases in the selected workspace.
-      security: [{ session: [] }]
-      parameters:
-        - { $ref: '#/components/parameters/Cursor' }
-        - { $ref: '#/components/parameters/Limit' }
-        - {
-            name: case_type,
-            in: query,
-            required: false,
-            schema: { $ref: '#/components/schemas/CaseType' },
-          }
-        - { name: status, in: query, required: false, schema: { type: string, maxLength: 40 } }
-      responses:
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/CasePage' } } },
-          }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-    post:
-      operationId: createCase
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Open a retention review, erasure, breach or register review case.
-      security: [{ session: [] }]
-      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/CaseCreate' } } },
-        }
-      responses:
-        '201':
-          {
-            description: Created,
-            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
-          }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /cases/{id}:
-    get:
-      operationId: getCase
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Read one case.
-      security: [{ session: [] }]
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
-      responses:
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
-          }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /cases/{id}/events:
-    get:
-      operationId: listCaseEvents
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Append-only history of a case.
-      security: [{ session: [] }]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { $ref: '#/components/parameters/Cursor' }
-        - { $ref: '#/components/parameters/Limit' }
-      responses:
-        '200':
-          {
-            description: OK,
-            content:
-              { application/json: { schema: { $ref: '#/components/schemas/CaseEventPage' } } },
-          }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /cases/{id}/transitions:
-    post:
-      operationId: transitionCase
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Move a case to another state. Guarded; an illegal move returns 409.
-      security: [{ session: [] }]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { $ref: '#/components/parameters/IdempotencyKey' }
-      requestBody:
-        {
-          required: true,
-          content:
-            { application/json: { schema: { $ref: '#/components/schemas/CaseTransition' } } },
-        }
-      responses:
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
-          }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /cases/{id}/reopen:
-    post:
-      operationId: reopenCase
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Reopen a closed case with a reason (history is kept).
-      security: [{ session: [] }]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { $ref: '#/components/parameters/IdempotencyKey' }
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/CaseReason' } } },
-        }
-      responses:
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
-          }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
-  /cases/{id}/escalate:
-    post:
-      operationId: escalateCase
-      tags: [governance]
-      x-status: planned
-      x-owner: D3
-      summary: Escalate an open case with a reason (history is kept).
-      security: [{ session: [] }]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { $ref: '#/components/parameters/IdempotencyKey' }
-      requestBody:
-        {
-          required: true,
-          content: { application/json: { schema: { $ref: '#/components/schemas/CaseReason' } } },
-        }
-      responses:
-        '200':
-          {
-            description: OK,
-            content: { application/json: { schema: { $ref: '#/components/schemas/Case' } } },
-          }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-        '402': { $ref: '#/components/responses/PaymentRequired' }
 
   /audits:
     get:

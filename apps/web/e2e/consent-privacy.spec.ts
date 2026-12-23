@@ -290,8 +290,10 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(admin.getByText('subject-token.md')).toBeVisible();
     await expect(admin.locator('body')).not.toContainText(/dpdp_(live|test)_/);
     await shot('39-developers');
+    // A privacy officer opens it too (consent:manage, product owner decision of 22 Dec 2026).
     await officer.goto('/consent/developers');
-    await expect(officer.getByTestId('access-denied')).toBeVisible();
+    await expect(officer.getByTestId('dev-snippet-E2E site')).toContainText('data-site-key="');
+    await expect(officer.getByTestId('access-denied')).toHaveCount(0);
   });
 
   test('notices: draft with a live preview, approve, publish; history is read-only', async ({}, testInfo) => {
@@ -731,24 +733,55 @@ test.describe.serial('consent and privacy screens', () => {
 
   // ---- (d) role limits -------------------------------------------------------------------------
 
-  test('a privacy officer sees no API key or webhook screens, and the server agrees', async () => {
+  test('a privacy officer opens the D2 admin screens but gets no API key controls, and the server agrees', async () => {
+    // Product owner decision, 22 Dec 2026: consent:manage for PRIVACY_OFFICER; API keys stay CLIENT_ADMIN's.
     await officer.goto('/workspace');
     const nav = officer.getByRole('navigation', { name: 'Workspace' });
     await expect(nav.getByRole('link', { name: 'Requests' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Notices' })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Applications' })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Webhooks' })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Privacy centre' })).toHaveCount(0);
-    for (const path of ['/consent/applications', '/consent/webhooks', '/privacy/centre']) {
-      await officer.goto(path);
-      await expect(officer.getByTestId('access-denied')).toBeVisible();
+    for (const name of ['Applications', 'Developers', 'Privacy centre', 'Webhooks']) {
+      await expect(nav.getByRole('link', { name, exact: true }), name).toBeVisible();
     }
+    for (const path of [
+      '/consent/applications',
+      '/consent/developers',
+      '/consent/webhooks',
+      '/privacy/centre',
+    ]) {
+      await officer.goto(path);
+      await expect(officer.getByTestId('access-denied'), path).toHaveCount(0);
+    }
+    // Applications: domains and subject-signing secrets are theirs to manage, API keys are not. A live key
+    // made by the admin is listed for the officer (metadata only) without its rotate and revoke controls.
+    const live = await adminContext.request.post(`/api/v1/applications/${appId}/api-keys`, {
+      headers,
+      data: { name: 'Officer view key', scopes: ['consent:read'] },
+    });
+    expect(live.status()).toBe(201);
+    await officer.goto('/consent/applications');
+    const card = officer.getByTestId('application-E2E site');
+    await expect(card.getByTestId('add-domain-E2E site')).toBeVisible();
+    await expect(card.getByTestId('create-secret-E2E site')).toBeVisible();
+    await expect(card.getByTestId('create-key-E2E site')).toHaveCount(0);
+    await expect(card.getByTestId('keys-admin-only-E2E site')).toBeVisible();
+    await expect(card.getByRole('cell', { name: 'Officer view key' })).toBeVisible();
+    await expect(card.getByTestId('rotate-Officer view key')).toHaveCount(0);
+    await expect(card.getByTestId('revoke-Officer view key')).toHaveCount(0);
+    // The admin's page has them, so the checks above are not vacuous.
+    await admin.goto('/consent/applications');
+    await expect(admin.getByTestId('rotate-Officer view key')).toBeVisible();
     const key = await officerContext.request.post(`/api/v1/applications/${appId}/api-keys`, {
       headers,
       data: { name: 'Sneaky', scopes: ['consent:read'] },
     });
     expect(key.status()).toBe(403);
-    expect((await officerContext.request.get('/api/v1/webhooks')).status()).toBe(403);
+    expect((await officerContext.request.get('/api/v1/webhooks')).status()).toBe(200);
+    // Team management stays with the client admin.
+    const invite = await officerContext.request.post('/api/v1/users/invite', {
+      headers,
+      data: { email: 'officer-invite@example.test', role: 'AUDITOR' },
+    });
+    expect(invite.status()).toBe(403);
   });
 
   test('a department owner sees only the requests assigned to them', async () => {
@@ -784,6 +817,12 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(dept.getByTestId('request-status')).toHaveCount(0);
     await dept.goto('/privacy/grievances');
     await expect(dept.getByTestId('access-denied')).toBeVisible();
+    // Nor are the D2 admin screens (no consent:manage).
+    for (const path of ['/consent/applications', '/consent/webhooks', '/privacy/centre']) {
+      await dept.goto(path);
+      await expect(dept.getByTestId('access-denied'), path).toBeVisible();
+    }
+    await dept.goto('/privacy/grievances');
     await expect(
       dept.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Grievances' }),
     ).toHaveCount(0);

@@ -17,6 +17,7 @@ import { READINESS_LABEL_KEY, STATUS_LABEL_KEY } from '@/lib/compliance-labels';
 import { formatDate, formatDateTime, roleLabel } from '@/lib/format';
 import { requireWorkspace } from '@/lib/session';
 import { NotificationList } from './notification-list';
+import { MeterBar, RingMeter, SegmentedBar, Swatch, type Tone } from './charts';
 import { getT } from '@/i18n/server';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -39,6 +40,17 @@ const CONTROL_ORDER: Array<Schemas['ControlStatus']> = [
   'EXPIRED',
   'UNKNOWN',
 ];
+
+/** Chart colour per control status; the label and count are always shown beside it. */
+const CONTROL_TONE: Record<Schemas['ControlStatus'], Tone> = {
+  VERIFIED: 'success',
+  IN_REVIEW: 'info',
+  PARTIAL: 'warning',
+  GAP: 'attention',
+  FAILED: 'destructive',
+  EXPIRED: 'lavender',
+  UNKNOWN: 'planned',
+};
 
 /** An honest empty state: names why there is nothing to show instead of showing a zero or a dash. */
 function Unavailable({
@@ -74,13 +86,29 @@ function Unavailable({
   );
 }
 
-function Figure({ label, value, testId }: { label: string; value: number; testId: string }) {
+function Figure({
+  label,
+  value,
+  testId,
+  tone,
+}: {
+  label: string;
+  value: number;
+  testId: string;
+  tone?: Tone;
+}) {
   return (
     <div>
-      <p className="text-2xl font-semibold tabular-nums" data-testid={testId}>
+      <p
+        className="font-heading text-2xl font-semibold text-foreground tabular-nums"
+        data-testid={testId}
+      >
         {value}
       </p>
-      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {tone ? <Swatch tone={tone} /> : null}
+        {label}
+      </p>
     </div>
   );
 }
@@ -97,6 +125,9 @@ export default async function WorkspaceHome() {
   const readiness = dashboard?.readiness ?? null;
   const tasks = dashboard?.tasks ?? null;
   const controls = dashboard?.controls ?? null;
+  const laterTasks = tasks
+    ? Math.max(0, tasks.open_count - tasks.overdue_count - tasks.due_this_week_count)
+    : 0;
   const t = await getT();
 
   return (
@@ -209,28 +240,39 @@ export default async function WorkspaceHome() {
         <CardContent className="grid gap-3 text-sm">
           {readiness ? (
             <>
-              <div className="flex flex-wrap items-end gap-6">
-                <div>
-                  <p className="text-3xl font-semibold tabular-nums" data-testid="readiness-score">
+              <div className="flex flex-wrap items-center gap-6">
+                <RingMeter percent={readiness.score_percent}>
+                  <p
+                    className="font-heading text-2xl font-bold text-foreground tabular-nums"
+                    data-testid="readiness-score"
+                  >
                     {readiness.score_percent}%
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                </RingMeter>
+                <div className="grid min-w-48 flex-1 gap-2">
+                  <p className="text-sm text-muted-foreground">
                     {t('dashboard.verifiedOf', {
                       verified: readiness.verified_count,
                       applicable: readiness.applicable_count,
                     })}
                   </p>
+                  <MeterBar
+                    value={readiness.verified_count}
+                    max={readiness.applicable_count}
+                    tone="success"
+                  />
+                  <p>
+                    <Badge
+                      variant={readiness.ready_for_final_assessment ? 'success' : 'warning'}
+                      data-testid="readiness-state"
+                      dot
+                    >
+                      {readiness.ready_for_final_assessment
+                        ? t('dashboard.noBlockers')
+                        : t.plural('dashboard.blockers', readiness.blocker_count)}
+                    </Badge>
+                  </p>
                 </div>
-                <p>
-                  <Badge
-                    variant={readiness.ready_for_final_assessment ? 'success' : 'warning'}
-                    data-testid="readiness-state"
-                  >
-                    {readiness.ready_for_final_assessment
-                      ? t('dashboard.noBlockers')
-                      : t.plural('dashboard.blockers', readiness.blocker_count)}
-                  </Badge>
-                </p>
               </div>
               {readiness.blockers.length > 0 ? (
                 <ul className="grid gap-1" data-testid="readiness-blockers">
@@ -278,13 +320,50 @@ export default async function WorkspaceHome() {
                     label={t('dashboard.overdue')}
                     value={tasks.overdue_count}
                     testId="tasks-overdue"
+                    tone="attention"
                   />
                   <Figure
                     label={t('dashboard.dueThisWeek')}
                     value={tasks.due_this_week_count}
                     testId="tasks-due-week"
+                    tone="warning"
                   />
                 </div>
+                {tasks.open_count > 0 ? (
+                  <div className="grid gap-2">
+                    {/* Overdue and due-this-week are disjoint subsets of the open tasks. */}
+                    <SegmentedBar
+                      parts={[
+                        {
+                          key: 'overdue',
+                          value: tasks.overdue_count,
+                          tone: 'attention',
+                          label: t('dashboard.overdue'),
+                        },
+                        {
+                          key: 'week',
+                          value: tasks.due_this_week_count,
+                          tone: 'warning',
+                          label: t('dashboard.dueThisWeek'),
+                        },
+                        {
+                          key: 'later',
+                          value: laterTasks,
+                          tone: 'info',
+                          label: t('dashboard.dueLaterOrNone'),
+                        },
+                      ]}
+                    />
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Swatch tone="info" />
+                      {t('dashboard.dueLaterOrNoneCount', { count: laterTasks })}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground" data-testid="tasks-none-open">
+                    {t('dashboard.noOpenTasks')}
+                  </p>
+                )}
                 <Link className="text-sm text-primary underline" href="/compliance/tasks">
                   {t('dashboard.tasks')}
                 </Link>
@@ -303,11 +382,25 @@ export default async function WorkspaceHome() {
           <CardContent className="grid gap-3">
             {controls ? (
               <>
-                <ul className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                <SegmentedBar
+                  parts={CONTROL_ORDER.map((status) => ({
+                    key: status,
+                    value: controls.by_status[status] ?? 0,
+                    tone: CONTROL_TONE[status],
+                    label: t(STATUS_LABEL_KEY[status]),
+                  }))}
+                />
+                <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
                   {CONTROL_ORDER.map((status) => (
                     <li key={status} className="flex justify-between gap-2">
-                      <span>{t(STATUS_LABEL_KEY[status])}</span>
-                      <span className="tabular-nums" data-testid={`controls-${status}`}>
+                      <span className="flex items-center gap-2">
+                        <Swatch tone={CONTROL_TONE[status]} />
+                        {t(STATUS_LABEL_KEY[status])}
+                      </span>
+                      <span
+                        className="font-medium text-foreground tabular-nums"
+                        data-testid={`controls-${status}`}
+                      >
                         {controls.by_status[status] ?? 0}
                       </span>
                     </li>

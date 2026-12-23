@@ -42,11 +42,12 @@ export default async function WebhookDeliveriesPage({
   const { id } = await params;
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gate (the API decides): `manage` on consent, i.e. CLIENT_ADMIN and PRIVACY_OFFICER.
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhookDeliveries')} />
-        <AccessDenied what="webhooks" />
+        <AccessDenied what={t('consent.what.webhooksAccess')} />
       </div>
     );
   }
@@ -60,7 +61,9 @@ export default async function WebhookDeliveriesPage({
   ]);
   if (hook.status === 404) notFound();
   if (!hook.data || !deliveries.data) {
-    return <LoadError result={hook.data ? deliveries : hook} what="The delivery log" />;
+    return (
+      <LoadError result={hook.data ? deliveries : hook} what={t('consent.what.deliveryLog')} />
+    );
   }
   return (
     <div className="grid gap-6">

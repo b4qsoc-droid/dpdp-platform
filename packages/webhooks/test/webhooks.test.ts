@@ -423,7 +423,7 @@ describe('isolation and roles', () => {
     expect(untouched.status).toBe('ACTIVE');
   });
 
-  it('only a CLIENT_ADMIN can use any webhook route; no session is 401', async () => {
+  it('CLIENT_ADMIN and PRIVACY_OFFICER (consent:manage) use every webhook route; an AUDITOR is 403, no session is 401', async () => {
     const e = await createEndpoint();
     const probes: [string, string, unknown?][] = [
       ['GET', '/webhooks'],
@@ -440,13 +440,35 @@ describe('isolation and roles', () => {
       ['POST', `/webhooks/deliveries/${e.id}/redeliver`],
     ];
     for (const [method, path, body] of probes) {
-      for (const who of [officerA, auditorA]) {
-        expect((await call(who, method, path, body)).status, `${method} ${path}`).toBe(403);
-      }
+      const refused = await call(auditorA, method, path, body);
+      expect([refused.status, code(refused)], `${method} ${path}`).toEqual([
+        403,
+        'role_not_permitted',
+      ]);
       expect((await call(new Browser(server), method, path, body)).status).toBe(401);
     }
     expect((await owner.webhookEndpoint.findUniqueOrThrow({ where: { id: e.id } })).status).toBe(
       'ACTIVE',
+    );
+    // The officer passes the permission check on every route (product owner decision, 22 Dec 2026). The
+    // redelivery probe names an endpoint id, not a delivery, so it is the ordinary 404 of a missing object.
+    // The PATCH (it disables the endpoint) goes last, as a disabled endpoint cannot be tested (409).
+    const officerProbes = [
+      ...probes.filter(([method]) => method !== 'PATCH'),
+      ...probes.filter(([method]) => method === 'PATCH'),
+    ];
+    for (const [method, path, body] of officerProbes) {
+      const res = await call(officerA, method, path, body);
+      const label = `${method} ${path} ${JSON.stringify(res.body)}`;
+      if (path.startsWith('/webhooks/deliveries/')) {
+        expect([res.status, code(res)], label).toEqual([404, 'not_found']);
+      } else {
+        expect(res.status, label).toBeGreaterThanOrEqual(200);
+        expect(res.status, label).toBeLessThan(300);
+      }
+    }
+    expect((await owner.webhookEndpoint.findUniqueOrThrow({ where: { id: e.id } })).status).toBe(
+      'DISABLED',
     );
   });
 });

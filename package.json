@@ -26,6 +26,7 @@
     "db:verify-security": "pnpm --filter @dpdp/database run db:verify-security",
     "db:seed": "pnpm --filter @dpdp/database run db:seed",
     "db:seed-reference": "pnpm --filter @dpdp/database run db:seed-reference",
+    "db:seed-d2-staging": "pnpm --filter @dpdp/consent run seed:staging-d2",
     "db:grant-staff": "pnpm --filter @dpdp/database run db:grant-staff",
     "worker:start": "pnpm --filter @dpdp/worker run start",
     "dev": "pnpm infra:up && pnpm db:deploy && pnpm --filter @dpdp/web run dev",

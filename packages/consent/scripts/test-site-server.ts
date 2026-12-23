@@ -31,8 +31,9 @@ const repoRoot = path.resolve(here, '../../..');
 const SITE_DIR = path.join(repoRoot, 'examples/test-site');
 const SDK_BASE = process.env.SDK_BASE_URL ?? 'http://localhost:4012';
 const SDK_URL = `${SDK_BASE}/sdk/v1/sdk.js`;
-const SITE_PORT = 4010;
-const API_PORT = 4011;
+// TEST_SITE_PORT (default 4010) moves the site; the API is always the next port (4011).
+const SITE_PORT = Number(process.env.TEST_SITE_PORT ?? 4010);
+const API_PORT = SITE_PORT + 1;
 
 loadEnv({ path: path.join(repoRoot, '.env'), quiet: true });
 const env = loadAuthEnv({ ...process.env, NODE_ENV: 'development' });
@@ -151,7 +152,12 @@ async function handleSite(req: IncomingMessage, res: ServerResponse) {
         "form-action 'none'",
       ].join('; ');
     }
-    res.writeHead(200, headers).end(data);
+    // index.html names the default API port; point it at the configured one.
+    const body =
+      path.extname(file) === '.html'
+        ? data.toString('utf8').replaceAll('http://localhost:4011', `http://localhost:${API_PORT}`)
+        : data;
+    res.writeHead(200, headers).end(body);
   } catch {
     res.writeHead(404).end('not found');
   }

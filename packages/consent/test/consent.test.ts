@@ -1270,14 +1270,25 @@ describe('denied paths', () => {
     });
     const row = await owner.subjectSigningSecret.findFirstOrThrow({ where: { id: created.id } });
     expect(Buffer.from(row.secretEnc).includes(Buffer.from(created.secret))).toBe(false);
-    // Roles: officers and consultants do not manage secrets (same permission as API keys).
-    for (const actor of [officerA, consultantA]) {
-      expect(
-        (await call(actor, 'POST', `/applications/${app.id}/subject-signing-secrets`, {})).status,
-      ).toBe(403);
+    // Roles: `manage` on consent. A consultant has none; a PRIVACY_OFFICER may list, create and revoke
+    // (product owner decision, 22 Dec 2026), like a CLIENT_ADMIN.
+    for (const [method, path] of [
+      ['POST', `/applications/${app.id}/subject-signing-secrets`],
+      ['GET', `/applications/${app.id}/subject-signing-secrets`],
+      ['POST', `/subject-signing-secrets/${created.id}/revoke`],
+    ] as const) {
+      const res = await call(consultantA, method, path, method === 'POST' ? {} : undefined);
+      expect([res.status, code(res)], `${method} ${path}`).toEqual([403, 'role_not_permitted']);
     }
-    const revoke = await call(adminA, 'POST', `/subject-signing-secrets/${created.id}/revoke`);
+    expect(
+      (await call(officerA, 'GET', `/applications/${app.id}/subject-signing-secrets`)).status,
+    ).toBe(200);
+    const revoke = await call(officerA, 'POST', `/subject-signing-secrets/${created.id}/revoke`);
     expect(revoke.status).toBe(200);
+    const byOfficer = await createSecret(officerA, app.id);
+    expect(
+      (await call(officerA, 'POST', `/subject-signing-secrets/${byOfficer.id}/revoke`)).status,
+    ).toBe(200);
     const actions = (
       await owner.auditEvent.findMany({
         where: { tenantId: tenantA, targetId: created.id },

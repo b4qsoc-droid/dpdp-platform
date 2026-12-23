@@ -144,7 +144,10 @@ export interface paths {
         /** List applications with their domains and key metadata. Secrets are never returned. */
         get: operations["listApplications"];
         put?: never;
-        /** Create an application and its public site key (server-generated). */
+        /**
+         * Create an application and its public site key (server-generated).
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). Server API keys of the application need `manage` on tenant_admin (CLIENT_ADMIN only).
+         */
         post: operations["createApplication"];
         delete?: never;
         options?: never;
@@ -195,7 +198,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a scoped server key. The secret is returned once; only an HMAC is stored. */
+        /**
+         * Create a scoped server key. The secret is returned once; only an HMAC is stored.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin). A PRIVACY_OFFICER who manages the application is refused (403 `role_not_permitted`).
+         */
         post: operations["createApiKey"];
         delete?: never;
         options?: never;
@@ -212,7 +218,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction. */
+        /**
+         * Issue a replacement key (rotated_from_id set) and revoke the old key in the same transaction.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin).
+         */
         post: operations["rotateApiKey"];
         delete?: never;
         options?: never;
@@ -229,7 +238,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a key immediately. */
+        /**
+         * Revoke a key immediately.
+         * @description CLIENT_ADMIN only (`manage` on tenant_admin).
+         */
         post: operations["revokeApiKey"];
         delete?: never;
         options?: never;
@@ -244,7 +256,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned. */
+        /**
+         * List the application's subject-signing secrets (kid, prefix, status). The secrets are never returned.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers creating, rotating and revoking these secrets.
+         */
         get: operations["listSubjectSigningSecrets"];
         put?: never;
         /**
@@ -2185,7 +2200,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The tenants privacy centre settings. */
+        /**
+         * The tenants privacy centre settings.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers changing, publishing and unpublishing the centre.
+         */
         get: operations["getPrivacyCentre"];
         /**
          * Create or change the privacy centre (slug, display name, branding).
@@ -3586,7 +3604,10 @@ export interface paths {
         /** List webhook endpoints (never their secrets). */
         get: operations["listWebhooks"];
         put?: never;
-        /** Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once. */
+        /**
+         * Subscribe an HTTPS endpoint to signed event delivery. The signing secret is returned once.
+         * @description CLIENT_ADMIN and PRIVACY_OFFICER (`manage` on consent; product owner decision, 22 Dec 2026). The same grant covers every webhook operation.
+         */
         post: operations["createWebhook"];
         delete?: never;
         options?: never;
@@ -3673,109 +3694,6 @@ export interface paths {
         put?: never;
         /** Send the same event to the same endpoint again (a new attempt with a fresh retry series). Needs an ACTIVE endpoint and no attempt in flight. */
         post: operations["redeliverWebhookDelivery"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List cases in the selected workspace. */
-        get: operations["listCases"];
-        put?: never;
-        /** Open a retention review, erasure, breach or register review case. */
-        post: operations["createCase"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read one case. */
-        get: operations["getCase"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases/{id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Append-only history of a case. */
-        get: operations["listCaseEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases/{id}/transitions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Move a case to another state. Guarded; an illegal move returns 409. */
-        post: operations["transitionCase"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases/{id}/reopen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reopen a closed case with a reason (history is kept). */
-        post: operations["reopenCase"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/cases/{id}/escalate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Escalate an open case with a reason (history is kept). */
-        post: operations["escalateCase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7880,101 +7798,6 @@ export interface components {
         };
         RecipientPage: {
             data: components["schemas"]["Recipient"][];
-            next_cursor: string | null;
-        };
-        /** @enum {string} */
-        CaseType: "retention_review" | "erasure" | "breach" | "rights" | "grievance" | "register_review";
-        /** @enum {string} */
-        CaseCreatableType: "retention_review" | "erasure" | "breach" | "register_review";
-        /** @enum {string} */
-        CaseEventKind: "created" | "transition" | "reopen" | "escalate";
-        Case: {
-            /** Format: uuid */
-            id: string;
-            case_type: components["schemas"]["CaseType"];
-            /** @description Workflow state. The allowed values depend on `case_type`. */
-            status: string;
-            /** @description Short label. No personal data. */
-            title: string;
-            /** Format: uuid */
-            assignee_user_id: string | null;
-            /** Format: date-time */
-            due_at: string | null;
-            reopen_count: number;
-            escalation_level: number;
-            /** @description e.g. retention_rule, incident. */
-            source_type: string | null;
-            /** Format: uuid */
-            source_id: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        CaseCreate: {
-            case_type: components["schemas"]["CaseCreatableType"];
-            title: string;
-            /** Format: uuid */
-            assignee_user_id?: string | null;
-            /** Format: date-time */
-            due_at?: string | null;
-            source_type?: string | null;
-            /** Format: uuid */
-            source_id?: string | null;
-        };
-        CaseTransition: {
-            to_status: string;
-            /** @description Required for refusals, rejections, failures and cancellations. */
-            reason?: string;
-            /**
-             * Format: uuid
-             * @description Required when assigning.
-             */
-            assignee_user_id?: string;
-            /**
-             * Format: uuid
-             * @description Required to approve an erasure.
-             */
-            approver_user_id?: string;
-            /**
-             * Format: uuid
-             * @description Required to block an erasure by a legal hold.
-             */
-            blocking_hold_id?: string;
-            /**
-             * Format: uuid
-             * @description Required to complete an erasure.
-             */
-            confirmation_evidence_id?: string;
-        };
-        CaseReason: {
-            reason: string;
-            /**
-             * Format: uuid
-             * @description New owner when escalating.
-             */
-            assignee_user_id?: string;
-        };
-        GovernanceCaseEvent: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            case_id: string;
-            kind: components["schemas"]["CaseEventKind"];
-            from_status: string | null;
-            to_status: string;
-            /** Format: uuid */
-            actor_user_id: string;
-            reason: string | null;
-            /** Format: date-time */
-            occurred_at: string;
-        };
-        CasePage: {
-            data: components["schemas"]["Case"][];
-            next_cursor: string | null;
-        };
-        CaseEventPage: {
-            data: components["schemas"]["GovernanceCaseEvent"][];
             next_cursor: string | null;
         };
         /** @enum {string} */
@@ -16222,226 +16045,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    listCases: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-                case_type?: components["schemas"]["CaseType"];
-                status?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CasePage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    createCase: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseCreate"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Case"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            402: components["responses"]["PaymentRequired"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    getCase: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Case"];
-                };
-            };
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    listCaseEvents: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from a previous page's `next_cursor`. */
-                cursor?: components["parameters"]["Cursor"];
-                limit?: components["parameters"]["Limit"];
-            };
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CaseEventPage"];
-                };
-            };
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    transitionCase: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseTransition"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Case"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            402: components["responses"]["PaymentRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    reopenCase: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseReason"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Case"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            402: components["responses"]["PaymentRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    escalateCase: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Client-generated key (8-128 characters, letters, digits, `-` and `_`). Never personal data. */
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CaseReason"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Case"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            402: components["responses"]["PaymentRequired"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];

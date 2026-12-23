@@ -121,7 +121,15 @@ export const ROLE_GRANTS: Readonly<
   Record<MembershipRole, Partial<Record<ModuleKey, readonly Action[]>>>
 > = {
   CLIENT_ADMIN: grant(MODULES, ALL),
-  PRIVACY_OFFICER: { ...grant(BUSINESS_MODULES, WORK), tenant_admin: ['read'] },
+  PRIVACY_OFFICER: {
+    ...grant(BUSINESS_MODULES, WORK),
+    // 'manage' on consent opens the D2 admin screens (applications and domains, subject-signing secrets,
+    // developer centre, privacy centre settings, webhooks): product owner decision, 22 Dec 2026. Only on
+    // consent: tenant_admin stays read-only (changes to members, invitations, support access, languages and
+    // API keys are CLIENT_ADMIN's), and 'manage' is not part of WORK.
+    ...grant(['consent'], [...WORK, 'manage']),
+    tenant_admin: ['read'],
+  },
   // External consultant: prepares work, never approves (independent review stays with the client).
   CONSULTANT: {
     ...grant(
