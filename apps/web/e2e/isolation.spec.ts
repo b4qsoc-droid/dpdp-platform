@@ -5,8 +5,7 @@
  * the same pages. The REST sweep over every route is apps/web/test/release-gates/t02-isolation.test.ts;
  * this proves the server-rendered pages, which call the router in-process, behave the same way.
  */
-import { randomBytes } from 'node:crypto';
-import { seedMembership, seedTenant } from '@dpdp/database/test-support';
+import { auditSafeSuffix, seedMembership, seedTenant } from '@dpdp/database/test-support';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { BASE_URL } from './env';
 import {
@@ -19,7 +18,7 @@ import {
 } from './helpers';
 
 const DAY = 24 * 60 * 60 * 1000;
-const s = randomBytes(3).toString('hex');
+const s = auditSafeSuffix();
 const DOC_TITLE = `TEST isolation document ${s}`;
 const CONTROL_TITLE = `Synthetic isolation control ${s}`;
 

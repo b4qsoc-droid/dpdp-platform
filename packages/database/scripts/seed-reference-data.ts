@@ -25,6 +25,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config as loadEnv } from 'dotenv';
+import { auditStringProblem } from '../src/audit.js';
 import { disconnectDatabase, getClient } from '../src/clients.js';
 import type { AgreementType } from '../src/generated/prisma/enums.js';
 
@@ -107,6 +108,25 @@ export const PLACEHOLDER_AGREEMENTS: readonly {
   },
 ];
 
+/**
+ * Refuses a plan code or agreement version that the audit guard would reject: they are written to audit
+ * metadata on sign-up (planCode, version), so a bad one would make every workspace creation fail with a
+ * 500. Takes the values to check so a test can pass bad ones; seedReferenceData checks the built-in ones.
+ */
+export function assertPlaceholdersAuditSafe(
+  plans: readonly { code: string }[] = PLACEHOLDER_PLANS,
+  agreementVersion: string = AGREEMENT_VERSION,
+): void {
+  const check = (field: string, value: string) => {
+    const problem = auditStringProblem(value);
+    if (problem) {
+      throw new Error(`seed-reference-data: ${field} fails the audit metadata rules: ${problem}`);
+    }
+  };
+  plans.forEach((p, i) => check(`PLACEHOLDER_PLANS[${i}].code`, p.code));
+  check('AGREEMENT_VERSION', agreementVersion);
+}
+
 export interface SeedSummary {
   plansCreated: number;
   entitlementsCreated: number;
@@ -116,6 +136,7 @@ export interface SeedSummary {
 type PlatformClient = ReturnType<typeof getClient>;
 
 export async function seedReferenceData(db: PlatformClient): Promise<SeedSummary> {
+  assertPlaceholdersAuditSafe();
   let plansCreated = 0;
   let entitlementsCreated = 0;
   for (const plan of PLACEHOLDER_PLANS) {

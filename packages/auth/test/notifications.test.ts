@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  auditSafeSuffix,
   seedMembership,
   seedPlatformStaff,
   seedTenant,
@@ -283,7 +284,7 @@ describe('POST /api/v1/tenant/notifications/{id}/read', () => {
 
   it('works for an expired subscription, but a suspended workspace refuses writes', async () => {
     const plan = await owner.plan.create({
-      data: { code: `P-${randomUUID().slice(0, 8)}`, name: 'Test', isActive: false },
+      data: { code: `P-${auditSafeSuffix()}`, name: 'Test', isActive: false },
     });
     const w = await newWorkspace();
     await owner.subscription.create({

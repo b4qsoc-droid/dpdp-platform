@@ -3,8 +3,8 @@
  * Shared scaffolding for the HTTP tests of M34 reports and the M06 dashboard: people with a real session,
  * a workspace with a plan, members of any role, and a synthetic assessment inserted as the owner role.
  */
-import { randomBytes } from 'node:crypto';
 import {
+  auditSafeSuffix,
   seedMembership,
   seedTenant,
   seedVerifiedControl,
@@ -73,7 +73,7 @@ export function harness(server: () => AuthServer, owner: () => OwnerClient): Har
   const plan = (keys: string[]): Promise<{ id: string }> =>
     owner().plan.create({
       data: {
-        code: `PLAN-${randomBytes(4).toString('hex')}`,
+        code: `PLAN-${auditSafeSuffix()}`,
         name: 'Plan (test)',
         entitlements: {
           create: [
@@ -129,7 +129,7 @@ export async function seedAssessment(
   statuses: string[],
   controlOwner?: string,
 ) {
-  const s = randomBytes(3).toString('hex');
+  const s = auditSafeSuffix();
   const framework = await owner.regulatoryFramework.create({
     data: { code: `TEST-FW-${s}`, name: 'Synthetic framework' },
   });

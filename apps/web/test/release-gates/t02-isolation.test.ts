@@ -21,6 +21,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { withTenantJob } from '@dpdp/database';
 import { signSubjectToken } from '../../../../packages/consent/test/support/subject-token.js';
 import {
+  auditSafeSuffix,
   seedMembership,
   seedPlatformStaff,
   seedUser,
@@ -103,7 +104,7 @@ async function approvedTemplate(): Promise<string> {
   const grc = await h.person('gate-grc', true);
   await seedPlatformStaff(owner, grc.userId, 'SUPER_ADMIN');
   const imported = await call(grc, 'POST', '/api/v1/admin/templates', {
-    code: `TEST-TEMPLATE-GATE-${randomUUID().slice(0, 6)}`,
+    code: `TEST-TEMPLATE-GATE-${auditSafeSuffix()}`,
     title: 'TEST-TEMPLATE-GATE',
     category: 'TEST_CATEGORY',
     description: 'Synthetic template for the release gate.',

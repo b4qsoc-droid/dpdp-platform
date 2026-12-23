@@ -5,10 +5,14 @@
  * by the background worker (CSV, and a PDF rendered in headless Chromium), and downloaded through a
  * signed link to the private bucket. Synthetic @example.test identities and TEST-* content only.
  */
-import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BASE_URL } from './env';
-import { seedMembership, seedTenant, seedVerifiedControl } from '@dpdp/database/test-support';
+import {
+  auditSafeSuffix,
+  seedMembership,
+  seedTenant,
+  seedVerifiedControl,
+} from '@dpdp/database/test-support';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createVerifiedUser,
@@ -96,7 +100,7 @@ test.describe.serial('dashboard and reports', () => {
   test('with an assessment and tasks the home page shows the real counts', async ({}, testInfo) => {
     const shot = screenshotter(admin, testInfo);
     const owner = ownerDb();
-    const s = randomBytes(3).toString('hex');
+    const s = auditSafeSuffix();
     const framework = await owner.regulatoryFramework.create({
       data: { code: `TEST-FW-${s}`, name: 'Synthetic framework' },
     });

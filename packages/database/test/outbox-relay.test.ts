@@ -17,6 +17,7 @@ import {
 } from '../src/index.js';
 import { mintPlatformContext, mintTenantContext } from '../src/internal.js';
 import {
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedPlatformStaff,
@@ -66,7 +67,7 @@ beforeAll(async () => {
     requestId: randomUUID(),
     ipHash: 'b'.repeat(64),
   });
-  const suffix = randomUUID().slice(0, 8);
+  const suffix = auditSafeSuffix();
   trialPlanId = (
     await owner.plan.create({
       data: {

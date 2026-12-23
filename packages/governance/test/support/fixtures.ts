@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { inject } from 'vitest';
 import { tenantJobPayload, withTenantJob, type TenantContext } from '@dpdp/database';
 import {
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedSubscription,
@@ -46,7 +47,7 @@ let assessmentVersion = 0;
 
 /** A VERIFIED control for a tenant (synthetic catalogue rows, test only). */
 export async function seedVerifiedControl(owner: OwnerClient, tenantId: string, userId: string) {
-  const code = `TEST-${randomUUID().slice(0, 8)}`;
+  const code = `TEST-${auditSafeSuffix()}`;
   const framework = await owner.regulatoryFramework.create({
     data: { code: `FW-${code}`, name: 'Synthetic test framework' },
   });

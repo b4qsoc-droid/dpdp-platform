@@ -4,9 +4,9 @@
  * per control, and the Rule 6 tag is a-g. These hold below the application, even for the owner role,
  * so they are tested with the owner client. All catalogue content is synthetic ("TEST-REQ-1").
  */
-import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import {
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedTenant,
@@ -18,11 +18,10 @@ let owner: OwnerClient;
 let userId: string;
 let tenantA: string;
 let tenantB: string;
-const suffix = () => randomBytes(4).toString('hex');
 
 async function draftVersion() {
   const framework = await owner.regulatoryFramework.create({
-    data: { code: `TEST-FW-${suffix()}`, name: 'Synthetic framework' },
+    data: { code: `TEST-FW-${auditSafeSuffix()}`, name: 'Synthetic framework' },
   });
   return owner.catalogueVersion.create({
     data: {

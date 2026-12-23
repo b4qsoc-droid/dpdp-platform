@@ -6,10 +6,14 @@
  * approvers); the admin publishes it, links a control (whose status does not change) and downloads
  * the Markdown and PDF the worker makes. No policy text: the template is synthetic and says so.
  */
-import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BASE_URL } from './env';
-import { seedMembership, seedPlatformStaff, seedTenant } from '@dpdp/database/test-support';
+import {
+  auditSafeSuffix,
+  seedMembership,
+  seedPlatformStaff,
+  seedTenant,
+} from '@dpdp/database/test-support';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   createVerifiedUser,
@@ -24,7 +28,7 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const isoDay = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 
-const s = randomBytes(3).toString('hex');
+const s = auditSafeSuffix();
 const CODE = `TEST-TEMPLATE-1-${s}`;
 const TEMPLATE_TITLE = `Synthetic template ${s}`;
 const BODY = [

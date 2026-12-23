@@ -217,6 +217,39 @@ describe('loadReferenceSet refuses incomplete or invented content', () => {
     expect(load).toThrow(message);
   });
 
+  // Plan codes and agreement versions are written to audit metadata on sign-up; one the audit guard
+  // refuses would make every POST /api/v1/tenants fail with a 500, so the loader refuses it first.
+  it.each([
+    ['plans.json', 'plans', 'code', 'PLAN1234567', /plans\.json plans\[0\]\.code fails the audit/],
+    [
+      'agreements.json',
+      'agreements',
+      'version',
+      '20261222',
+      /agreements\.json agreements\[0\]\.version fails the audit/,
+    ],
+  ])(
+    'a %s value with 7 or more consecutive digits (it would be refused by the audit log)',
+    (file, list, field, value, message) => {
+      const dir = copyOfStaging();
+      editJson(dir, file, (v) => {
+        (v[list] as Record<string, unknown>[])[0]![field] = value;
+      });
+      let error: unknown;
+      try {
+        loadReferenceSet(dir);
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ReferenceDataError);
+      const text = (error as Error).message;
+      expect(text).toMatch(message);
+      expect(text).toMatch(/long digit sequences are not allowed/);
+      // The field is named; the value itself is not repeated in the error (it could be an ID number).
+      expect(text).not.toContain(value);
+    },
+  );
+
   it('a set that does not exist', () => {
     expect(() => loadReferenceSet(referenceSetDir('no-such-set'))).toThrow(/not found/);
     expect(() => referenceSetDir('../etc')).toThrow(ReferenceDataError);
