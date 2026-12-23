@@ -9,7 +9,7 @@ synthetic test site. `develop` (D1's M01, M02, M03) is merged in (`b3474a4`), no
 | Area                | Routes / artefacts                                                                                                                                              | Auth                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Contract (prompt 2) | consent v2 schemas, hashed idempotency keys, `DECLINED`, webhooks and grievance contract in `docs/openapi.yaml`, `docs/events.md`                               | -                                                           |
-| M07 applications    | `/applications`, domains (DNS_TXT verify; HTTP_FILE returns 501), API keys (create, rotate, revoke), site key                                                   | session, `tenant_admin:manage` (CLIENT_ADMIN)               |
+| M07 applications    | `/applications`, domains (DNS_TXT verify; HTTP_FILE returns 501), API keys (create, rotate, revoke), site key                                                   | session, `consent:manage`; API keys `tenant_admin:manage`   |
 | M08 purposes        | `/data-elements`, `/purposes`, versions, submit/approve (maker-checker), retire                                                                                 | session, `consent` module                                   |
 | M09 notices         | `/notices`, versions, approve, publish (immutable once published)                                                                                               | session, `consent` module                                   |
 | M10 consent         | `GET /sdk/config`, `POST /consent/events`, `POST /consent/withdraw`, `POST /processing/validate`, legacy CSV import, ledger read routes                         | site key or API key (see Withdrawal authorisation), session |
@@ -92,6 +92,8 @@ idempotency-key`; no credentials. Keep the shim until then.
     allowance): is it what we publish? Nonce-only variant wanted?
 12. **Applications RBAC module**: M07 uses `tenant_admin:manage` (CLIENT_ADMIN only); M08, M09, M11 use the
     `consent` module so PRIVACY_OFFICER can manage them. Confirm.
+    **Decided 22 Dec 2026 (product owner):** applications, domains and subject-signing secrets use `consent:manage`; API keys stay
+    `tenant_admin:manage` (CLIENT_ADMIN only).
 13. **`ref_type` in the consent API** so anonymous and identified subjects can be told apart server side.
 14. Root `package.json` gained `@playwright/test` and `test:e2e`; `.gitignore` gained `examples/test-site/.seed.json`,
     `test-results/`, `playwright-report/`. Should e2e run in CI?

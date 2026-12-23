@@ -13,7 +13,7 @@ the history as the per-step notes.
 
 | Area                              | Routes / artefacts                                                                                                                                    | Auth                                                |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| M07 applications                  | `/applications`, domains (DNS_TXT verify; HTTP_FILE returns 501), API keys (create, rotate, revoke), site key                                         | session, `tenant_admin:manage` (CLIENT_ADMIN)       |
+| M07 applications                  | `/applications`, domains (DNS_TXT verify; HTTP_FILE returns 501), API keys (create, rotate, revoke), site key                                         | session, `consent:manage`; keys: `tenant_admin`     |
 | M08 purposes                      | `/data-elements`, `/purposes`, versions, submit/approve (maker-checker), retire                                                                       | session, `consent` module                           |
 | M09 notices                       | `/notices`, versions, approve, publish (immutable once published)                                                                                     | session, `consent` module                           |
 | M10 consent                       | `GET /sdk/config`, `POST /consent/events`, `POST /consent/withdraw`, `POST /processing/validate`, legacy CSV import, ledger read routes               | site key or API key, session                        |
@@ -138,14 +138,18 @@ Only the `ResolverDeps` cast was removed (`resolvePrivacyCentreContext` now take
     PR 5, the exact names above are the evidence.
 11. Other open items: shared Redis injection, SDK hosting path and SRI, CSP guidance in `packages/web-sdk/README.md`, the Applications RBAC
     module (M07 `tenant_admin:manage`, M08/M09/M11 `consent`), `ref_type` in the consent API, import staging storage, e2e in CI.
+    **Decided 22 Dec 2026 (product owner):** M07 applications and domains use `consent:manage`; API keys stay `tenant_admin:manage`.
 12. **Privacy contact and grievance period settings.** No screen or endpoint sets `rights_response_days`, `grievance_sla_days` or the privacy
     contact (tenant profile, D1). Until it exists the screens say "no deadline set" and `POST /grievances` / the portal work only because a
     profile row exists with the default 30 days.
 13. **DEPARTMENT_OWNER has no `grievances` grant**, so the Grievances screens are 403 for them. Decision: grant `grievances` with the same
     `ownData` rule as requests, or confirm that grievances are not delegated.
+    **Decided 22 Dec 2026 (product owner):** not delegated; DEPARTMENT_OWNER still has no `grievances` grant.
 14. **`GET /applications` needs `tenant_admin:manage` in the UI** (the API lets `read` through, key prefixes included). The developer centre,
     the application list and the import screen's application picker use it; a PRIVACY_OFFICER sees no picker. Make the API match or add a
     narrow read-only list.
+    **Decided 22 Dec 2026 (product owner):** the Applications, Developer centre, Privacy centre and Webhooks screens need `consent:manage`
+    (CLIENT_ADMIN and PRIVACY_OFFICER); the API key controls on the Applications screen stay CLIENT_ADMIN only.
 15. **KMS key provider is a production release blocker** (RUNBOOK, "Release blockers", item 1). Requests, grievances and portal verification
     for those purposes fail in a production build until it exists. Real personal data stays blocked until then.
 
@@ -189,8 +193,8 @@ dev dependency of apps/web, same version as the rest of the repo).
 
 ### Part B: staff screens
 
-Navigation entries appear per role (`roleMay`, cosmetic; each page also asks the API): Applications, Privacy centre and Webhooks need
-`tenant_admin:manage` (CLIENT_ADMIN); Purposes `consent:read`; Notices `notices:read`; Requests `privacy_requests:read`; Grievances `grievances:read`.
+Navigation entries appear per role (`roleMay`, cosmetic; each page also asks the API): Applications, Developer centre, Privacy centre and
+Webhooks need `consent:manage` (CLIENT_ADMIN and PRIVACY_OFFICER since 22 Dec 2026; before that `tenant_admin:manage`); Purposes `consent:read`; Notices `notices:read`; Requests `privacy_requests:read`; Grievances `grievances:read`.
 
 | Screen                                                 | Notes                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -236,8 +240,11 @@ verification section plus web 8; `pnpm e2e` **41/41** (D1's 29 + 12); screenshot
 - **No screen sets the privacy contact or the grievance period** (tenant profile, D1); publishing the centre needs the contact (`privacy_contact_required`).
 - **Applications list is readable by PRIVACY_OFFICER at the API** (`tenant_admin:read`), including key prefixes. The screen requires `manage`
   so that role sees no API key screen, as the brief asks; the data itself is not secret (no key material). Worth a decision: make the API match.
+  **Decided 22 Dec 2026 (product owner):** the screen needs `consent:manage`, so a PRIVACY_OFFICER opens it and sees the keys' metadata; only
+  CLIENT_ADMIN gets the create, rotate and revoke controls (the API refuses them to the officer).
 - **DEPARTMENT_OWNER has no `grievances` grant**, so the Grievances screen is 403 for them (the brief says "assigned requests/grievances").
   Needs a decision from D1/GRC (grant `grievances` with the same `ownData` rule as requests?).
+  **Decided 22 Dec 2026 (product owner):** no grant; unchanged.
 - Manual intake of rights requests and grievances now has screens (`/privacy/requests/new`, `/privacy/grievances/new`). No bulk actions or export (Part C).
 - Rights request and grievance actions offered per status mirror `case-machine.ts` by hand (`components/consent/case-view.tsx`). The API still
   decides; if the machine changes, this table must change with it.

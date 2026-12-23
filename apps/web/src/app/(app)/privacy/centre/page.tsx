@@ -19,11 +19,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PrivacyCentreSettingsPage() {
   const t = await getT();
   const { membership } = await requireWorkspace();
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gate (the API decides): `manage` on consent, i.e. CLIENT_ADMIN and PRIVACY_OFFICER.
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('privacy.centre.privacyCentre')} />
-        <AccessDenied what="privacy centre settings" />
+        <AccessDenied what={t('consent.what.privacyCentreAccess')} />
       </div>
     );
   }
@@ -33,7 +34,7 @@ export default async function PrivacyCentreSettingsPage() {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('privacy.centre.privacyCentre')} />
-        <LoadError result={res} what="The privacy centre settings" />
+        <LoadError result={res} what={t('consent.what.privacyCentre')} />
       </div>
     );
   }

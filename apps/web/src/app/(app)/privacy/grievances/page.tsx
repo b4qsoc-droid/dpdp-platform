@@ -99,7 +99,7 @@ export default async function GrievancesPage({
         </Button>
       </form>
       {!list.data ? (
-        <LoadError result={list} what="Grievances" />
+        <LoadError result={list} what={t('consent.what.grievances')} />
       ) : list.data.data.length === 0 ? (
         <EmptyState title={t('privacy.grievances.noGrievancesMatch')}>
           {t('privacy.grievances.grievancesAppearHereWhenA')}

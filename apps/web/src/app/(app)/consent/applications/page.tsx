@@ -44,12 +44,13 @@ export default async function ApplicationsPage({
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
   const title = <PageHeader title={t('consent.applications.applications')} />;
-  // Cosmetic gate: reading is allowed for more roles than managing, and API keys are for admins only.
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gates (the API decides): applications, domains and subject-signing secrets need `manage` on
+  // consent (CLIENT_ADMIN, PRIVACY_OFFICER); server API keys need `manage` on tenant_admin (CLIENT_ADMIN).
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         {title}
-        <AccessDenied what="applications and API keys" />
+        <AccessDenied what={t('consent.what.applicationsAndKeys')} />
       </div>
     );
   }
@@ -61,7 +62,7 @@ export default async function ApplicationsPage({
     return (
       <div className="grid gap-4">
         {title}
-        <LoadError result={list} what="The application list" />
+        <LoadError result={list} what={t('consent.what.applicationList')} />
       </div>
     );
   }
@@ -80,6 +81,7 @@ export default async function ApplicationsPage({
     ),
   );
   const apiBase = new URL(getServer().env.APP_BASE_URL).origin;
+  const mayManageKeys = roleMay(membership.role, 'manage', 'tenant_admin');
 
   return (
     <div className="grid gap-6">
@@ -280,7 +282,7 @@ export default async function ApplicationsPage({
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {k.revoked_at ? null : (
+                          {k.revoked_at || !mayManageKeys ? null : (
                             <div className="grid justify-items-end gap-2">
                               <ActionButton
                                 path={`/api/v1/api-keys/${k.id}/rotate`}
@@ -309,35 +311,45 @@ export default async function ApplicationsPage({
                   </TableBody>
                 </Table>
               )}
-              <ApiForm
-                path={`/api/v1/applications/${app.id}/api-keys`}
-                submit="Create API key"
-                success="API key created."
-                testId={`create-key-${app.name}`}
-                reveal={[{ key: 'secret', label: t('consent.applications.apiKey') }]}
-                fields={[
-                  {
-                    name: 'name',
-                    label: t('consent.applications.keyName'),
-                    required: true,
-                    minLength: 2,
-                    maxLength: 120,
-                  },
-                  {
-                    name: 'scopes',
-                    label: t('consent.applications.scopes'),
-                    type: 'checkboxes',
-                    options: SCOPES.map((s) => ({ value: s, label: s })),
-                    hint: t('consent.applications.chooseAtLeastOneGive'),
-                  },
-                  {
-                    name: 'expires_at',
-                    label: t('consent.applications.expiresUtcOptional'),
-                    type: 'datetime',
-                    nullable: true,
-                  },
-                ]}
-              />
+              {mayManageKeys ? null : (
+                <p
+                  className="text-sm text-muted-foreground"
+                  data-testid={`keys-admin-only-${app.name}`}
+                >
+                  {t('consent.applications.apiKeysAdminOnly')}
+                </p>
+              )}
+              {mayManageKeys ? (
+                <ApiForm
+                  path={`/api/v1/applications/${app.id}/api-keys`}
+                  submit="Create API key"
+                  success="API key created."
+                  testId={`create-key-${app.name}`}
+                  reveal={[{ key: 'secret', label: t('consent.applications.apiKey') }]}
+                  fields={[
+                    {
+                      name: 'name',
+                      label: t('consent.applications.keyName'),
+                      required: true,
+                      minLength: 2,
+                      maxLength: 120,
+                    },
+                    {
+                      name: 'scopes',
+                      label: t('consent.applications.scopes'),
+                      type: 'checkboxes',
+                      options: SCOPES.map((s) => ({ value: s, label: s })),
+                      hint: t('consent.applications.chooseAtLeastOneGive'),
+                    },
+                    {
+                      name: 'expires_at',
+                      label: t('consent.applications.expiresUtcOptional'),
+                      type: 'datetime',
+                      nullable: true,
+                    },
+                  ]}
+                />
+              ) : null}
             </section>
 
             <section aria-label={t('consent.applications.subjectSecrets')} className="grid gap-3">

@@ -1,16 +1,16 @@
 # Proposal: D3 case engine and governance schema additions
 
-| Field    | Value                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status   | **Nothing here is applied.** The `cases`/`case_events` migration was reverted on 18 Dec (see "Decision needed"). Everything else is still a proposal. |
-| Author   | D3 (Data Governance)                                                                                                                                  |
-| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                          |
-| Date     | 17 Dec 2026                                                                                                                                           |
+| Field    | Value                                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status   | **Nothing here is applied.** The `cases`/`case_events` migration was reverted on 18 Dec (see "Decided: Option A"). Everything else is still a proposal. |
+| Author   | D3 (Data Governance)                                                                                                                                    |
+| Reviewer | D1 (schema owner). D2 for anything touching `privacy_requests`/`grievances`.                                                                            |
+| Date     | 17 Dec 2026                                                                                                                                             |
 
 CLAUDE.md rule 4: schema changes go through a PR that D1 reviews. This file lists what D3 found
 and what it would like to add, so D1 can accept, change or reject it before any migration exists.
 
-## Decision needed: one source of truth for case status
+## Decided: Option A (21 Dec 2026): one source of truth for case status
 
 The `cases` / `case_events` tables (3.1) duplicate state that already lives elsewhere on `develop`:
 `privacy_requests` + `privacy_request_events` and `grievances` + `grievance_events` (D2),
@@ -18,7 +18,7 @@ The `cases` / `case_events` tables (3.1) duplicate state that already lives else
 request would drift. The migration and the shared-types case contract were therefore reverted. The pure
 state machine (`packages/governance/src/cases`) and its tests stay.
 
-**Option A (recommended): the state machine stays a library.** Each module keeps its own table and
+**Option A (decided, approved by the product owner on 21 Dec 2026): the state machine stays a library.** Each module keeps its own table and
 status column and calls the library for legal transitions and reason rules. No schema change, no
 shared table; D2 adopts the library when it wants to. Cost: no single cross-module "all cases" query;
 a dashboard has to union the per-module tables.
@@ -27,7 +27,14 @@ a dashboard has to union the per-module tables.
 query, but it migrates D2's `privacy_requests`/`grievances` and D3's `incidents`/`deletion_tasks`
 and changes D2's contract. Needs Yash (schema) and Rohit (D2 tables) to agree first.
 
-Neither option is implemented. Until a decision is made, D3 behaves as in option A.
+**Decision: Option A.** The case engine stays a shared library (`packages/governance/src/cases`).
+Rights, grievances, breach and erasure keep their own tables and status columns and call the library
+for legal transitions and reason rules. Option B is not planned for Phase 1. Consequences:
+
+- No schema change and no change for D2.
+- The 7 unserved `/cases` operations (all `x-status: planned`) and the case-engine schemas that only they
+  used were removed from `docs/openapi.yaml` and the generated types.
+- There is no cross-module "all cases" query in Phase 1 (listed in the D3 known limitations).
 
 ## 1. What already exists (reused, nothing duplicated)
 
@@ -59,7 +66,7 @@ Neither option is implemented. Until a decision is made, D3 behaves as in option
 
 ## 3. Proposed additions (Prisma, for review)
 
-### 3.1 `cases` and `case_events` (reverted, not applied; see "Decision needed")
+### 3.1 `cases` and `case_events` (reverted, not applied; see "Decided: Option A")
 
 ```prisma
 enum CaseType {

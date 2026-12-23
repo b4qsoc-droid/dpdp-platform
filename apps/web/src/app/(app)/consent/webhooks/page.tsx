@@ -44,11 +44,12 @@ export default async function WebhooksPage({
   const t = await getT();
   const { cursor } = await searchParams;
   const { membership } = await requireWorkspace();
-  if (!roleMay(membership.role, 'manage', 'tenant_admin')) {
+  // Cosmetic gate (the API decides): `manage` on consent, i.e. CLIENT_ADMIN and PRIVACY_OFFICER.
+  if (!roleMay(membership.role, 'manage', 'consent')) {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhooks')} />
-        <AccessDenied what="webhooks" />
+        <AccessDenied what={t('consent.what.webhooksAccess')} />
       </div>
     );
   }
@@ -60,7 +61,7 @@ export default async function WebhooksPage({
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.webhooks.webhooks')} />
-        <LoadError result={list} what="Webhooks" />
+        <LoadError result={list} what={t('consent.what.webhooks')} />
       </div>
     );
   }

@@ -15,6 +15,7 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { AccessDenied } from '@/components/access-denied';
 import { ActionButton, ApiForm } from '@/components/consent/api-controls';
 import { LoadError, PageHeader } from '@/components/consent/page-bits';
@@ -41,7 +42,9 @@ export default async function CookiesPage({ params }: { params: Promise<{ id: st
     ),
     api<Schemas['PurposePage']>('GET', '/api/v1/purposes?limit=100'),
   ]);
-  if (cats.status === 403 || cats.status === 404) {
+  // An application that does not exist (or is another workspace's) is a 404 like every other detail screen.
+  if (cats.status === 404) notFound();
+  if (cats.status === 403) {
     return (
       <div className="grid gap-4">
         <PageHeader title={t('consent.cookies.title')} />

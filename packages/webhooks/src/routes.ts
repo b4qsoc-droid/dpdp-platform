@@ -1,8 +1,8 @@
 /**
  * M32 webhook endpoints (D2): create, list, read, update, rotate the secret, test, delivery log and
- * redelivery. Tenant admins only (`manage` on tenant_admin, the same grant as applications and API
- * keys). The routes never call a receiver and never touch a queue: a test or a redelivery is an outbox
- * row that the worker (apps/worker/src/webhooks.ts) turns into a delivery.
+ * redelivery. `manage` on consent (CLIENT_ADMIN and PRIVACY_OFFICER), the same grant as applications and
+ * the privacy centre settings. The routes never call a receiver and never touch a queue: a test or a
+ * redelivery is an outbox row that the worker (apps/worker/src/webhooks.ts) turns into a delivery.
  */
 import { HttpError, defineRoute, notFound, parsePage, toPage, writeOutboxEvent } from '@dpdp/auth';
 import { EnvelopeCipher, LocalKeyProvider } from '@dpdp/crypto';
@@ -23,7 +23,7 @@ export interface WebhookRoutesOptions {
 /** How long a rotated-out secret keeps signing, alongside the new one. */
 export const PREVIOUS_SECRET_GRACE_MS = 24 * 3600 * 1000;
 
-const MANAGE = { action: 'manage', module: 'tenant_admin' } as const;
+const MANAGE = { action: 'manage', module: 'consent' } as const;
 const eventTypes = z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1).max(WEBHOOK_EVENT_TYPES.length);
 const unique = (a: readonly string[]) => new Set(a).size === a.length;
 

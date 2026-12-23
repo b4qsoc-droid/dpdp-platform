@@ -1,66 +1,186 @@
 /*
- * Design tokens (shadcn/ui "neutral" convention: CSS variables, mapped to Tailwind colours below).
- * Import this file after `@import "tailwindcss"` in the app's stylesheet.
+ * Design tokens: "DPDP A Robo" Aurora theme (shadcn/ui convention: CSS variables, mapped to Tailwind
+ * colours below). Import this file after `@import "tailwindcss"` in the app's stylesheet.
+ *
+ * Light is the default. Dark applies when <html data-theme="dark">, which the app's theme script sets
+ * before first paint: it follows the system unless the visitor chose light or dark. Text/background
+ * pairs below meet WCAG AA (4.5:1) in both modes; keep them that way when changing a value.
+ *
+ * The brand gradient is for primary buttons and one hero band only (`bg-brand-gradient`).
  */
 :root {
-  --background: oklch(0.985 0.002 250);
-  --foreground: oklch(0.21 0.02 255);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.02 255);
-  --muted: oklch(0.96 0.005 250);
-  --muted-foreground: oklch(0.47 0.02 255);
-  --border: oklch(0.9 0.008 250);
-  --input: oklch(0.86 0.01 250);
-  --primary: oklch(0.38 0.1 262);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.95 0.01 255);
-  --secondary-foreground: oklch(0.28 0.04 258);
-  --destructive: oklch(0.52 0.2 27);
-  --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.5 0.13 155);
-  --warning: oklch(0.6 0.14 75);
-  --ring: oklch(0.55 0.15 262);
-  --radius: 0.5rem;
+  /* Surfaces and text */
+  --background: #fafaff;
+  --foreground: #0e0e24; /* headings, strong text */
+  --body: #363552; /* running text */
+  --card: #ffffff;
+  --card-foreground: #0e0e24;
+  --muted: #f3f2fa; /* soft panel */
+  --muted-foreground: #6b6a88;
+  --border: #e7e5f2;
+  --input: #d4d2e6;
+  --ring: #7c3aed;
+
+  /* Brand */
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --secondary: #ede9fe; /* lavender: neutral chips and secondary buttons */
+  --secondary-foreground: #5b21b6;
+  --brand-bright: #7c3aed;
+  --brand-indigo: #4f46e5;
+  --brand-teal: #0e7490;
+  --brand-cyan: #0891b2;
+  --brand-highlight: #67e8f9;
+  --brand-pink: #f472b6;
+  --brand-lavender: #a78bfa;
+  --gradient-brand: linear-gradient(120deg, #6d28d9, #7c3aed 40%, #4f46e5 75%, #0891b2);
+  --gradient-brand-foreground: #ffffff;
+
+  /* Status: `--x` fills (bars, dots, icons), `--x-soft` chip/alert backgrounds, `--x-foreground` text */
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --success-foreground: #166534;
+  --warning: #f59e0b;
+  --warning-soft: #fef3c7;
+  --warning-foreground: #b45309;
+  --attention: #fdba74; /* peach: expired, overdue */
+  --attention-soft: #fff7ed;
+  --attention-foreground: #9a3412;
+  --info: #0891b2;
+  --info-soft: #ecfeff;
+  --info-foreground: #0e7490;
+  --destructive: #dc2626; /* errors and destructive actions only */
+  --destructive-soft: #fee2e2;
+  --destructive-foreground: #ffffff;
+  --destructive-text: #991b1b;
+
+  --radius: 0.625rem;
+  --shadow-card: 0 1px 2px rgb(14 14 36 / 0.04), 0 1px 3px rgb(14 14 36 / 0.06);
+  color-scheme: light;
 }
+
+:root[data-theme='dark'] {
+  --background: #0e0e24;
+  --foreground: #f1f0ff;
+  --body: #d6d4ee;
+  --card: #16152d;
+  --card-foreground: #f1f0ff;
+  --muted: #1a1930;
+  --muted-foreground: #a3a1c4;
+  --border: #2a2945;
+  --input: #3b3a5c;
+  --ring: #a78bfa;
+
+  --primary: #a78bfa; /* brand violet, lightened for dark surfaces */
+  --primary-foreground: #0e0e24;
+  --secondary: #2a2450;
+  --secondary-foreground: #ddd6fe;
+
+  --success: #22c55e;
+  --success-soft: #183135;
+  --success-foreground: #86efac;
+  --warning: #f59e0b;
+  --warning-soft: #3a2b28;
+  --warning-foreground: #fcd34d;
+  --attention: #fb923c;
+  --attention-soft: #3b292f;
+  --attention-foreground: #fdba74;
+  --info: #67e8f9;
+  --info-soft: #18334c;
+  --info-foreground: #67e8f9;
+  --destructive: #f87171;
+  --destructive-soft: #3a2438;
+  --destructive-foreground: #0e0e24;
+  --destructive-text: #fca5a5;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  color-scheme: dark;
+}
+
+/* `dark:` utilities follow the resolved theme attribute, not only the system setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-body: var(--body);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
+  --color-brand-bright: var(--brand-bright);
+  --color-brand-indigo: var(--brand-indigo);
+  --color-brand-teal: var(--brand-teal);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-brand-highlight: var(--brand-highlight);
+  --color-brand-pink: var(--brand-pink);
+  --color-brand-lavender: var(--brand-lavender);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
-  --color-ring: var(--ring);
-  --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-foreground: var(--info-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --shadow-card: var(--shadow-card);
+  /* The families are self-hosted by the app (@font-face); system fonts are the fallback. */
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-heading:
+    'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+}
+
+/* Primary buttons and the single hero band. Falls back to the flat primary colour. */
+@utility bg-brand-gradient {
+  background-color: var(--primary);
+  background-image: var(--gradient-brand);
 }
 
 @layer base {
   * {
     border-color: var(--border);
   }
+  html {
+    background: var(--background);
+  }
   body {
     background: var(--background);
-    color: var(--foreground);
-    font-family:
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      'Segoe UI',
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif;
+    color: var(--body);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--foreground);
+    font-family: var(--font-heading);
+    letter-spacing: -0.01em;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--brand-lavender) 35%, transparent);
   }
 }
