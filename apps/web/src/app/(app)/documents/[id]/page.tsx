@@ -39,6 +39,7 @@ import { ExportsPanel } from './exports-panel';
 import { FilePanel } from './file-panel';
 import { NewVersion } from './new-version';
 import { WorkflowActions } from './workflow-actions';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -54,8 +55,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
     memberNames(),
   ]);
   if (!result.data) {
+    // Someone else's document, or one the role may not read: not found, revealing nothing.
     if (result.status === 404 || result.status === 403) notFound();
-    return <Alert variant="warning">{t('documents.loadFailed')}</Alert>;
+    failPage(result);
   }
   const d = result.data;
   const person = (userId: string | null) =>

@@ -1,13 +1,13 @@
 import type { Schemas } from '@dpdp/shared-types';
 import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ReportHistory } from './report-history';
 import { RequestReportForm } from './request-report';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -27,9 +27,7 @@ export default async function ReportsPage() {
         </Alert>
       );
     }
-    if (result.status === 403 || result.status === 404)
-      return <AccessDenied what={t('reports.theReports')} />;
-    return <Alert variant="warning">{t('reports.loadFailed')}</Alert>;
+    failPage(result);
   }
 
   const mayRequest = roleMay(membership.role, 'export', 'reports');

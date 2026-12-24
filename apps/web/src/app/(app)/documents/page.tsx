@@ -18,7 +18,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { memberNames } from '@/lib/compliance';
@@ -26,6 +25,7 @@ import { DOC_STATUS_LABEL_KEY, DOC_STATUS_VARIANT, SOURCE_LABEL_KEY } from '@/li
 import { formatDate } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -57,9 +57,7 @@ export default async function DocumentsPage({
         </Alert>
       );
     }
-    if (result.status === 403 || result.status === 404)
-      return <AccessDenied what={t('documents.theDocuments')} />;
-    return <Alert variant="warning">{t('documents.loadFailed')}</Alert>;
+    failPage(result);
   }
 
   const mayCreate = roleMay(membership.role, 'create', 'compliance');

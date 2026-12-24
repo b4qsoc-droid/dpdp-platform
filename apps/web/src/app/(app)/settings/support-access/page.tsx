@@ -9,13 +9,13 @@ import {
   EmptyState,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { GrantActions } from './grant-actions';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -28,6 +28,7 @@ export default async function SupportAccessPage() {
     'GET',
     '/api/v1/tenant/support-access?limit=50',
   );
+  if (!result.data) failPage(result);
   const mayDecide = roleMay(membership.role, 'manage', 'tenant_admin');
   const t = await getT();
   return (
@@ -36,9 +37,7 @@ export default async function SupportAccessPage() {
         <h1 className="text-2xl font-semibold">{t('nav.supportAccess')}</h1>
         <p className="text-sm text-muted-foreground">{t('support.intro')}</p>
       </div>
-      {!result.data ? (
-        <AccessDenied what={t('support.theRequests')} />
-      ) : result.data.data.length === 0 ? (
+      {result.data.data.length === 0 ? (
         <EmptyState title={t('support.none')}>{t('support.noneHint')}</EmptyState>
       ) : (
         <ul className="grid gap-3" data-testid="grants">

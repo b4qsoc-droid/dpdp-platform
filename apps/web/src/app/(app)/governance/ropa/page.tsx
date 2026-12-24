@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { RopaStatusBadge } from '@/components/governance/badges';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
@@ -25,6 +24,7 @@ import { LAWFUL_GROUND_LABEL_KEY, clauseLetter, cursorParam } from '@/lib/govern
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ExportButton } from './export-button';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -45,7 +45,7 @@ export default async function RopaPage({
     'GET',
     `/api/v1/ropa?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!ropa.data) return <AccessDenied what={t('governance.ropa.theRegister')} />;
+  if (!ropa.data) failPage(ropa);
   const list = ropa.data.data;
   const mayCreate = roleMay(membership.role, 'create', 'ropa');
   const mayExport = roleMay(membership.role, 'export', 'ropa');

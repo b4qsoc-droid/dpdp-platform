@@ -36,6 +36,10 @@ const config: NextConfig = {
   // lines whose URL may carry a password, token, code, otp, secret or email are not printed at all
   // (src/lib/request-log.ts). Server function arguments are never printed (the app has none today).
   logging: { incomingRequests: { ignore: REQUEST_LOG_IGNORE }, serverFunctions: false },
+  experimental: {
+    // forbidden() and forbidden.tsx: a page the member's role does not include answers HTTP 403.
+    authInterrupts: true,
+  },
   // The workspace packages import their own files as './x.js' (TypeScript NodeNext style) and ship
   // .ts source. Turbopack cannot map .js to .ts, webpack can: scripts pass --webpack.
   webpack(webpackConfig) {

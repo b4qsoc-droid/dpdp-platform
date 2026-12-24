@@ -18,9 +18,11 @@ import Link from 'next/link';
 import { Field } from '@/components/field';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { cursorParam } from '@/lib/governance';
 import { requireStaff } from '@/lib/session';
 import { TenantStatusBadge } from './status-badge';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -43,15 +45,19 @@ export default async function AdminTenantsPage({
   searchParams: Promise<{ status?: string; cursor?: string }>;
 }) {
   await requireStaff();
-  const { status, cursor } = await searchParams;
+  const { status, cursor: rawCursor } = await searchParams;
   const filter = STATUSES.find((s) => s === status);
   const query = new URLSearchParams({ limit: '25' });
   if (filter) query.set('status', filter);
+  // As on the governance pages: only a UUID is passed on. A malformed cursor (edited or truncated in the
+  // address bar) shows the first page, instead of the API's 400 turning the page into an error (HTTP 500).
+  const cursor = cursorParam(rawCursor);
   if (cursor) query.set('cursor', cursor);
   const result = await api<Schemas['PlatformTenantPage']>(
     'GET',
     `/api/v1/admin/tenants?${query.toString()}`,
   );
+  if (!result.data) failPage(result);
   const page = result.data;
   const t = await getT();
   const nextQuery = new URLSearchParams();
@@ -81,11 +87,7 @@ export default async function AdminTenantsPage({
         </Button>
       </form>
 
-      {!page ? (
-        <EmptyState title={t('admin.tenants.loadFailed')}>
-          {result.error?.message ?? t('admin.tenants.tryAgain')}
-        </EmptyState>
-      ) : page.data.length === 0 ? (
+      {page.data.length === 0 ? (
         <EmptyState
           title={
             filter ? t('admin.tenants.noneWithStatus', { status: filter }) : t('admin.tenants.none')

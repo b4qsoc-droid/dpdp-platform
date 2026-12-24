@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { TaskStatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
 import { loadCompliance, memberNames, TASK_STATUS_LABEL_KEY } from '@/lib/compliance';
@@ -25,6 +24,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { CreateTaskForm, GenerateTasksButton, TaskStatusSelect } from './task-actions';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -51,7 +51,7 @@ export default async function TasksPage({
     ),
     memberNames(),
   ]);
-  if (!tasks.data) return <AccessDenied what={t('tasks.theTasks')} />;
+  if (!tasks.data) failPage(tasks);
   const list = tasks.data.data;
   const mayWrite = roleMay(membership.role, 'update', 'compliance');
   const mayGenerate =

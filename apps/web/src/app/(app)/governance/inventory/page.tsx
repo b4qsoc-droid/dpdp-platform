@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -25,6 +24,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { AssetForm } from './asset-form';
 import { ImportPanel } from './import-panel';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -59,7 +59,7 @@ export default async function InventoryPage({
     'GET',
     `/api/v1/data-assets?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!assets.data) return <AccessDenied what={t('governance.inventory.theInventory')} />;
+  if (!assets.data) failPage(assets);
   const mayCreate = roleMay(membership.role, 'create', 'ropa');
   const [categories, vendors, owners] = mayCreate
     ? await Promise.all([
