@@ -71,7 +71,7 @@ export function SignInForm({ next }: { next: string | null }) {
 
   if (step === 'code') {
     return (
-      <form onSubmit={onCode} className="grid gap-4">
+      <form method="post" onSubmit={onCode} className="grid gap-4">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <Field id="code" label={t('signIn.codeLabel')} hint={t('signIn.codeHint')}>
           <Input
@@ -93,7 +93,7 @@ export function SignInForm({ next }: { next: string | null }) {
   }
 
   return (
-    <form onSubmit={onPassword} className="grid gap-4">
+    <form method="post" onSubmit={onPassword} className="grid gap-4">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Field id="email" label={t('signIn.email')}>
         <Input id="email" name="email" type="email" autoComplete="email" required />

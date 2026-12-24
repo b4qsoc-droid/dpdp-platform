@@ -102,7 +102,12 @@ export function VerifyForm({
 
   if (!verificationId) {
     return (
-      <form onSubmit={start} className="grid gap-4 sm:max-w-md" data-testid="verify-start">
+      <form
+        method="post"
+        onSubmit={start}
+        className="grid gap-4 sm:max-w-md"
+        data-testid="verify-start"
+      >
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <Field id="purpose" label={t('portal.verify.purposeLabel')}>
           <Select
@@ -155,7 +160,7 @@ export function VerifyForm({
           : t('portal.verify.attempts', { left, max: MAX_ATTEMPTS })}
       </p>
       {!expired && !noneLeft ? (
-        <form onSubmit={complete} className="grid gap-4">
+        <form method="post" onSubmit={complete} className="grid gap-4">
           <Field id="code" label={t('portal.verify.codeLabel')} hint={t('portal.verify.codeHint')}>
             <Input
               id="code"
