@@ -140,7 +140,6 @@
     "noCatalogueTitle": "No approved catalogue loaded yet",
     "noCatalogueBody": "Compliance assessments start from a catalogue that the platform's GRC owner has approved. None has been loaded yet, so there are no questions, controls, tasks or readiness figures to show.",
     "notInPlan": "The compliance module is not part of this workspace's plan.",
-    "theModule": "the compliance module",
     "intro": "Answer the questionnaire, work through the controls it produces and track readiness. The score is a readiness score, not a legal opinion.",
     "currentAssessment": "Current assessment",
     "latestArchived": "Latest assessment (archived)",
@@ -177,8 +176,6 @@
       "render_failed": "The PDF could not be produced. Try again."
     },
     "notInPlan": "The reports module is not part of this workspace's plan.",
-    "theReports": "reports",
-    "loadFailed": "The reports could not be loaded. Try again shortly.",
     "intro": "Snapshots of your workspace as CSV or PDF. Each file is kept with its checksum, so you can show later exactly what was exported and when. Readiness figures are a readiness score, not a legal opinion.",
     "requestTitle": "Request a report",
     "requestHint": "Reports are generated in the background. They contain only what your role can already see in the workspace.",
@@ -225,7 +222,7 @@
     "forbidden": "Your role is not allowed to do this."
   },
   "accessDenied": {
-    "title": "You do not have access to {what}.",
+    "title": "You do not have access to this page.",
     "body": "Your role in this workspace does not include it. Ask a client admin if you need it."
   },
   "common": {
@@ -257,8 +254,6 @@
       "intro": "Lifecycle data and counts only. Operators never see a workspace's content. Opening a workspace needs a support grant approved by its client admin.",
       "allStatuses": "All statuses",
       "filter": "Filter",
-      "loadFailed": "The tenant list could not be loaded",
-      "tryAgain": "Try again.",
       "noneWithStatus": "No {status} tenants",
       "none": "No tenants yet",
       "noneHint": "Workspaces appear here when a customer creates one.",
@@ -269,7 +264,6 @@
       "nextPage": "Next page"
     },
     "tenant": {
-      "loadFailed": "The tenant could not be loaded.",
       "all": "All tenants",
       "metadataOnly": "This page shows lifecycle and subscription metadata only. A workspace's content is never shown to operators; entering a workspace needs a support grant its client admin approves.",
       "lifecycle": "Lifecycle",
@@ -576,7 +570,6 @@
   "assessment": {
     "noneStarted": "No assessment started",
     "startFromOverview": "<link>Start one from the overview</link>.",
-    "theQuestionnaire": "the questionnaire",
     "subtitle": "{title} · version {version} · catalogue {framework} {catalogueVersion}",
     "answersDecide": "Your answers decide which controls apply. A question you leave unanswered keeps the controls that depend on it undetermined: they are never treated as not applicable.",
     "noQuestions": "This catalogue has no questions",
@@ -590,7 +583,6 @@
     "save": "Save answers"
   },
   "controls": {
-    "theControls": "the controls",
     "intro": "The controls your answers produced. A status is entered and reviewed by people in this workspace; \"Verified\" needs accepted evidence.",
     "filterByStatus": "Filter by status",
     "all": "All",
@@ -655,7 +647,6 @@
     "withdrawNa": "Withdraw not-applicable approval"
   },
   "tasks": {
-    "theTasks": "the tasks",
     "intro": "One task per applicable control that is not yet verified. Finishing a task does not verify its control: only reviewed evidence does.",
     "generateTitle": "Create tasks from the controls",
     "generateHint": "Safe to repeat: a control that already has a task never gets a second one.",
@@ -693,7 +684,6 @@
   },
   "readiness": {
     "startFromOverview": "<link>Start one from the overview</link> to see readiness.",
-    "theReadiness": "readiness",
     "score": "Readiness score",
     "verifiedOf": "{verified} verified of {applicable} applicable controls",
     "undeterminedNote": "Controls whose applicability is still undetermined count as not verified.",
@@ -728,7 +718,6 @@
     "storeSnapshot": "Store a snapshot"
   },
   "team": {
-    "theList": "the team list",
     "intro": "People who can sign in to this workspace.",
     "inviteTitle": "Invite someone",
     "inviteHint": "They receive a single-use link by email, valid for 7 days. Scoped access (for example limiting a department owner to one department) is not available yet.",
@@ -742,7 +731,6 @@
       "expires": "Expires"
     },
     "pending": "Pending invitations ({count})",
-    "theInvitations": "the invitation list",
     "noPending": "No pending invitations",
     "inviteConflict": "That person is already a member, or the plan’s user limit is reached.",
     "inviteFailed": "We could not send the invitation.",
@@ -755,7 +743,6 @@
   },
   "plan": {
     "intro": "Plans are activated by platform operations. Online payment is not built yet.",
-    "theDetails": "the plan details",
     "current": "Current plan",
     "status": "Status:",
     "started": "Started: {date}",
@@ -778,7 +765,6 @@
   },
   "support": {
     "intro": "Platform support can only enter this workspace after a client admin approves a time-limited request. Approving is optional and can be revoked at any time.",
-    "theRequests": "support access requests",
     "none": "No support access requests",
     "noneHint": "Requests from platform support appear here and in your notifications.",
     "requestFrom": "Request from {date}",
@@ -795,10 +781,7 @@
   },
   "documents": {
     "notInPlan": "Documents are not part of your workspace's plan.",
-    "theDocuments": "the documents",
     "creating": "creating documents",
-    "loadFailed": "The documents could not be loaded. Try again.",
-    "templatesLoadFailed": "The template library could not be loaded. Try again.",
     "intro": "Your workspace's policies and documents: drafts from the approved template library or your own approved files, each with an owner, an approval workflow and a full version history.",
     "new": "New document",
     "newIntro": "Generate an editable draft from an approved template, or upload a document your organisation has already approved.",
@@ -959,8 +942,6 @@
     "hash": "SHA-256 {hash}…"
   },
   "templates": {
-    "theLibrary": "the template library",
-    "loadFailed": "The template library could not be loaded.",
     "title": "Document templates",
     "intro": "Templates are imported exactly as the GRC owner supplied them. The platform writes no policy text. Workspaces can use a version only after it is approved, and an approved version never changes.",
     "importTitle": "Import a template version",
@@ -1005,8 +986,6 @@
     "importing": "Importing…"
   },
   "languages": {
-    "theSettings": "the language settings",
-    "loadFailed": "The language settings could not be loaded.",
     "intro": "Languages your workspace can use for its notices and documents. A language can be enabled only after the platform has approved it.",
     "available": "Approved languages",
     "availableHint": "The default language is always enabled.",
@@ -1115,8 +1094,6 @@
       "audits": "Audits and findings"
     },
     "inventory": {
-      "theInventory": "the data inventory",
-      "thisAsset": "this asset",
       "intro": "The systems, files and services that hold personal data. The record of processing activities builds on this list.",
       "onThisPage_one": "{count} asset on this page",
       "onThisPage_other": "{count} assets on this page",
@@ -1141,7 +1118,6 @@
     },
     "ropa": {
       "title": "Record of processing activities",
-      "theRegister": "the record of processing activities",
       "creating": "creating RoPA records",
       "intro": "What personal data is processed, why, on what ground, where it is kept and who receives it.",
       "newRecord": "New record",
@@ -1226,7 +1202,6 @@
       "add": "Add evidence"
     },
     "evidence": {
-      "what": "evidence",
       "intro": "Files, links and statements that show a control is in place. Evidence counts toward a control only after a different person reviews and accepts it.",
       "scannerTitle": "Uploaded files are checked by a malware scanner.",
       "scannerBody": "Until a file has been scanned it stays <strong>pending scan</strong>, and a file that is pending scan cannot be approved or downloaded. If no scanner is running in this environment (the default for a local set-up), it stays pending. Evidence that is a link, a system record or an attestation has no file and can be reviewed now.",
@@ -1246,7 +1221,6 @@
       "readOnly": "Your role can read evidence but not add it."
     },
     "review": {
-      "theQueue": "the evidence review queue",
       "intro": "Evidence waiting for a decision. Approved evidence counts toward its controls until the date you set; rejected evidence never counts.",
       "noRole": "Your role can see this queue but cannot approve or reject evidence. Only a privacy officer or client admin can.",
       "scanner": "An uploaded file stays pending scan until the malware scanner has checked it, and cannot be approved before then. If no scanner is running in this environment, it stays pending. You can still reject it. Evidence without a file can be approved now.",
@@ -1410,8 +1384,6 @@
         "HIGH": "High",
         "CRITICAL": "Critical"
       },
-      "theIncidents": "incidents",
-      "theIncident": "this incident",
       "title": "Breach and incidents",
       "intro": "Record an incident when your organisation becomes aware of it. The platform starts a 72-hour clock from that moment and creates the notice and report tasks. Whether a report is legally required, and what it must say, is for your legal owner to decide.",
       "reportTitle": "Report an incident",
@@ -1548,7 +1520,6 @@
         "STATUTORY_PERIOD": "Statutory period",
         "MANUAL_REVIEW": "Manual review"
       },
-      "theRules": "retention rules",
       "title": "Retention and legal holds",
       "intro": "A retention rule says how long a kind of data is kept and why. A legal hold stops erasure of what it covers until it is released. The platform records both and blocks erasure against an active hold; it never deletes anything on its own.",
       "newRule": "New retention rule",
@@ -1616,7 +1587,6 @@
         "CONSENT_WITHDRAWAL": "Consent withdrawal",
         "MANUAL": "Manual"
       },
-      "theTasks": "erasure tasks",
       "title": "Erasure",
       "intro": "Tasks to delete data that is no longer needed. The platform blocks a task while a legal hold covers its scope, needs an approver, and needs confirmation evidence to complete. It tracks the work; the deletion itself happens in your systems.",
       "newTask": "New erasure task",
@@ -1718,7 +1688,6 @@
         "CONCERNS": "Concerns",
         "UNSATISFACTORY": "Unsatisfactory"
       },
-      "theVendors": "vendors",
       "title": "Vendors",
       "intro": "The companies that process personal data for you. This list records the vendor, its status and when it is next reviewed. Contracts and due-diligence records are not on this screen yet.",
       "newVendor": "New vendor",
@@ -1779,7 +1748,6 @@
         "CLOSED": {},
         "RISK_ACCEPTED": {}
       },
-      "theAudits": "audits",
       "title": "Audits and findings",
       "introScoped": "The audits you have been given access to, and their findings. You can read them; you cannot change anything.",
       "intro": "Plan an audit, record what it found, and follow each finding to a retest and a close. A finding closes only after a passed retest.",
@@ -1860,8 +1828,6 @@
     }
   },
   "catalogues": {
-    "theConsole": "the catalogue console",
-    "loadFailed": "The catalogues could not be loaded.",
     "title": "Regulatory catalogues",
     "intro": "Each catalogue version is imported exactly as the GRC owner supplied it. The platform writes and rewords no catalogue content. Workspaces can start an assessment only on a published (approved) version, and an approved version never changes.",
     "importTitle": "Import a catalogue version",
@@ -1973,7 +1939,6 @@
     "shared": {
       "unexpectedError": "unexpected error",
       "showMore": "Show more",
-      "loading": "Loading…",
       "thisScreenCouldNotBe": "This screen could not be shown. Nothing was changed.",
       "tryAgain": "Try again",
       "copyThisNowItIs": "Copy this now. It is shown only once and cannot be read again.",
@@ -2333,7 +2298,6 @@
     "shared": {
       "thisScreenCouldNotBe": "This screen could not be shown. Nothing was changed.",
       "tryAgain": "Try again",
-      "loading": "Loading…",
       "verifyIdentity": "Verify identity",
       "startWork": "Start work",
       "approveAction": "Approve action",

@@ -4,7 +4,8 @@
  *  1. By KEY NAME: a field called `authorization`, `cookie`, `password`, `token`, `api_key`, `secret_access_key`,
  *     `email`, ... never reaches the log, whatever its value looks like.
  *  2. By VALUE SHAPE: strings are scanned for email addresses, bearer/basic credentials, JWTs, our API
- *     key format, AWS access key ids, credentials inside URLs, signed-URL query parameters, and long
+ *     key format, AWS access key ids, credentials inside URLs, signed-URL query parameters (and the
+ *     password, token, code, otp, secret and email parameters of any URL), and long
  *     hex / base64 strings that look like key material. This catches a secret that ended up in a
  *     message, an error text or a field with an innocent name.
  *
@@ -75,8 +76,10 @@ const PLATFORM_API_KEY = /\bdpdp_(?:live|test)_[0-9a-f]{16}_[0-9a-f]{64}\b/gi;
 const SITE_KEY = /\bdpdp_site_[A-Za-z0-9_-]{16,}\b/g;
 const AWS_ACCESS_KEY_ID = /\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b/g;
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]*:[^\s/@]+@/gi;
+// Signed-URL parameters, and credentials, one-time codes and addresses in any URL (an email in a query
+// string is percent-encoded, so the EMAIL shape below would miss it).
 const SIGNED_QUERY =
-  /([?&](?:x-amz-[a-z-]+|signature|sig|token|access[_-]?token|api[_-]?key|key|secret|password|code)=)[^&\s"']+/gi;
+  /([?&](?:x-amz-[a-z-]+|signature|sig|token|access[_-]?token|api[_-]?key|key|secret|password|code|otp|email)=)[^&\s"']+/gi;
 const COOKIE_PAIR = /\b([A-Za-z0-9_.-]*(?:session|token|auth)[A-Za-z0-9_.-]*)=([^;\s"']{6,})/gi;
 const LONG_HEX = /\b[0-9a-f]{40,}\b/gi;
 const LONG_BASE64 = /[A-Za-z0-9+/_-]{43,}={0,2}/g;

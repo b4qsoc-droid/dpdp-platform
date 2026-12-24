@@ -35,7 +35,7 @@ export function MfaVerifyForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Field id="code" label={t('mfa.authenticatorCode')}>
         <Input

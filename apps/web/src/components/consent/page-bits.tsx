@@ -1,9 +1,9 @@
 import { Alert } from '@dpdp/ui';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AccessDenied } from '@/components/access-denied';
 import type { ApiResult } from '@/lib/api';
 import { describeError } from '@/lib/client-api';
+import { failPage } from '@/lib/page-status';
 import { getT } from '@/i18n/server';
 
 export function PageHeader({
@@ -26,10 +26,15 @@ export function PageHeader({
   );
 }
 
-/** What a screen shows when the API did not return the data: 403/404 vs. a real failure. */
+/**
+ * What a screen shows when the API did not return the data. The page answers with the API's status
+ * (failPage): 404 is the not-found page, 403 the access-denied notice, and a 5xx is an error, HTTP 500
+ * and the error page, never a "no access" notice or a sentence on a 200 page. Any other refusal (a rate
+ * limit, a suspended workspace...) is the catalogue sentence for the API's error code, on the page.
+ */
 export async function LoadError({ result, what }: { result: ApiResult<unknown>; what: string }) {
+  if (result.status >= 500 || [401, 403, 404].includes(result.status)) failPage(result);
   const t = await getT();
-  if (result.status === 403 || result.status === 404) return <AccessDenied what={what} />;
   return (
     <Alert variant="destructive" data-testid="load-error">
       {t('consent.shared.loadFailed', {

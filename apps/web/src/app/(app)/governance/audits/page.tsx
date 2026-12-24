@@ -15,7 +15,6 @@ import {
   TableRow,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -36,6 +35,7 @@ import { AuditActions } from './audit-actions';
 import { FindingActions } from './finding-actions';
 import { FindingEdit } from './finding-edit';
 import { AuditForm, FindingForm } from './forms';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -50,7 +50,7 @@ export default async function AuditsPage() {
     api<Schemas['FindingPage']>('GET', '/api/v1/findings?limit=100'),
     memberLabels(),
   ]);
-  if (!audits.data) return <AccessDenied what={t('governance.audits.theAudits')} />;
+  if (!audits.data) failPage(audits);
   const mayCreateAudit = roleMay(membership.role, 'create', 'audits');
   const mayCreateFinding = roleMay(membership.role, 'create', 'audits');
   const mayUpdate = roleMay(membership.role, 'update', 'audits');

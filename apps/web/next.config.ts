@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnvConfig } from '@next/env';
 import type { NextConfig } from 'next';
+import { REQUEST_LOG_IGNORE } from './src/lib/request-log';
 
 // One .env for the whole repository (the same file the worker and the tests read). Next only loads
 // the one in apps/web by default. Values already in the environment (CI, the e2e runner) win.
@@ -31,6 +32,14 @@ const config: NextConfig = {
   serverExternalPackages: ['pg', 'ioredis', 'nodemailer', '@prisma/client', '@prisma/adapter-pg'],
   poweredByHeader: false,
   reactStrictMode: true,
+  // `next dev` prints each request's URL, query string included, and can only drop a line, not edit it:
+  // lines whose URL may carry a password, token, code, otp, secret or email are not printed at all
+  // (src/lib/request-log.ts). Server function arguments are never printed (the app has none today).
+  logging: { incomingRequests: { ignore: REQUEST_LOG_IGNORE }, serverFunctions: false },
+  experimental: {
+    // forbidden() and forbidden.tsx: a page the member's role does not include answers HTTP 403.
+    authInterrupts: true,
+  },
   // The workspace packages import their own files as './x.js' (TypeScript NodeNext style) and ship
   // .ts source. Turbopack cannot map .js to .ts, webpack can: scripts pass --webpack.
   webpack(webpackConfig) {

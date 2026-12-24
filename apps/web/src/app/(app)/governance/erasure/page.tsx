@@ -10,7 +10,6 @@ import {
   EmptyState,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -20,6 +19,7 @@ import { requireWorkspace } from '@/lib/session';
 import { CreateErasureForm } from './create-form';
 import { ErasureActions } from './erasure-actions';
 import { ProcessorForm } from './processor-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -41,7 +41,7 @@ export default async function ErasurePage() {
   const { membership } = await requireWorkspace();
   const t = await getT();
   const tasks = await api<Schemas['ErasurePage']>('GET', '/api/v1/erasure?limit=100');
-  if (!tasks.data) return <AccessDenied what={t('governance.erasure.theTasks')} />;
+  if (!tasks.data) failPage(tasks);
   const mayWrite = roleMay(membership.role, 'update', 'retention');
   const mayApprove = roleMay(membership.role, 'approve', 'retention');
   const [rules, accepted] = mayWrite

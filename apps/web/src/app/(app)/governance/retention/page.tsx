@@ -15,7 +15,6 @@ import {
   TableRow,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { ActionButton } from '@/components/governance/action-button';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
@@ -25,6 +24,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { HoldForm } from './hold-form';
 import { RuleForm } from './rule-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -38,7 +38,7 @@ export default async function RetentionPage() {
     api<Schemas['RetentionRulePage']>('GET', '/api/v1/retention?limit=100'),
     api<Schemas['LegalHoldPage']>('GET', '/api/v1/legal-holds?limit=100'),
   ]);
-  if (!rules.data) return <AccessDenied what={t('governance.retention.theRules')} />;
+  if (!rules.data) failPage(rules);
   const mayWrite = roleMay(membership.role, 'update', 'retention');
   const mayApprove = roleMay(membership.role, 'approve', 'retention');
   const assets = mayWrite ? await listAll<Schemas['DataAsset']>('/api/v1/data-assets') : [];

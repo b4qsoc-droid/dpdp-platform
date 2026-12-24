@@ -17,7 +17,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { loadCompliance, READINESS_LABEL_KEY, STATUS_LABEL_KEY } from '@/lib/compliance';
 import { formatDateTime } from '@/lib/format';
@@ -25,6 +24,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { SnapshotButton } from './snapshot-button';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -55,7 +55,7 @@ export default async function ReadinessPage() {
     api<Schemas['Readiness']>('GET', '/api/v1/readiness'),
     api<Schemas['ReadinessSnapshotPage']>('GET', '/api/v1/readiness/snapshots?limit=10'),
   ]);
-  if (!live.data) return <AccessDenied what={t('readiness.theReadiness')} />;
+  if (!live.data) failPage(live);
   const r = live.data;
   const maySnapshot =
     roleMay(membership.role, 'approve', 'compliance') && compliance.current.status !== 'ARCHIVED';

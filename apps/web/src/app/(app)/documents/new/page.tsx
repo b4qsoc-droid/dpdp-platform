@@ -9,6 +9,7 @@ import { memberNames } from '@/lib/compliance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { NewDocumentForm } from './new-document-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -33,7 +34,7 @@ export default async function NewDocumentPage() {
         </Alert>
       );
     }
-    return <Alert variant="warning">{t('documents.templatesLoadFailed')}</Alert>;
+    failPage(templates);
   }
   const members = [...names.entries()].map(([id, name]) => ({ id, name }));
 

@@ -1,6 +1,5 @@
 import type { Schemas } from '@dpdp/shared-types';
 import {
-  Alert,
   Badge,
   Card,
   CardContent,
@@ -15,12 +14,12 @@ import {
   TableRow,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { LanguageToggle } from './language-toggle';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -36,11 +35,7 @@ export default async function LanguagesPage() {
   const { membership } = await requireWorkspace();
   const t = await getT();
   const result = await api<Schemas['TenantLanguageList']>('GET', '/api/v1/tenant/languages');
-  if (!result.data) {
-    if (result.status === 403 || result.status === 404)
-      return <AccessDenied what={t('languages.theSettings')} />;
-    return <Alert variant="warning">{t('languages.loadFailed')}</Alert>;
-  }
+  if (!result.data) failPage(result);
   const mayManage = roleMay(membership.role, 'manage', 'tenant_admin');
   const rows = result.data.data;
   const approved = rows.filter((l) => l.platform_status === 'APPROVED');

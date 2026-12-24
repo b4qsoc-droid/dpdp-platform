@@ -1,6 +1,5 @@
 import type { Schemas } from '@dpdp/shared-types';
 import {
-  Alert,
   Badge,
   Card,
   CardContent,
@@ -10,7 +9,6 @@ import {
   EmptyState,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { TEMPLATE_STATUS_LABEL_KEY } from '@/lib/document-labels';
@@ -18,6 +16,7 @@ import { formatDateTime } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 import { ImportTemplateForm } from './import-form';
 import { TemplateControlsForm, VersionActions } from './template-actions';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -39,10 +38,7 @@ export default async function TemplatesPage() {
   const me = await requireStaff();
   const t = await getT();
   const result = await api<Schemas['TemplateList']>('GET', '/api/v1/admin/templates');
-  if (!result.data) {
-    if (result.status === 403) return <AccessDenied what={t('templates.theLibrary')} />;
-    return <Alert variant="warning">{t('templates.loadFailed')}</Alert>;
-  }
+  if (!result.data) failPage(result);
   // catalogue.manage is SUPER_ADMIN only; the API enforces it, this only hides the controls.
   const mayManage = me.platform_role === 'SUPER_ADMIN';
   const templates = result.data.data;

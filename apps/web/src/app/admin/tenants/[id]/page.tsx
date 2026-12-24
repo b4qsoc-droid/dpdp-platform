@@ -25,6 +25,7 @@ import { TenantStatusBadge } from '../../status-badge';
 import { LifecycleActions } from './lifecycle-actions';
 import { SubscriptionForm } from './subscription-form';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -43,11 +44,7 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
   ]);
   if (detail.status === 404) notFound();
   const t = await getT();
-  if (!detail.data) {
-    return (
-      <Alert variant="destructive">{detail.error?.message ?? t('admin.tenant.loadFailed')}</Alert>
-    );
-  }
+  if (!detail.data) failPage(detail);
   const tenant = detail.data;
   return (
     <div className="grid gap-6">

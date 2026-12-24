@@ -10,13 +10,13 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { loadCompliance } from '@/lib/compliance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { Questionnaire } from './questionnaire';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -43,7 +43,7 @@ export default async function AssessmentPage() {
     );
   }
   const detail = await api<Schemas['AssessmentDetail']>('GET', `/api/v1/assessments/${current.id}`);
-  if (!detail.data) return <AccessDenied what={t('assessment.theQuestionnaire')} />;
+  if (!detail.data) failPage(detail);
   const assessment = detail.data;
   const mayAnswer =
     assessment.status !== 'ARCHIVED' && roleMay(membership.role, 'update', 'compliance');

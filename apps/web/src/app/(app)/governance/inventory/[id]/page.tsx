@@ -3,13 +3,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@dpdp
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { listAll, memberLabels } from '@/lib/governance';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { AssetForm } from '../asset-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -22,7 +22,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const asset = await api<Schemas['DataAsset']>('GET', `/api/v1/data-assets/${id}`);
   if (asset.status === 404) notFound();
-  if (!asset.data) return <AccessDenied what={t('governance.inventory.thisAsset')} />;
+  if (!asset.data) failPage(asset);
   const mayUpdate = roleMay(membership.role, 'update', 'ropa');
   const [categories, vendors, owners] = mayUpdate
     ? await Promise.all([

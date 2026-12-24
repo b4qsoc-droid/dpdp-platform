@@ -352,6 +352,14 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
   (`src/lib/session.ts`), built on `GET /me`. `/me.platform_role` (null for non-staff) tells the console which staff
   role applies; `/admin` is a 404 for everyone else. The UI hides actions the role cannot use (`roleMay`, derived from
   `ROLE_GRANTS`), but that is presentation only: the API refuses the call regardless.
+- **Page status codes.** A page answers with the real HTTP status, which monitoring and the gates read: an unknown URL,
+  an object the visitor may not see (another workspace's, or none) and `/admin` for non-staff are 404 (`notFound()`); a
+  workspace page the member's role does not include is 403 (`AccessDenied` calls `forbidden()`, `experimental.authInterrupts`;
+  `(app)/forbidden.tsx` shows the notice). When the API did not return a page's data, the page answers with the API's
+  status through `failPage` (`src/lib/page-status.ts`): 403 and 404 as above, 401 back to sign-in, and a 5xx, a failed
+  call or any other answer is an error, HTTP 500 and the error page, never the no-access notice
+  (`test/page-status.test.tsx`). The workspace has no `loading.tsx`: a loading boundary sends the page's 200
+  before the page decides, so its not-found and forbidden pages would answer 200 (`e2e/status-codes.spec.ts`).
 - **Flow:** sign-up → verify email → sign-in → TOTP setup (MFA roles) → terms → create workspace → workspace home. Staff
   without a workspace go to `/admin`. A `next` parameter is accepted only if it is a path inside the app (`safe-next.ts`).
 - **Security headers** come from `src/proxy.ts`: CSP with a per-request nonce and `'strict-dynamic'` (no
@@ -359,6 +367,11 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
   (`S3_ENDPOINT`, else `https://*.s3.<S3_REGION>.amazonaws.com`) for signed document uploads, `frame-ancestors 'none'`, `base-uri 'none'`,
   `no-referrer`, `nosniff`, COOP/CORP, Permissions-Policy, HSTS when `APP_BASE_URL` is https. The nonce requires
   dynamic rendering (the root layout calls `connection()`), so pages are not statically cached.
+- **No secrets in URLs.** Every form holding a password, a one-time code or the address a code goes to says
+  `method="post"`, so a browser whose script has not started submits it in the body, never the query string; the proxy
+  answers such a POST to a page (no `next-action` header) with 303 back to the page, unread. `next dev` drops the request
+  line of any URL with a password, token, code, otp, secret or email parameter and of the sign-in, sign-up, MFA, invitation
+  and portal-verification routes with a query (`src/lib/request-log.ts`); `@dpdp/logging` redacts the same parameters.
 - **CSRF:** cookies are HttpOnly, SameSite=Lax, Secure in production; a cookie-authenticated write must carry
   `Origin` equal to `APP_BASE_URL` (403 `invalid_origin` otherwise), and Better Auth checks `trustedOrigins`.
 - **Secrets:** server-only modules import `server-only`; only `NEXT_PUBLIC_*` could reach a bundle and none is used.
