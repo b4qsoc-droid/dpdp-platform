@@ -367,7 +367,7 @@ export function importRoutes(deps: { hasher: LookupHasher; cipher: () => Envelop
             r.refType,
           );
           // Never let an old legacy decision overwrite a newer one already in the ledger.
-          // ponytail: check-then-insert, so a live decision landing in this instant could be
+          // Check-then-insert, so a live decision landing in this instant could be
           // overtaken; a per-subject advisory lock would close it if imports run during traffic.
           const state = await db.consentState.findUnique({
             where: {

@@ -192,7 +192,7 @@ export function cookieRoutes() {
         });
         if (!app) throw notFound();
         if (purposeId) await assertConsentPurpose(db, ctx.tenantId, purposeId);
-        // ponytail: soft cap, not locked; two simultaneous creates can overshoot by one.
+        // Soft cap, not locked; two simultaneous creates can overshoot by one.
         const count = await db.cookieCategory.count({
           where: { tenantId: ctx.tenantId, applicationId },
         });

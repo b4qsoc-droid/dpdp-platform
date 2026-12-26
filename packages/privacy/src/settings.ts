@@ -59,7 +59,7 @@ type Profile = {
 };
 
 /**
- * Reads a profile text column. ponytail: rows saved before this module sealed the contact hold plain
+ * Reads a profile text column. Rows saved before this module sealed the contact hold plain
  * text; they are served as is (it is published on the centre anyway) and sealed on the next save.
  * Drop the fallback once no such row can exist.
  */
