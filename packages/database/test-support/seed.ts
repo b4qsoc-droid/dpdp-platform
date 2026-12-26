@@ -10,6 +10,7 @@ import type {
   PlatformRole,
   TenantStatus,
 } from '../src/generated/prisma/enums.js';
+import { auditSafeSuffix } from './unique.js';
 
 export type OwnerClient = PrismaClient;
 
@@ -70,7 +71,7 @@ export async function seedSubscription(
 ) {
   const plan = await owner.plan.create({
     data: {
-      code: `plan-${suffix()}`,
+      code: `plan-${auditSafeSuffix()}`,
       name: 'Test plan',
       entitlements: { create: featureKeys.map((featureKey) => ({ featureKey, enabled: true })) },
     },

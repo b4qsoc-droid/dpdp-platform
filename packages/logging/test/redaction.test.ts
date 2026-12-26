@@ -138,6 +138,28 @@ describe('redaction by value shape (secrets in innocent fields and in text)', ()
     expect(text()).not.toContain(secrets.sessionToken);
   });
 
+  it('redacts password, token, code, otp, secret and email query parameters in a logged URL', () => {
+    const otp = String(100000 + (randomBytes(3).readUIntBE(0, 3) % 900000));
+    const code = hex(4);
+    const secret = hex(6);
+    // As a browser sends it: the @ of an email is percent-encoded, so the email shape alone misses it.
+    const encodedEmail = encodeURIComponent(secrets.email);
+    const url =
+      `/sign-in?email=${encodedEmail}&password=${secrets.password}&next=%2Fworkspace` +
+      `&otp=${otp}&code=${code}&secret=${secret}&token=${secrets.sessionToken}`;
+    const { logger, text } = capture();
+    logger.info('request', { path: url, note: `GET ${url} 200` });
+    for (const value of [encodedEmail, secrets.password, otp, code, secrets.sessionToken, secret]) {
+      expect(text()).not.toContain(value);
+    }
+    // Only the values go: the parameter names and harmless parameters stay readable. (`token` is last
+    // because the cookie-pair rule also swallows whatever follows a token value: safe, but not exact.)
+    expect(redactString(url)).toBe(
+      `/sign-in?email=${REDACTED}&password=${REDACTED}&next=%2Fworkspace` +
+        `&otp=${REDACTED}&code=${REDACTED}&secret=${REDACTED}&token=${REDACTED}`,
+    );
+  });
+
   it('redacts a secret placed in a field with an innocent name', () => {
     const { logger, text } = capture();
     logger.info('config_loaded', {

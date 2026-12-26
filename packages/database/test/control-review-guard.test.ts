@@ -4,11 +4,12 @@
  * (app.user_id) is the one a real request would set; a few run as the owner role, which has no session
  * user. Synthetic data only.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { withTenant, type TenantContext } from '../src/index.js';
 import { mintTenantContext } from '../src/internal.js';
 import {
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedTenant,
@@ -77,7 +78,7 @@ beforeAll(async () => {
   await seedMembership(owner, oneApprover, adminId, 'CLIENT_ADMIN');
 
   const framework = await owner.regulatoryFramework.create({
-    data: { code: `TEST-FW-${randomBytes(4).toString('hex')}`, name: 'Synthetic framework' },
+    data: { code: `TEST-FW-${auditSafeSuffix()}`, name: 'Synthetic framework' },
   });
   const version = await owner.catalogueVersion.create({
     data: { frameworkId: framework.id, version: '1', legalSourceNote: 'Synthetic note.' },

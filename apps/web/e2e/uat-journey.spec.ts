@@ -16,11 +16,11 @@
  * verification is refused while there is no evidence, and a different person (the privacy officer)
  * verifies it in the UI. docs/UAT_GUIDE.md lists the gap for the product owner.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seedPlatformStaff } from '@dpdp/database/test-support';
+import { auditSafeSuffix, seedPlatformStaff } from '@dpdp/database/test-support';
 import {
   expect,
   test,
@@ -98,7 +98,7 @@ test('UAT journey: catalogue to evidence-backed readiness report and audit trail
 }) => {
   test.setTimeout(15 * 60_000);
   const owner = ownerDb();
-  const s = randomBytes(3).toString('hex');
+  const s = auditSafeSuffix();
 
   const superEmail = uniqueEmail('uat-super');
   const adminEmail = uniqueEmail('uat-admin');

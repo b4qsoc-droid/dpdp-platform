@@ -12,7 +12,6 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -31,6 +30,7 @@ import { DeadlineClock } from './clock';
 import { ExtensionForm } from './extension-form';
 import { NotificationsPanel } from './notifications-panel';
 import { TransitionPanel } from './transition-panel';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -49,7 +49,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
     memberLabels(),
   ]);
   if (incident.status === 404) notFound();
-  if (!incident.data) return <AccessDenied what={t('governance.breach.theIncident')} />;
+  if (!incident.data) failPage(incident);
   const i = incident.data;
   const mayUpdate = roleMay(membership.role, 'update', 'incidents');
   const mayApprove = roleMay(membership.role, 'approve', 'incidents');

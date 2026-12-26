@@ -16,3 +16,4 @@ export {
   seedVerifiedControl,
   type OwnerClient,
 } from './seed.js';
+export { AUDIT_SAFE_SUFFIX_LENGTH, auditSafeSuffix } from './unique.js';

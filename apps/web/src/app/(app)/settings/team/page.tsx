@@ -15,7 +15,6 @@ import {
   TableRow,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { api } from '@/lib/api';
 import { formatDate, roleLabel } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
@@ -23,6 +22,7 @@ import { requireWorkspace } from '@/lib/session';
 import { InviteForm } from './invite-form';
 import { RevokeInvitationButton } from './revoke-invitation-button';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -33,21 +33,16 @@ export default async function TeamPage() {
   const { membership } = await requireWorkspace();
   const members = await api<Schemas['MemberPage']>('GET', '/api/v1/tenant/members?limit=100');
   const t = await getT();
-  if (!members.data) {
-    return (
-      <div className="grid gap-4">
-        <h1 className="text-2xl font-semibold">{t('nav.team')}</h1>
-        <AccessDenied what={t('team.theList')} />
-      </div>
-    );
-  }
+  if (!members.data) failPage(members);
   // Show the invite controls only to roles the API lets use them (cosmetic: the API decides).
   const mayManage = roleMay(membership.role, 'manage', 'tenant_admin');
   const invitations = await api<Schemas['InvitationPage']>(
     'GET',
     '/api/v1/tenant/invitations?limit=100',
   );
-  const pending = (invitations.data?.data ?? []).filter((i) => i.status === 'PENDING');
+  // Same permission as the member list: a failure here is the page's failure, not a hidden section.
+  if (!invitations.data) failPage(invitations);
+  const pending = invitations.data.data.filter((i) => i.status === 'PENDING');
   const active = members.data.data.filter((m) => m.status === 'ACTIVE');
 
   return (
@@ -108,9 +103,7 @@ export default async function TeamPage() {
           <CardTitle>{t('team.pending', { count: pending.length })}</CardTitle>
         </CardHeader>
         <CardContent>
-          {invitations.data === null ? (
-            <AccessDenied what={t('team.theInvitations')} />
-          ) : pending.length === 0 ? (
+          {pending.length === 0 ? (
             <EmptyState title={t('team.noPending')} />
           ) : (
             <Table>

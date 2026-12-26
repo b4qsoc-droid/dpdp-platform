@@ -12,6 +12,10 @@ staging `migrate` service after `prisma migrate deploy`. A set is a directory he
 
 Nothing is invented: a missing or empty file stops the run. Exactly one active trial plan is required.
 
+A plan `code` and an agreement `version` are written to the audit log on sign-up, so they must pass its
+metadata rules: no 7 or more digits in a row (`PLAN1234567` and `20261222` are refused; use `v2026-12-22`).
+The loader refuses such a value and names the field.
+
 | Set       | Status                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------- |
 | `staging` | Synthetic. Plans and limits are PLACEHOLDER (product owner). Agreement texts are **STAGING ONLY – NOT LEGAL TEXT**. |

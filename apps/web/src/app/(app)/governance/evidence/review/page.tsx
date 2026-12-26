@@ -9,7 +9,6 @@ import {
   EmptyState,
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
-import { AccessDenied } from '@/components/access-denied';
 import { EvidenceStatusBadge, ScanBadge } from '@/components/governance/badges';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
@@ -23,6 +22,7 @@ import {
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ReviewForm } from './review-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -37,7 +37,7 @@ export default async function EvidenceReviewPage() {
     api<Schemas['EvidencePage']>('GET', '/api/v1/evidence?status=IN_REVIEW&limit=100'),
     memberLabels(),
   ]);
-  if (!submitted.data) return <AccessDenied what={t('governance.review.theQueue')} />;
+  if (!submitted.data) failPage(submitted);
   const queue = [...submitted.data.data, ...(inReview.data?.data ?? [])];
   const mayReview = roleMay(membership.role, 'approve', 'evidence');
   const more = Boolean(submitted.data.next_cursor || inReview.data?.next_cursor);

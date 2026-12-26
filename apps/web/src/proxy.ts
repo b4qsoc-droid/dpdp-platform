@@ -12,6 +12,8 @@ import { NextResponse, type NextRequest } from 'next/server';
  *
  * CSRF is not handled here: the REST router refuses a cookie-authenticated write whose Origin is not
  * ours (403 invalid_origin) and Better Auth checks the same, on top of SameSite=Lax cookies.
+ *
+ * A page never takes a form body: see `isScriptlessPagePost`.
  */
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -34,11 +36,40 @@ export function proxy(request: NextRequest) {
     ...(https ? ['upgrade-insecure-requests'] : []),
   ].join('; ');
 
+  if (isScriptlessPagePost(request)) {
+    // Back to the same page (and query) as a GET; the body is never read, rendered or logged.
+    const target = new URL(process.env.APP_BASE_URL ?? request.nextUrl.origin);
+    target.pathname = request.nextUrl.pathname;
+    target.search = request.nextUrl.search;
+    return withSecurityHeaders(NextResponse.redirect(target, 303), csp, https);
+  }
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('content-security-policy', csp);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  return withSecurityHeaders(
+    NextResponse.next({ request: { headers: requestHeaders } }),
+    csp,
+    https,
+  );
+}
+
+/**
+ * A POST (or PUT, PATCH, DELETE) to a page rather than to /api: a browser submitting a form by itself
+ * because the page's script has not started (slow load, blocked script, wrong origin in dev). The
+ * sign-in, sign-up, MFA and privacy-centre forms say method="post", so the password or code is in the
+ * body, never in the URL; the pages have no server actions and nothing to do with that body. Next's own
+ * server-action requests carry a `next-action` header and are left alone.
+ */
+function isScriptlessPagePost(request: NextRequest): boolean {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return false;
+  const path = request.nextUrl.pathname;
+  if (path === '/api' || path.startsWith('/api/') || path.startsWith('/_next/')) return false;
+  return !request.headers.has('next-action');
+}
+
+function withSecurityHeaders(response: NextResponse, csp: string, https: boolean): NextResponse {
   response.headers.set('content-security-policy', csp);
   response.headers.set('x-content-type-options', 'nosniff');
   response.headers.set('x-frame-options', 'DENY');

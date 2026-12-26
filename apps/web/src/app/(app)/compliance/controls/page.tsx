@@ -15,13 +15,13 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { ApplicabilityBadge, StatusBadge } from '@/components/compliance/badges';
 import { api } from '@/lib/api';
 import { loadCompliance, memberNames, STATUS_LABEL_KEY } from '@/lib/compliance';
 import { formatDate } from '@/lib/format';
 import { requireWorkspace } from '@/lib/session';
 import { getT } from '@/i18n/server';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -48,7 +48,7 @@ export default async function ControlsPage({
     ),
     memberNames(),
   ]);
-  if (!controls.data) return <AccessDenied what={t('controls.theControls')} />;
+  if (!controls.data) failPage(controls);
   const list = controls.data.data;
 
   return (

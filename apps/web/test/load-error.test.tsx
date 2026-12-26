@@ -8,6 +8,7 @@ vi.mock('@/i18n/server', () => ({
   getT: async () => webTranslator(locale, messagesFor(locale)),
 }));
 const { LoadError } = await import('../src/components/consent/page-bits');
+const { PageDataUnavailable } = await import('../src/lib/page-status');
 
 const text = async (status: number, code: string, message: string) => {
   const el = await LoadError({
@@ -24,7 +25,16 @@ describe('LoadError', () => {
   });
 
   it('shows the API message for an unknown code in English, and a generic sentence otherwise', async () => {
-    expect(await text(500, 'weird_code', 'Something specific.')).toContain('Something specific.');
-    expect(await text(500, 'weird_code', 'Something specific.')).not.toContain('weird_code');
+    expect(await text(422, 'weird_code', 'Something specific.')).toContain('Something specific.');
+    expect(await text(422, 'weird_code', 'Something specific.')).not.toContain('weird_code');
+  });
+
+  it('a 5xx is not a sentence on the page: it is the error page with HTTP 500', async () => {
+    await expect(text(500, 'weird_code', 'Something specific.')).rejects.toThrow(
+      PageDataUnavailable,
+    );
+    await expect(text(503, 'unavailable', 'Something specific.')).rejects.toThrow(
+      PageDataUnavailable,
+    );
   });
 });

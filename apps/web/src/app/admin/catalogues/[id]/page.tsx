@@ -17,7 +17,6 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import {
@@ -29,6 +28,7 @@ import {
 import { formatDateTime } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 import { VersionActions } from './version-actions';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -96,10 +96,7 @@ export default async function CatalogueVersionPage({
   const result = await api<Content>('GET', `/api/v1/admin/catalogue/versions/${id}/content`);
   if (result.status === 404) notFound();
   const t = await getT();
-  if (!result.data) {
-    if (result.status === 403) return <AccessDenied what={t('catalogues.theConsole')} />;
-    return <Alert variant="warning">{t('catalogues.loadFailed')}</Alert>;
-  }
+  if (!result.data) failPage(result);
   const { version: v, questions, requirements, controls } = result.data;
   const mayManage = me.platform_role === 'SUPER_ADMIN';
   const counts: Array<[string, string, number]> = [

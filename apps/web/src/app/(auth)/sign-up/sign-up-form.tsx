@@ -39,7 +39,7 @@ export function SignUpForm({ next }: { next: string | null }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4" noValidate={false}>
+    <form method="post" onSubmit={onSubmit} className="grid gap-4" noValidate={false}>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Field id="name" label={t('signUp.name')}>
         <Input id="name" name="name" autoComplete="name" required maxLength={120} />

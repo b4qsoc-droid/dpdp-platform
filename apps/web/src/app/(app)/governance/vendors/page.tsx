@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -32,6 +31,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { StatusButtons } from './status-buttons';
 import { VendorForm } from './vendor-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -52,7 +52,7 @@ export default async function VendorsPage({
     'GET',
     `/api/v1/vendors?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!vendors.data) return <AccessDenied what={t('governance.vendors.theVendors')} />;
+  if (!vendors.data) failPage(vendors);
   const mayCreate = roleMay(membership.role, 'create', 'vendors');
   const mayUpdate = roleMay(membership.role, 'update', 'vendors');
 

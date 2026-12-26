@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { EvidenceStatusBadge, ScanBadge } from '@/components/governance/badges';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
@@ -32,6 +31,7 @@ import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { DownloadButton } from './download-button';
 import { EvidenceForm } from './evidence-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -52,7 +52,7 @@ export default async function EvidencePage({
     'GET',
     `/api/v1/evidence?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!evidence.data) return <AccessDenied what={t('governance.evidence.what')} />;
+  if (!evidence.data) failPage(evidence);
   const mayCreate = roleMay(membership.role, 'create', 'evidence');
   const [controls, names] = await Promise.all([
     mayCreate && roleMay(membership.role, 'read', 'compliance')

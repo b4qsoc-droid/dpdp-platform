@@ -9,6 +9,8 @@ import {
 } from '../src/index.js';
 import { mintTenantContext } from '../src/internal.js';
 import {
+  AUDIT_SAFE_SUFFIX_LENGTH,
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedTenant,
@@ -115,6 +117,15 @@ describe('audit metadata guard (hash-chained rows must not hold personal data)',
     ).not.toThrow();
   });
 
+  // Regression: test plan codes built from random hex (`TRIAL-${randomBytes(4).toString('hex')}`) hit
+  // the long-digit rule about 1 run in 20, and POST /api/v1/tenants failed with a 500.
+  it('rejects a plan code with 7 or more consecutive digits and accepts a letters-only one', () => {
+    expect(() => assertSafeAuditMetadata({ planCode: 'TRIAL-48213907' })).toThrow(
+      /metadata\.planCode: long digit sequences are not allowed/,
+    );
+    expect(() => assertSafeAuditMetadata({ planCode: 'TRIAL-abcdefgh' })).not.toThrow();
+  });
+
   it('rejects bad action and target formats', async () => {
     await expect(
       withTenant(ctxA, (db) => writeAuditEvent(db, ctxA, { action: 'Revoked membership' })),
@@ -124,6 +135,28 @@ describe('audit metadata guard (hash-chained rows must not hold personal data)',
         writeAuditEvent(db, ctxA, { action: 'a.b', targetId: 'user@example.test' }),
       ),
     ).rejects.toThrow(AuditMetadataError);
+  });
+});
+
+describe('auditSafeSuffix (test helper for values that reach audit metadata)', () => {
+  it('never produces 7 consecutive digits: always 8 letters a-z, and passes the audit guard', () => {
+    // A random-hex generator would fail this about 5% of the time per sample; 10,000 samples make a
+    // regression to hex (or to anything with digits) fail every run.
+    const seen = new Set<string>();
+    for (let i = 0; i < 10_000; i++) {
+      const s = auditSafeSuffix();
+      expect(s).toMatch(new RegExp(`^[a-z]{${AUDIT_SAFE_SUFFIX_LENGTH}}$`));
+      expect(s).not.toMatch(/\d{7,}/);
+      seen.add(s);
+    }
+    expect(AUDIT_SAFE_SUFFIX_LENGTH).toBe(8);
+    expect(seen.size).toBeGreaterThan(9_990); // 26^8 values: collisions are vanishingly rare
+    expect(() =>
+      assertSafeAuditMetadata({
+        planCode: `TRIAL-${auditSafeSuffix()}`,
+        version: auditSafeSuffix(),
+      }),
+    ).not.toThrow();
   });
 });
 

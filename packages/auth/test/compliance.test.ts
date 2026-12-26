@@ -4,9 +4,9 @@
  * catalogue import console. Real Better Auth, Postgres (RLS and triggers), Redis. The evidence module
  * (D3) is replaced by the in-memory fake. All catalogue content is synthetic ("TEST-REQ-1" ...).
  */
-import { randomBytes } from 'node:crypto';
 import { InMemoryEvidencePort } from '@dpdp/compliance';
 import {
+  auditSafeSuffix,
   seedMembership,
   seedPlatformStaff,
   seedTenant,
@@ -29,7 +29,6 @@ import {
 
 type Role = 'CLIENT_ADMIN' | 'PRIVACY_OFFICER' | 'CONSULTANT' | 'DEPARTMENT_OWNER' | 'AUDITOR';
 const DAY = 24 * 60 * 60 * 1000;
-const suffix = () => randomBytes(4).toString('hex');
 
 let server: AuthServer;
 let owner: OwnerClient;
@@ -69,7 +68,7 @@ let noCompliancePlanId: string;
 async function plan(keys: string[]) {
   return owner.plan.create({
     data: {
-      code: `PLAN-${suffix()}`,
+      code: `PLAN-${auditSafeSuffix()}`,
       name: 'Plan (test)',
       entitlements: {
         create: [

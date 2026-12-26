@@ -1,9 +1,9 @@
 import { Alert, EmptyState } from '@dpdp/ui';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { loadCompliance } from '@/lib/compliance';
+import { failPage } from '@/lib/page-status';
 
 const TABS = [
   { href: '/compliance', key: 'compliance.tabs.overview' },
@@ -25,13 +25,17 @@ export default async function ComplianceLayout({ children }: { children: ReactNo
       </EmptyState>
     );
   }
-  if (compliance.state === 'denied') {
-    return compliance.code === 'entitlement_required' ? (
+  if (compliance.state === 'unavailable') {
+    if (compliance.code !== 'entitlement_required') {
+      failPage({
+        status: compliance.status,
+        error: compliance.code ? { code: compliance.code } : null,
+      });
+    }
+    return (
       <Alert variant="warning" data-testid="module-not-in-plan">
         {t('compliance.notInPlan')}
       </Alert>
-    ) : (
-      <AccessDenied what={t('compliance.theModule')} />
     );
   }
 

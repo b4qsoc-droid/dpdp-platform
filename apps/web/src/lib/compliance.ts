@@ -11,7 +11,9 @@ export type ControlApplicability = Schemas['ControlApplicability'];
 
 export type ComplianceState =
   | { state: 'no_catalogue' }
-  | { state: 'denied'; code: string | null }
+  // The catalogue read failed: `entitlement_required` (not in the plan), or any other answer, which the
+  // layout turns into the page's status with failPage (403, 404, or HTTP 500 for a 5xx).
+  | { state: 'unavailable'; status: number; code: string | null }
   | { state: 'ready'; catalogues: CatalogueSummary[]; current: Assessment | null };
 
 /**
@@ -24,7 +26,13 @@ export const loadCompliance = cache(async (): Promise<ComplianceState> => {
     api<Schemas['CatalogueVersionList']>('GET', '/api/v1/compliance/catalogue'),
     api<Schemas['AssessmentPage']>('GET', '/api/v1/assessments?limit=1'),
   ]);
-  if (!catalogues.data) return { state: 'denied', code: catalogues.error?.code ?? null };
+  if (!catalogues.data) {
+    return {
+      state: 'unavailable',
+      status: catalogues.status,
+      code: catalogues.error?.code ?? null,
+    };
+  }
   const current = assessments.data?.data[0] ?? null;
   if (catalogues.data.data.length === 0 && !current) return { state: 'no_catalogue' };
   return { state: 'ready', catalogues: catalogues.data.data, current };

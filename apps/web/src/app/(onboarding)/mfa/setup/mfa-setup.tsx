@@ -70,7 +70,7 @@ export function MfaSetup() {
 
   if (!enrolment) {
     return (
-      <form onSubmit={start} className="grid max-w-sm gap-4">
+      <form method="post" onSubmit={start} className="grid max-w-sm gap-4">
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         <Field id="password" label={t('mfa.confirmPassword')} hint={t('mfa.confirmPasswordHint')}>
           <Input
@@ -121,7 +121,7 @@ export function MfaSetup() {
         {/* A data: URL drawn locally; next/image would add nothing here. */}
         <img src={enrolment.qr} alt={t('mfa.qrAlt')} width={192} height={192} />
       </div>
-      <form onSubmit={confirm} className="grid max-w-sm content-start gap-4">
+      <form method="post" onSubmit={confirm} className="grid max-w-sm content-start gap-4">
         <p className="text-sm">{t('mfa.scanOrEnter')}</p>
         <p
           className="break-all rounded-md bg-muted p-2 font-mono text-sm"

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Mailer, MailMessage } from '@dpdp/auth';
 import {
+  auditSafeSuffix,
   createOwnerClient,
   seedMembership,
   seedPlatformStaff,
@@ -247,7 +248,7 @@ export async function seedAssessment(
   // Not EXPIRED: a control reaches EXPIRED only from a real verification (database guard).
   statuses: ('UNKNOWN' | 'GAP' | 'PARTIAL' | 'IN_REVIEW' | 'VERIFIED' | 'FAILED')[],
 ): Promise<SeededAssessment> {
-  const s = randomBytes(3).toString('hex');
+  const s = auditSafeSuffix();
   const framework = await owner.regulatoryFramework.create({
     data: { code: `TEST-FW-${s}`, name: 'Synthetic framework' },
   });

@@ -16,7 +16,6 @@ import {
 } from '@dpdp/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AccessDenied } from '@/components/access-denied';
 import { getT } from '@/i18n/server';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -29,6 +28,7 @@ import {
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ReportForm } from './report-form';
+import { failPage } from '@/lib/page-status';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -49,7 +49,7 @@ export default async function BreachPage({
     'GET',
     `/api/v1/incidents?limit=${PAGE}${cursor ? `&cursor=${cursor}` : ''}`,
   );
-  if (!incidents.data) return <AccessDenied what={t('governance.breach.theIncidents')} />;
+  if (!incidents.data) failPage(incidents);
   const list = incidents.data.data;
   const mayCreate = roleMay(membership.role, 'create', 'incidents');
 

@@ -16,6 +16,7 @@ import {
   testEnv,
   testQueues,
 } from './support/helpers.js';
+import { auditSafeSuffix } from '@dpdp/database/test-support';
 
 const HOUR = 3_600_000;
 
@@ -38,7 +39,7 @@ afterAll(async () => {
 async function trialPlan() {
   return owner.plan.create({
     data: {
-      code: `TRIAL-${Math.random().toString(36).slice(2, 10)}`,
+      code: `TRIAL-${auditSafeSuffix()}`,
       name: 'Trial (test)',
       isTrial: true,
       trialDays: 14,
