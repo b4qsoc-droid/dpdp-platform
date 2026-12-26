@@ -102,6 +102,7 @@ export default tseslint.config(
       'packages/consent/test/**',
       'packages/consent/scripts/seed-test-site.ts',
       'packages/consent/scripts/seed-staging-d2.ts',
+      'packages/privacy/scripts/reseal-contacts.ts',
       'packages/privacy/test/**',
       'packages/webhooks/test/**',
     ],

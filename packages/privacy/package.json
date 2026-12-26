@@ -9,7 +9,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "reseal-contacts": "tsx scripts/reseal-contacts.ts"
   },
   "dependencies": {
     "@dpdp/auth": "workspace:*",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "@dpdp/consent": "workspace:*",
     "@types/node": "26.6.12",
+    "tsx": "4.23.16",
     "dotenv": "18.0.10",
     "typescript": "6.0.3",
     "vitest": "5.1.2",

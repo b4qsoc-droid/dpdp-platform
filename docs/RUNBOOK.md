@@ -272,6 +272,18 @@ notice, both **DRAFT** and the notice titled "STAGING ONLY – synthetic notice,
 `https://receiver.example.test/…` (unreachable by design; its secret is discarded, rotate it in the UI to get one). No users, names, emails,
 approvals or legal text are created. Re-running creates nothing new.
 
+### Once after deploy: seal old plain-text contact rows
+
+Privacy-centre contact columns saved before the settings screen existed may still hold plain text. Run this **once** after the deploy that
+contains the settings module (web container environment: `DATABASE_MIGRATION_URL` and the master key variables):
+
+```sh
+pnpm --filter @dpdp/privacy run reseal-contacts -- --confirm
+```
+
+It seals only unsealed, non-empty contact columns in `tenant_profiles`, is safe to repeat (a second run prints `sealed 0 column(s) in 0 profile(s)`)
+and prints counts only, never a value.
+
 E2E and UAT port note: `TEST_SITE_PORT` (default 4010) moves the SDK test site and its API (port + 1) when another project holds 4010.
 
 ## 13. Serving the browser SDK (`/sdk/v1/sdk.js`)
@@ -285,7 +297,7 @@ Added by D2 (`fix/d2-settings-sdk`), **needs D1 review**. The app serves the SDK
   `pnpm --filter @dpdp/web-sdk run build`, and `next.config.ts` inlines `packages/web-sdk/dist/sdk.js` into the server bundle. There is no
   copied file to forget; a web image always carries the SDK of its own commit.
 - **Immutable means immutable.** Browsers and any CDN keep the file for a year, and customers pin it with `integrity`. Once `/sdk/v1/sdk.js` has been
-  served on staging or production, **a rebuild must produce the same bytes or the change must ship under a new path** (`/sdk/v2/`, and add a route).
+  served on staging or production, **a rebuild must produce the same bytes or the change must ship under a new path** (guarded by `packages/web-sdk/test/v1-immutable.test.ts`, which compares the built bytes with `test/v1.sha384`) (`/sdk/v2/`, and add a route).
   Rebuilding with a different Node, Vite or dependency version can change the bytes: build releases from the pinned image only (Dockerfile).
 - **Integrity hash:** the Applications and Developer centre screens print the snippet with `integrity="sha384-..."` computed from the bytes the running
   server serves. To check by hand: `curl -fsS https://<host>/sdk/v1/sdk.js | openssl dgst -sha384 -binary | openssl base64 -A` (prefix `sha384-`).
