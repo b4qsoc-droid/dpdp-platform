@@ -26,12 +26,12 @@ const SENSITIVE_PARAM = new RegExp(
 );
 
 /**
- * The sign-in, sign-up, email confirmation, MFA, invitation and privacy-centre verification pages and
- * Better Auth's routes, with any query string at all: their URLs carry tokens, addresses and return
- * paths, and nothing about them is worth a log line.
+ * The sign-in, sign-up, email confirmation, password reset, MFA, invitation and privacy-centre
+ * verification pages and Better Auth's routes, with any query string at all: their URLs carry tokens,
+ * addresses and return paths, and nothing about them is worth a log line.
  */
 const AUTH_ROUTE_WITH_QUERY =
-  /^(?:https?:\/\/[^/]+)?\/(?:sign-in|sign-up|verify-email|accept-invitation|mfa\/(?:setup|verify)|p\/[^/?#]+\/verify|api\/auth(?:\/[^?#]*)?)\/?\?/i;
+  /^(?:https?:\/\/[^/]+)?\/(?:sign-in|sign-up|verify-email|forgot-password|reset-password|accept-invitation|mfa\/(?:setup|verify)|p\/[^/?#]+\/verify|api\/auth(?:\/[^?#]*)?)\/?\?/i;
 
 export const REQUEST_LOG_IGNORE: RegExp[] = [SENSITIVE_PARAM, AUTH_ROUTE_WITH_QUERY];
 

@@ -55,6 +55,8 @@ test('a script-less POST to a form page is a 303 back to that page, never a 500'
     '/sign-in',
     '/sign-in?next=%2Fworkspace',
     '/sign-up',
+    '/forgot-password',
+    '/reset-password?token=synthetic-token',
     '/mfa/setup',
     '/mfa/verify',
     '/p/no-such-centre/verify',

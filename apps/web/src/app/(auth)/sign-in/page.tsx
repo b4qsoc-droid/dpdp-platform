@@ -30,6 +30,9 @@ export default async function SignInPage({
       </div>
       {params.verified ? <Alert variant="success">{t('signIn.verified')}</Alert> : null}
       <SignInForm next={next} />
+      <Link className="text-sm text-primary underline" href="/forgot-password">
+        {t('signIn.forgotPassword')}
+      </Link>
       <p className="text-sm text-muted-foreground">
         {t('signIn.newHere')}{' '}
         <Link

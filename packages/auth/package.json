@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Better Auth configuration, sessions, MFA enforcement, tenant/API-key/site-key resolution, RBAC and route guards. Owner: Developer 1.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./password-policy": "./src/password-policy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

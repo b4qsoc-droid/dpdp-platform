@@ -2,17 +2,19 @@
  * T03 (auth): email verification, password reset, sign-out, session expiry (idle + absolute),
  * session revocation and rate limiting, end to end through Better Auth.
  */
-import type { OwnerClient } from '@dpdp/database/test-support';
+import { seedMembership, seedTenant, type OwnerClient } from '@dpdp/database/test-support';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthServer } from '../src/server.js';
 import {
   Browser,
   PASSWORD,
   createTestServer,
+  enrollMfa,
   extractUrl,
   listEmails,
   ownerClient,
   signUpVerifiedAndSignIn,
+  totp,
   uniqueEmail,
   waitForEmail,
 } from './support/helpers.js';
@@ -128,6 +130,80 @@ describe('password reset', () => {
         })
       ).status,
     ).toBe(400);
+  });
+
+  it('keeps MFA required at the next sign-in and audits the reset in each workspace, ids only', async () => {
+    const email = uniqueEmail('reset-mfa');
+    const browser = new Browser(server);
+    const userId = await signUpVerifiedAndSignIn(browser, email);
+    const secret = await enrollMfa(browser);
+    const mine = [await seedTenant(owner, userId), await seedTenant(owner, userId)];
+    await seedMembership(owner, mine[0]!.id, userId, 'CLIENT_ADMIN');
+    await seedMembership(owner, mine[1]!.id, userId, 'PRIVACY_OFFICER');
+    const audited = () =>
+      owner.auditEvent.findMany({ where: { action: 'user.password_reset', targetId: userId } });
+
+    const anon = new Browser(server);
+    await anon.json('/api/auth/request-password-reset', { body: { email } });
+    const token = extractUrl(await waitForEmail(email, 'Reset your')).searchParams.get('token')!;
+    const newPassword = 'another-new-passphrase-58';
+    expect(
+      (await anon.json('/api/auth/reset-password', { body: { token, newPassword } })).status,
+    ).toBe(200);
+    expect((await browser.json('/api/v1/me')).status).toBe(401);
+
+    // A wrong token changes nothing and writes no further row.
+    expect(
+      (
+        await anon.json('/api/auth/reset-password', {
+          body: { token: `${token.slice(0, -4)}AAAA`, newPassword: 'never-used-passphrase-31' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(await audited()).toHaveLength(2);
+
+    // The new password alone is not enough: the second factor is still asked, no session before it.
+    const fresh = new Browser(server);
+    const first = await fresh.json<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', {
+      body: { email, password: newPassword },
+    });
+    expect(first.status).toBe(200);
+    expect(first.body.twoFactorRedirect).toBe(true);
+    expect(fresh.sessionToken()).toBeUndefined();
+    expect(
+      (await fresh.json('/api/auth/two-factor/verify-totp', { body: { code: totp(secret) } }))
+        .status,
+    ).toBe(200);
+    const me = await fresh.json<{ session: { mfa_verified: boolean } }>('/api/v1/me');
+    expect(me.status).toBe(200);
+    expect(me.body.session.mfa_verified).toBe(true);
+
+    // One row in each of the user's workspaces: ids and a flag, never the address, token or password.
+    const rows = await audited();
+    expect(rows.map((r) => r.tenantId).sort()).toEqual(mine.map((t) => t.id).sort());
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        actorType: 'USER',
+        actorId: userId,
+        targetType: 'user',
+        metadata: { sessionsRevoked: true },
+      });
+      const stored = JSON.stringify(row, (_k, v: unknown) =>
+        typeof v === 'bigint' ? v.toString() : v,
+      );
+      for (const secretValue of [email, token, newPassword])
+        expect(stored).not.toContain(secretValue);
+    }
+
+    // The used token is refused and adds no row.
+    expect(
+      (
+        await anon.json('/api/auth/reset-password', {
+          body: { token, newPassword: 'third-passphrase-of-test-77' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(await audited()).toHaveLength(2);
   });
 
   it('answers the same for unknown emails and sends nothing (no account enumeration)', async () => {

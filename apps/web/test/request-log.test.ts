@@ -30,6 +30,10 @@ describe('next dev request log', () => {
     // Better Auth's confirmation and the invitation link carry tokens.
     '/api/auth/verify-email?token=abc.def.ghi&callbackURL=%2Fsign-in%3Fverified%3D1',
     '/accept-invitation?token=synthetic',
+    // The password reset link, and the reset pages with any query at all.
+    '/reset-password?token=synthetic-reset-token',
+    '/reset-password?t=synthetic',
+    '/forgot-password?next=%2Fworkspace',
     // An address after sign-up; a return path on sign-in; a client-side navigation's _rsc query.
     '/verify-email?email=someone%40example.test',
     '/sign-in?next=%2Fworkspace',
@@ -49,6 +53,8 @@ describe('next dev request log', () => {
   it.each([
     '/sign-in',
     '/sign-up',
+    '/forgot-password',
+    '/reset-password',
     '/mfa/setup',
     '/workspace',
     '/governance/inventory?cursor=01900000-0000-7000-8000-000000000000',
