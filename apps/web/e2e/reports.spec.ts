@@ -94,6 +94,16 @@ test.describe.serial('dashboard and reports', () => {
     await expect(admin.getByTestId('readiness-score')).toHaveCount(0);
     await expect(admin.getByTestId('dashboard-readiness-empty')).toContainText('No assessment');
     await expect(admin.getByTestId('dashboard-controls-empty')).toContainText('No assessment');
+    // An empty workspace gets a static "First steps" list of real screens (U06).
+    await expect(admin.getByTestId('first-steps')).toBeVisible();
+    await expect(admin.getByTestId('first-step-team').getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings/team',
+    );
+    await expect(admin.getByTestId('first-step-assessment').getByRole('link')).toHaveAttribute(
+      'href',
+      '/compliance',
+    );
     await shot('21-dashboard-empty');
   });
 
@@ -175,6 +185,10 @@ test.describe.serial('dashboard and reports', () => {
     await expect(admin.getByTestId('readiness-state')).toContainText('blocker');
     await expect(admin.getByTestId('readiness-blockers')).toContainText('TEST-CTL-2');
     await expect(admin.getByTestId('dashboard-readiness-empty')).toHaveCount(0);
+    // Once an assessment exists the first-steps card goes away.
+    await expect(admin.getByTestId('first-steps')).toHaveCount(0);
+    // A blocker is described in words, not as a raw status code (U16).
+    await expect(admin.getByTestId('readiness-blockers')).not.toContainText('UNKNOWN');
     await shot('22-dashboard');
   });
 

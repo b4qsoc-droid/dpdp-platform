@@ -19,7 +19,8 @@ import { requireWorkspace } from '@/lib/session';
 import { NotificationList } from './notification-list';
 import { MeterBar, RingMeter, SegmentedBar, Swatch, type Tone } from './charts';
 import { getT } from '@/i18n/server';
-import { departmentOwnerCanOpen } from '@/lib/role-hints';
+import { departmentOwnerCanOpen, governanceReadable, roleMay } from '@/lib/role-hints';
+import type { Membership } from '@/lib/session';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -87,6 +88,49 @@ function Unavailable({
         </>
       ) : null}
     </p>
+  );
+}
+
+/**
+ * A static checklist for a new workspace (U06): links to real screens, each shown only to a role that
+ * can act there. It reads only what Home already loads and disappears once a first assessment exists.
+ */
+function FirstSteps({ t, role }: { t: WebTranslator; role: Membership['role'] }) {
+  const steps = [
+    { key: 'team', href: '/settings/team', show: roleMay(role, 'manage', 'tenant_admin') },
+    { key: 'purposes', href: '/consent/purposes', show: roleMay(role, 'create', 'consent') },
+    { key: 'notices', href: '/consent/notices', show: roleMay(role, 'create', 'notices') },
+    { key: 'assessment', href: '/compliance', show: roleMay(role, 'create', 'compliance') },
+    {
+      key: 'evidence',
+      href: '/governance/evidence',
+      show: roleMay(role, 'create', 'evidence') && governanceReadable(role),
+    },
+    { key: 'reports', href: '/reports', show: roleMay(role, 'read', 'reports') },
+  ].filter((s) => s.show);
+  if (steps.length === 0) return null;
+  return (
+    <Card data-testid="first-steps">
+      <CardHeader>
+        <CardTitle>{t('dashboard.firstSteps.title')}</CardTitle>
+        <CardDescription>{t('dashboard.firstSteps.hint')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ol className="grid list-decimal gap-2 pl-5 text-sm">
+          {steps.map((s) => (
+            <li key={s.key} data-testid={`first-step-${s.key}`}>
+              <Link className="font-medium text-primary underline" href={s.href}>
+                {t(`dashboard.firstSteps.${s.key}`)}
+              </Link>
+              <span className="text-muted-foreground">
+                {' '}
+                {t(`dashboard.firstSteps.${s.key}Hint`)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -158,6 +202,10 @@ export default async function WorkspaceHome() {
             status: subscriptionLabel(t, plan.status).toLocaleLowerCase(t.locale),
           })}
         </Alert>
+      ) : null}
+
+      {dashboard?.unavailable.readiness === 'NO_ASSESSMENT' ? (
+        <FirstSteps t={t} role={membership.role} />
       ) : null}
 
       <div className="grid gap-4 md:grid-cols-3">
