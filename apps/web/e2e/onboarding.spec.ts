@@ -123,6 +123,21 @@ test.describe.serial('onboarding, workspace home, team', () => {
     expect(firstUrl(mail)).toBe(`${BASE_URL}/workspace`);
   });
 
+  test('the plan page uses plain words and never shows an unbuilt module as included', async () => {
+    await admin.goto('/settings/subscription');
+    await expect(admin.getByTestId('plan-page-status')).toHaveText('Trial');
+    await expect(admin.getByTestId('plan-module-privacy_requests')).toContainText(
+      'Rights requests',
+    );
+    // Risk and DPIA have no screens: never "Included: Yes" (U10).
+    for (const unbuilt of ['risk', 'dpia', 'integrations']) {
+      await expect(admin.getByTestId(`plan-module-${unbuilt}`)).toContainText('Not available yet');
+    }
+    await expect(admin.locator('main')).not.toContainText(
+      /TRIALING|tenant_admin|privacy_requests|\balways\b/,
+    );
+  });
+
   test('a client admin invites people, lists them and revokes one', async ({}, testInfo) => {
     const shot = screenshotter(admin, testInfo);
     await admin

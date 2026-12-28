@@ -742,7 +742,7 @@
     "revoke": "Revoke"
   },
   "plan": {
-    "intro": "Plans are activated by platform operations. Online payment is not built yet.",
+    "intro": "Plans are activated by the platform operations team. Online payment is not available yet.",
     "current": "Current plan",
     "status": "Status:",
     "started": "Started: {date}",
@@ -761,7 +761,33 @@
     "metricUsers": "Users (members + pending invitations)",
     "metricApplications": "Applications",
     "modules": "Included modules",
-    "modulesHint": "What the plan allows. The screens for some of these modules are not built yet."
+    "modulesHint": "What your plan includes. A module marked “Not available yet” has no screens in the product yet.",
+    "notAvailableYet": "Not available yet",
+    "module": {
+      "tenant_admin": "Workspace administration (team, languages, plan, support access)",
+      "consent": "Consent (applications, purposes, consent ledger)",
+      "notices": "Privacy notices",
+      "privacy_requests": "Rights requests",
+      "grievances": "Grievances",
+      "ropa": "Record of processing activities",
+      "inventory": "Data inventory",
+      "retention": "Retention",
+      "vendors": "Vendors",
+      "risk": "Risk register",
+      "dpia": "Data protection impact assessments",
+      "incidents": "Incidents and breaches",
+      "compliance": "Compliance assessment",
+      "evidence": "Evidence",
+      "audits": "Audits",
+      "reports": "Reports",
+      "integrations": "Integrations"
+    },
+    "source": {
+      "override": "Set for your workspace",
+      "plan": "From your plan",
+      "always": "Always included",
+      "none": "Not included"
+    }
   },
   "support": {
     "intro": "Platform support can only enter this workspace after a client admin approves a time-limited request. Approving is optional and can be revoked at any time.",
