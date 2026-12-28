@@ -367,11 +367,22 @@ Better Auth handler from `@dpdp/auth`; no route logic is duplicated. Server comp
   (`S3_ENDPOINT`, else `https://*.s3.<S3_REGION>.amazonaws.com`) for signed document uploads, `frame-ancestors 'none'`, `base-uri 'none'`,
   `no-referrer`, `nosniff`, COOP/CORP, Permissions-Policy, HSTS when `APP_BASE_URL` is https. The nonce requires
   dynamic rendering (the root layout calls `connection()`), so pages are not statically cached.
+- **Password reset** (Better Auth's own flow). "Forgot your password?" on sign-in leads to `/forgot-password`, which calls
+  `POST /api/auth/request-password-reset` and always shows one neutral message. Better Auth answers an unknown address with
+  the same 200, and the email is sent in the background, so neither the answer nor its timing reveals an account. The emailed
+  link `/reset-password?token=…` (valid 1 hour, works once) opens a form that posts the token and the new password in the
+  body to `POST /api/auth/reset-password`. The page removes the token from the address bar and never puts it in a link.
+  Better Auth applies the sign-up length rule (`packages/auth/src/password-policy.ts`), deletes every session of the user
+  (`revokeSessionsOnPasswordReset`) and leaves the second factor in place, so TOTP is still asked at the next sign-in.
+  `onPasswordReset` writes `user.password_reset` (user id and `sessionsRevoked` only) to the audit ledger of each workspace
+  where the user is an active member. Limits: 5 a minute per IP on both endpoints, 3 an hour per address on requests. It does
+  not sign the user in, reset or bypass MFA (a lost authenticator needs a backup code), email the user that the password
+  changed, or write an audit row for a user with no workspace (only a log line with the user id).
 - **No secrets in URLs.** Every form holding a password, a one-time code or the address a code goes to says
   `method="post"`, so a browser whose script has not started submits it in the body, never the query string; the proxy
   answers such a POST to a page (no `next-action` header) with 303 back to the page, unread. `next dev` drops the request
-  line of any URL with a password, token, code, otp, secret or email parameter and of the sign-in, sign-up, MFA, invitation
-  and portal-verification routes with a query (`src/lib/request-log.ts`); `@dpdp/logging` redacts the same parameters.
+  line of any URL with a password, token, code, otp, secret or email parameter and of the sign-in, sign-up, password reset,
+  MFA, invitation and portal-verification routes with a query (`src/lib/request-log.ts`); `@dpdp/logging` redacts the same parameters.
 - **CSRF:** cookies are HttpOnly, SameSite=Lax, Secure in production; a cookie-authenticated write must carry
   `Origin` equal to `APP_BASE_URL` (403 `invalid_origin` otherwise), and Better Auth checks `trustedOrigins`.
 - **Secrets:** server-only modules import `server-only`; only `NEXT_PUBLIC_*` could reach a bundle and none is used.
