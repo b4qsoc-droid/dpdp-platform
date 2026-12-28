@@ -145,6 +145,11 @@ test.describe.serial('compliance', () => {
 
     await row('TEST-CTL-3').getByRole('link', { name: 'TEST-CTL-3' }).click();
     await expect(admin.getByTestId('control-heading')).toContainText('TEST-CTL-3');
+    // The control says where evidence is added, with a link (U14).
+    await expect(admin.getByTestId('control-evidence-link').getByRole('link')).toHaveAttribute(
+      'href',
+      '/governance/evidence',
+    );
     // A proposal has no status workflow of its own: it waits for an approver's rationale.
     await admin.getByLabel('Rationale').fill('Synthetic rationale: question two was answered no.');
     await admin.getByRole('button', { name: 'Approve not applicable' }).click();

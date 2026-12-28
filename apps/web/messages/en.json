@@ -647,6 +647,8 @@
     "rule6Clause": "Rule 6 clause ({clause})",
     "whatItAsks": "What it asks for",
     "evidenceLooksFor": "Evidence a reviewer looks for",
+    "evidenceWhere": "A control is verified only with accepted, unexpired evidence. Evidence is added, and linked to this control, on the Evidence page.",
+    "openEvidence": "Open Evidence",
     "requirementsCovered": "Requirements it covers",
     "effective": "effective {date}",
     "whereItStands": "Where it stands",
