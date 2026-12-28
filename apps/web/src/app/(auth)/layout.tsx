@@ -47,7 +47,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           <Card className="shadow-lg">
             <CardContent className="p-6 sm:p-8">{children}</CardContent>
           </Card>
-          <p className="text-xs text-muted-foreground">{t('auth.workInProgress')}</p>
+          <p className="text-xs text-muted-foreground">{t('auth.helpFooter')}</p>
         </div>
       </main>
     </div>

@@ -240,7 +240,7 @@
     "back": "Go back"
   },
   "auth": {
-    "workInProgress": "Work in progress: this build covers sign-up, workspace creation, team invitations, the readiness assessment, reports, policies and documents, and the Super Admin console. The other privacy modules are not built yet."
+    "helpFooter": "Need help with signing in or with an invitation? Ask your workspace administrator, or contact support."
   },
   "admin": {
     "console": "Platform console",
