@@ -88,6 +88,11 @@ describe('message catalogue', () => {
     }
   });
 
+  it('has no mis-encoded characters (UTF-8 read as Latin-1, e.g. "Â·" for "·")', () => {
+    const garbled = Object.entries(flat).filter(([, message]) => /Â|â€|Ã/.test(message));
+    expect(garbled).toEqual([]);
+  });
+
   it('refuses an unknown key instead of rendering it', () => {
     const t = webTranslator(SOURCE_LOCALE, en);
     expect(() => t('no.such.key')).toThrow(MissingMessageError);

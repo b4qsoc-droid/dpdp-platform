@@ -542,7 +542,7 @@
     "noBlockers": "No blockers",
     "blockers_one": "{count} blocker",
     "blockers_other": "{count} blockers",
-    "catalogueComputed": "Catalogue {framework} version {version} Â· computed {computed}",
+    "catalogueComputed": "Catalogue {framework} version {version} · computed {computed}",
     "readinessDetails": "Readiness details",
     "tasks": "Tasks",
     "tasksHint": "Open means open, in progress or blocked.",
