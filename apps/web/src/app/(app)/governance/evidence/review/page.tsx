@@ -19,6 +19,7 @@ import {
   labelOf,
   memberLabels,
 } from '@/lib/governance';
+import { SecondApproverHint } from '@/components/second-approver-hint';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ReviewForm } from './review-form';
@@ -57,7 +58,14 @@ export default async function EvidenceReviewPage() {
       <Alert variant="warning" data-testid="scanner-notice">
         {t('governance.review.scanner')}
       </Alert>
-      <Alert variant="info">{t('governance.review.ownNotice')}</Alert>
+      {mayReview && queue.some((e) => e.submitted_by_id === me.user.id) ? (
+        <>
+          <Alert variant="info" data-testid="own-evidence-notice">
+            {t('governance.review.ownNotice')}
+          </Alert>
+          <SecondApproverHint mayInvite={roleMay(membership.role, 'manage', 'tenant_admin')} />
+        </>
+      ) : null}
 
       {queue.length === 0 ? (
         <EmptyState title={t('governance.review.empty')} />

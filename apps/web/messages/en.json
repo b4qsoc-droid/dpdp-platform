@@ -530,6 +530,11 @@
     "openFailed": "We could not open this workspace.",
     "open": "Open"
   },
+  "secondApprover": {
+    "invite": "No one else to approve it? Invite a privacy officer: they can approve what you submit, and you can approve theirs.",
+    "teamLink": "Invite on the Team page",
+    "askAdmin": "No one else to approve it? Ask your workspace administrator to invite a privacy officer as a second approver."
+  },
   "dashboard": {
     "unavailable": {
       "notPermitted": "This is not part of your role's access.",

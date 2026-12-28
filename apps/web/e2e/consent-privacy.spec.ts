@@ -176,6 +176,11 @@ test.describe.serial('consent and privacy screens', () => {
     await card.getByTestId('submit-newsletter-v1').getByRole('button').click();
     await expect(card.getByText('Pending approval')).toBeVisible();
     await expect(card.getByText('Another person must approve this.')).toBeVisible();
+    // A lone admin is told how to get a second approver, with a link to Team (U13).
+    await expect(admin.getByTestId('second-approver-hint').getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings/team',
+    );
     await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0);
     await shot('25-purposes');
 
