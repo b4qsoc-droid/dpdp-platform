@@ -285,7 +285,9 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(admin.getByTestId('dev-snippet-E2E site')).toContainText('data-site-key="');
     await expect(admin.getByTestId('dev-validate-request')).toContainText('/processing/validate');
     await expect(admin.getByTestId('dev-validate-response')).toContainText('decision_id');
-    await expect(admin.getByText('subject-token.md')).toBeVisible();
+    // No repository paths or developer set-up notes on a client screen (U09); the host comes from support.
+    await expect(admin.getByTestId('dev-full-guide')).toContainText('ask support');
+    await expect(admin.locator('main')).not.toContainText(/\.md\b|docs\/|packages\/|Phase 1/);
     await expect(admin.locator('body')).not.toContainText(/dpdp_(live|test)_/);
     await shot('39-developers');
     // A privacy officer opens it too (consent:manage, product owner decision of 22 Dec 2026).

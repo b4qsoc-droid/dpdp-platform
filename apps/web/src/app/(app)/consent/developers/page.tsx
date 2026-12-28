@@ -80,12 +80,10 @@ export default async function DevelopersPage() {
     );
   }
   const apiBase = new URL(getServer().env.APP_BASE_URL).origin;
-  const path = (p: string) => <code>{p}</code>;
 
   return (
     <div className="grid gap-6">
       {header}
-      <p className="text-xs text-muted-foreground">{t('consent.developers.docsNote')}</p>
 
       <Block title={t('consent.developers.installTitle')}>
         <p>{t('consent.developers.installBody')}</p>
@@ -122,9 +120,7 @@ export default async function DevelopersPage() {
           <li>{t('consent.developers.signing4')}</li>
         </ol>
         <Code>{IDENTIFY}</Code>
-        <p>
-          {t('consent.developers.fullGuide')} {path('docs/integration/subject-token.md')}
-        </p>
+        <p data-testid="dev-full-guide">{t('consent.developers.fullGuide')}</p>
       </Block>
 
       <Block title={t('consent.developers.validateTitle')}>
@@ -145,7 +141,7 @@ export default async function DevelopersPage() {
           <Link href="/consent/webhooks" className="text-primary underline">
             {t('consent.developers.webhooksLink')}
           </Link>{' '}
-          · {t('consent.developers.signatureGuide')} {path('docs/webhooks.md')}
+          · {t('consent.developers.signatureGuide')}
         </p>
       </Block>
 
@@ -158,9 +154,7 @@ export default async function DevelopersPage() {
           <li>{t('consent.developers.sdk4')}</li>
           <li>{t('consent.developers.sdk5')}</li>
         </ul>
-        <p>
-          {t('consent.developers.sdkReadme')} {path('packages/web-sdk/README.md')}
-        </p>
+        <p>{t('consent.developers.sdkReadme')}</p>
       </Block>
     </div>
   );
