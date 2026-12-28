@@ -169,6 +169,19 @@ test.describe.serial('onboarding, workspace home, team', () => {
     expect(inviteLink).toContain(`${BASE_URL}/accept-invitation?token=`);
   });
 
+  test('on a phone, the team table scrolls inside its card and the page keeps the phone width (U05)', async () => {
+    await admin.setViewportSize({ width: 390, height: 844 });
+    try {
+      await admin.goto('/settings/team');
+      await expect(admin.getByTestId('invitation-rows')).toBeVisible();
+      // Before the fix a wide table stretched the page to about 530 px.
+      const pageWidth = await admin.evaluate(() => document.documentElement.scrollWidth);
+      expect(pageWidth).toBeLessThanOrEqual(390);
+    } finally {
+      await admin.setViewportSize({ width: 1280, height: 800 });
+    }
+  });
+
   test('the invitee signs up from the link and joins; a non-admin has no invite form and cannot call it', async ({
     browser,
   }, testInfo) => {
