@@ -122,7 +122,10 @@ describe('real figures', () => {
 
   it('trial end comes from the subscription as stored', async () => {
     const ws = await h.workspace(full);
-    const trialEnd = at(9);
+    // The request context judges the subscription (TRIALING vs EXPIRED) with the real clock, not the
+    // server's fixed `now`, so the stored trial end must lie ahead of the real date or the test breaks
+    // as time passes. Nine days ahead of whichever clock is later keeps it in the future for both.
+    const trialEnd = new Date(Math.max(Date.now(), now.getTime()) + 9 * DAY);
     await owner.subscription.updateMany({
       where: { tenantId: ws.tenantId },
       data: { status: 'TRIALING', trialEndsAt: trialEnd },
