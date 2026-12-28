@@ -35,7 +35,7 @@ export function StartAssessmentForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid max-w-md gap-4" data-testid="start-assessment-form">
+    <form onSubmit={onSubmit} className="grid max-w-2xl gap-4" data-testid="start-assessment-form">
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       <Field id="catalogue" label={t('compliance.catalogueVersion')}>
         <Select id="catalogue" name="catalogue" defaultValue={catalogues[0]?.id}>
