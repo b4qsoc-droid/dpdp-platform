@@ -108,6 +108,10 @@ test.describe.serial('compliance', () => {
     const shot = screenshotter(admin, testInfo);
     await admin.goto('/compliance');
     await expect(admin.getByRole('heading', { name: 'Start an assessment' })).toBeVisible();
+    // The picker names the catalogue in words, not only by its code (U04).
+    await expect(admin.getByLabel('Catalogue version')).toContainText(
+      'Synthetic framework, version',
+    );
     await shot('15-compliance-start');
     await admin.getByRole('button', { name: 'Start assessment' }).click();
     await expect(admin).toHaveURL(/\/compliance\/assessment$/);

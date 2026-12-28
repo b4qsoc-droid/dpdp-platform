@@ -100,6 +100,7 @@ export default async function ComplianceOverview() {
                 catalogues={catalogues.map((c) => ({
                   id: c.id,
                   label: t('compliance.catalogueOption', {
+                    name: c.framework_name,
                     framework: c.framework_code,
                     version: c.version,
                   }),

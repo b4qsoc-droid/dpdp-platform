@@ -170,7 +170,7 @@
     "startTitle": "Start an assessment",
     "startHint": "The assessment is pinned to the catalogue version you choose, so its controls and its readiness figures never change under you.",
     "noCatalogueToStart": "No approved catalogue is available to start a new assessment. Existing assessments stay readable.",
-    "catalogueOption": "{framework} version {version}",
+    "catalogueOption": "{name}, version {version} ({framework})",
     "onlyApproversStart": "Only a privacy officer or client admin can start an assessment.",
     "startFailed": "We could not start the assessment.",
     "catalogueVersion": "Catalogue version",
