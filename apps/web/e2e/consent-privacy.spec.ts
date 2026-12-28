@@ -814,4 +814,29 @@ test.describe.serial('consent and privacy screens', () => {
     });
     expect(forged.status()).toBeGreaterThanOrEqual(403);
   });
+
+  test('a department owner meets no menu or Home link that only says "no access" (U08)', async () => {
+    await dept.goto('/workspace');
+    const menu = dept.getByRole('navigation', { name: 'Workspace' });
+    await expect(menu.getByRole('link', { name: 'Requests' })).toBeVisible();
+    for (const name of ['Compliance', 'Reports', 'Team', 'Languages', 'Plan', 'Support access']) {
+      await expect(menu.getByRole('link', { name, exact: true }), name).toHaveCount(0);
+    }
+    // The plan is not part of the role: say who manages it, not that it failed to load.
+    await expect(dept.getByTestId('plan-unavailable')).toHaveText(
+      'The plan is managed by your workspace administrator.',
+    );
+    const main = dept.locator('main');
+    for (const href of [
+      '/settings/team',
+      '/compliance',
+      '/compliance/tasks',
+      '/compliance/controls',
+    ]) {
+      await expect(main.locator(`a[href="${href}"]`), href).toHaveCount(0);
+    }
+    // Only the menu changed: the API still decides (Compliance still answers "no access").
+    await dept.goto('/compliance');
+    await expect(dept.getByTestId('access-denied')).toBeVisible();
+  });
 });

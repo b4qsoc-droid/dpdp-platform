@@ -546,6 +546,7 @@
     "paidUntil": "Paid until {date}",
     "planDetails": "Plan details",
     "planFailed": "The plan could not be loaded.",
+    "planNotVisible": "The plan is managed by your workspace administrator.",
     "members": "Members",
     "notVisible": "Not visible",
     "activeMembers": "Active members of this workspace.",

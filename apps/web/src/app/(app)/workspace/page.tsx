@@ -19,6 +19,7 @@ import { requireWorkspace } from '@/lib/session';
 import { NotificationList } from './notification-list';
 import { MeterBar, RingMeter, SegmentedBar, Swatch, type Tone } from './charts';
 import { getT } from '@/i18n/server';
+import { departmentOwnerCanOpen } from '@/lib/role-hints';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -57,10 +58,13 @@ function Unavailable({
   t,
   dashboard,
   section,
+  linkCompliance = true,
 }: {
   t: WebTranslator;
   dashboard: Dashboard | null;
   section: Section;
+  /** False for a role that cannot open Compliance: no link to a page that only says "no access". */
+  linkCompliance?: boolean;
 }) {
   const reason = dashboard?.unavailable[section];
   const text =
@@ -74,7 +78,7 @@ function Unavailable({
   return (
     <p className="text-sm text-muted-foreground" data-testid={`dashboard-${section}-empty`}>
       {text}
-      {reason === 'NO_ASSESSMENT' ? (
+      {reason === 'NO_ASSESSMENT' && linkCompliance ? (
         <>
           {' '}
           <Link className="text-primary underline" href="/compliance">
@@ -129,6 +133,10 @@ export default async function WorkspaceHome() {
     ? Math.max(0, tasks.open_count - tasks.overdue_count - tasks.due_this_week_count)
     : 0;
   const t = await getT();
+  // A department owner cannot open Compliance, Team or the plan: no links that end in "no access" (U08).
+  const opens = departmentOwnerCanOpen(membership.role);
+  // 403: the plan is not part of this role's access, which is not a loading failure.
+  const planHidden = !plan && subscription.status === 403;
 
   return (
     <div className="grid gap-6">
@@ -157,7 +165,7 @@ export default async function WorkspaceHome() {
           <CardHeader>
             <CardDescription>{t('dashboard.plan')}</CardDescription>
             <CardTitle data-testid="plan-name">
-              {plan?.plan?.name ?? t('dashboard.noPlan')}
+              {planHidden ? t('dashboard.notVisible') : (plan?.plan?.name ?? t('dashboard.noPlan'))}
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-1 text-sm">
@@ -181,7 +189,9 @@ export default async function WorkspaceHome() {
                 </Link>
               </>
             ) : (
-              <p className="text-muted-foreground">{t('dashboard.planFailed')}</p>
+              <p className="text-muted-foreground" data-testid="plan-unavailable">
+                {planHidden ? t('dashboard.planNotVisible') : t('dashboard.planFailed')}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -213,9 +223,11 @@ export default async function WorkspaceHome() {
             ) : (
               <p className="text-muted-foreground">{t('dashboard.membersNotVisible')}</p>
             )}
-            <Link className="text-primary underline" href="/settings/team">
-              {t('nav.team')}
-            </Link>
+            {opens ? (
+              <Link className="text-primary underline" href="/settings/team">
+                {t('nav.team')}
+              </Link>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -306,7 +318,7 @@ export default async function WorkspaceHome() {
               </Link>
             </>
           ) : (
-            <Unavailable t={t} dashboard={dashboard} section="readiness" />
+            <Unavailable t={t} dashboard={dashboard} section="readiness" linkCompliance={opens} />
           )}
         </CardContent>
       </Card>
@@ -374,12 +386,14 @@ export default async function WorkspaceHome() {
                     {t('dashboard.noOpenTasks')}
                   </p>
                 )}
-                <Link className="text-sm text-primary underline" href="/compliance/tasks">
-                  {t('dashboard.tasks')}
-                </Link>
+                {opens ? (
+                  <Link className="text-sm text-primary underline" href="/compliance/tasks">
+                    {t('dashboard.tasks')}
+                  </Link>
+                ) : null}
               </>
             ) : (
-              <Unavailable t={t} dashboard={dashboard} section="tasks" />
+              <Unavailable t={t} dashboard={dashboard} section="tasks" linkCompliance={opens} />
             )}
           </CardContent>
         </Card>
@@ -429,7 +443,7 @@ export default async function WorkspaceHome() {
                 </Link>
               </>
             ) : (
-              <Unavailable t={t} dashboard={dashboard} section="controls" />
+              <Unavailable t={t} dashboard={dashboard} section="controls" linkCompliance={opens} />
             )}
           </CardContent>
         </Card>
