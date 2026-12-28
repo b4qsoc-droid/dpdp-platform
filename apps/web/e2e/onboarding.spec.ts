@@ -95,7 +95,7 @@ test.describe.serial('onboarding, workspace home, team', () => {
     }).format(end);
     await expect(admin.getByTestId('trial-end')).toContainText(formatted);
     await expect(admin.getByTestId('member-count')).toHaveText('1');
-    await expect(admin.getByTestId('tenant-status')).toHaveText('PROVISIONED');
+    await expect(admin.getByTestId('tenant-status')).toHaveText('Created');
     // Nothing is assessed yet, and the page says so instead of showing a score or zeros.
     await expect(admin.getByTestId('dashboard-readiness-empty')).toContainText('No assessment');
     await expect(admin.getByTestId('readiness-score')).toHaveCount(0);

@@ -222,7 +222,9 @@ export default async function WorkspaceHome() {
         <Card>
           <CardHeader>
             <CardDescription>{t('dashboard.status')}</CardDescription>
-            <CardTitle data-testid="tenant-status">{membership.tenant_status}</CardTitle>
+            <CardTitle data-testid="tenant-status">
+              {t(`labels.tenantStatus.${membership.tenant_status}`)}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             {t('dashboard.statusHint')}
@@ -279,7 +281,15 @@ export default async function WorkspaceHome() {
                   {readiness.blockers.map((b) => (
                     <li key={b.control_id}>
                       <span className="font-medium">{b.control_code}</span>{' '}
-                      <span className="text-muted-foreground">{b.reason}</span>
+                      <span className="text-muted-foreground">
+                        {b.reason in STATUS_LABEL_KEY
+                          ? t('readiness.mandatoryIs', {
+                              status: t(
+                                STATUS_LABEL_KEY[b.reason as keyof typeof STATUS_LABEL_KEY],
+                              ).toLocaleLowerCase(t.locale),
+                            })
+                          : t('readiness.mandatoryNotVerified')}
+                      </span>
                     </li>
                   ))}
                 </ul>

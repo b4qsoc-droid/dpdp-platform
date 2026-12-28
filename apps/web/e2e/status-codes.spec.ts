@@ -153,7 +153,7 @@ test('the staff tenant list drops a malformed cursor: the first page, never a 50
   for (const cursor of ['not-a-uuid', '0190000-0000', `${GHOST}x`]) {
     const path = `/admin?cursor=${encodeURIComponent(cursor)}`;
     expect(await statusOf(page, path), path).toBe(200);
-    await expect(page.getByTestId('platform-role')).toHaveText('SUPER_ADMIN');
+    await expect(page.getByTestId('platform-role')).toHaveText('Super admin');
     expect(await page.locator('main').innerText(), path).toBe(firstPage);
   }
   // A well-formed cursor is passed on as before (here past the end of the list: an empty page, still 200).

@@ -77,7 +77,7 @@ export default async function AdminTenantsPage({
             <option value="">{t('admin.tenants.allStatuses')}</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {t(`labels.tenantStatus.${s}`)}
               </option>
             ))}
           </Select>

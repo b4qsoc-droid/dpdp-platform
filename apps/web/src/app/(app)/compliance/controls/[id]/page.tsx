@@ -12,7 +12,7 @@ import {
   memberNames,
   STATUS_LABEL_KEY,
 } from '@/lib/compliance';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime, historyNote } from '@/lib/format';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ControlActions } from './control-actions';
@@ -188,7 +188,7 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
                 <div className="text-xs text-muted-foreground">
                   {formatDateTime(e.occurred_at)} ·{' '}
                   {e.actor_type === 'USER' ? owner(e.actor_id) : actor(e.actor_type)}
-                  {e.note ? ` · ${e.note}` : ''}
+                  {e.note ? ` · ${historyNote(t, e.note)}` : ''}
                 </div>
               </li>
             ))}

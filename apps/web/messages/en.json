@@ -41,13 +41,31 @@
       "CANCELLED": "Cancelled"
     },
     "tenantStatus": {
-      "PENDING_VERIFICATION": "PENDING_VERIFICATION",
-      "PROVISIONED": "PROVISIONED",
-      "CONFIGURING": "CONFIGURING",
-      "ACTIVE": "ACTIVE",
-      "SUSPENDED": "SUSPENDED",
-      "OFFBOARDING": "OFFBOARDING",
-      "CLOSED": "CLOSED"
+      "PENDING_VERIFICATION": "Waiting for email confirmation",
+      "PROVISIONED": "Created",
+      "CONFIGURING": "Being set up",
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "OFFBOARDING": "Closing down",
+      "CLOSED": "Closed"
+    },
+    "platformRole": {
+      "SUPER_ADMIN": "Super admin",
+      "OPERATOR": "Operator",
+      "SUPPORT": "Support"
+    },
+    "channel": {
+      "WEB": "Website",
+      "MOBILE_APP": "Mobile app",
+      "EMAIL": "Email",
+      "SMS": "SMS",
+      "PAPER": "Paper",
+      "IN_PERSON": "In person",
+      "OTHER": "Other",
+      "PRIVACY_CENTRE": "Privacy centre",
+      "API": "API",
+      "PHONE": "Phone",
+      "POST": "Post"
     },
     "subscriptionStatus": {
       "TRIALING": "Trial",
@@ -619,7 +637,11 @@
     "naRationale": "Not-applicable rationale: {text}",
     "history": "History",
     "historyHint": "Every change, with who made it and why. Never edited.",
-    "applicabilityChange": "applicability {value}"
+    "applicabilityChange": "applicability set to {value}",
+    "systemNote": {
+      "assessment_started": "Assessment started",
+      "approval_withdrawn": "Approval withdrawn"
+    }
   },
   "controlActions": {
     "failed": "The change was not made.",

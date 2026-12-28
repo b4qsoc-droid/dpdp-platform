@@ -5,6 +5,7 @@ import { Brand } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { getT } from '@/i18n/server';
+import { platformRoleLabel } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 
 const LINK =
@@ -23,7 +24,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Badge variant="secondary" data-testid="platform-role">
-              {me.platform_role}
+              {me.platform_role ? platformRoleLabel(t, me.platform_role) : null}
             </Badge>
             <span className="hidden max-w-56 truncate sm:inline" data-testid="signed-in-as">
               {me.user.email}

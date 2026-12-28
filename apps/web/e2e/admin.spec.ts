@@ -86,7 +86,7 @@ test.describe.serial('platform console', () => {
     await expect(operator).toHaveURL(/\/mfa\/setup$/);
     await enrolMfaInUi(operator);
     await expect(operator).toHaveURL(/\/admin$/);
-    await expect(operator.getByTestId('platform-role')).toHaveText('OPERATOR');
+    await expect(operator.getByTestId('platform-role')).toHaveText('Operator');
 
     const rows = operator.getByTestId('tenant-rows');
     await expect(rows).toContainText(tenantName);
@@ -104,7 +104,7 @@ test.describe.serial('platform console', () => {
     const shot = screenshotter(operator, testInfo);
     await operator.getByRole('link', { name: tenantName }).click();
     await expect(operator.getByTestId('tenant-name')).toHaveText(tenantName);
-    await expect(operator.getByTestId('tenant-status')).toHaveText('ACTIVE');
+    await expect(operator.getByTestId('tenant-status')).toHaveText('Active');
     await expect(operator.getByTestId('subscription')).toContainText('Trial');
     await expect(operator.getByText('metadata only')).toBeVisible();
     // No member names or emails anywhere on the page.
@@ -116,7 +116,7 @@ test.describe.serial('platform console', () => {
     await operator.getByLabel('Category').selectOption('BILLING');
     await operator.getByLabel('Reason (staff only)').fill(reason);
     await operator.getByRole('button', { name: 'Suspend workspace' }).click();
-    await expect(operator.getByTestId('tenant-status')).toHaveText('SUSPENDED');
+    await expect(operator.getByTestId('tenant-status')).toHaveText('Suspended');
     await expect(operator.getByTestId('suspended-reason')).toHaveText(reason);
     await expect(operator.getByTestId('reactivate')).toBeVisible();
 
@@ -134,7 +134,7 @@ test.describe.serial('platform console', () => {
       )
       .toBe(1);
     await expect(admin.getByText('This workspace is suspended')).toBeVisible();
-    await expect(admin.getByTestId('tenant-status')).toHaveText('SUSPENDED');
+    await expect(admin.getByTestId('tenant-status')).toHaveText('Suspended');
     const mail = await waitForEmail(adminEmail, 'Your workspace was suspended');
     expect(mail).toContain('category: billing');
     for (const text of [mail, await admin.locator('body').innerText()]) {
@@ -154,7 +154,7 @@ test.describe.serial('platform console', () => {
 
   test('reactivating restores the workspace and notifies the admins', async () => {
     await operator.getByTestId('reactivate').click();
-    await expect(operator.getByTestId('tenant-status')).toHaveText('ACTIVE');
+    await expect(operator.getByTestId('tenant-status')).toHaveText('Active');
     await expect
       .poll(
         async () => {
@@ -189,7 +189,7 @@ test.describe.serial('platform console', () => {
     const page = await context.newPage();
     const shot = screenshotter(page, testInfo);
     await page.goto(`/admin/tenants/${tenantId}`);
-    await expect(page.getByTestId('platform-role')).toHaveText('SUPER_ADMIN');
+    await expect(page.getByTestId('platform-role')).toHaveText('Super admin');
 
     await page.getByLabel('Action').selectOption('extend_trial');
     await page.getByLabel('New trial end date (UTC)').fill(isoDay(30));
