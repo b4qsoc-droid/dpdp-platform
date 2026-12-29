@@ -1,5 +1,6 @@
 'use client';
 
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@dpdp/auth/password-policy';
 import { Alert, Button, Input } from '@dpdp/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
@@ -53,8 +54,8 @@ export function SignUpForm({ next }: { next: string | null }) {
           name="password"
           type="password"
           autoComplete="new-password"
-          minLength={12}
-          maxLength={128}
+          minLength={PASSWORD_MIN_LENGTH}
+          maxLength={PASSWORD_MAX_LENGTH}
           required
           aria-describedby="password-hint"
         />

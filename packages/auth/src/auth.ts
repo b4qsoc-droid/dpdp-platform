@@ -8,7 +8,8 @@
  * - trusted devices disabled, so MFA is asked at every sign-in;
  * - sessions.mfa_verified_at, set only after a successful TOTP/backup-code check, which
  *   admin authorisation requires (enrolment alone is not enough);
- * - additional session fields that clients cannot write (input: false).
+ * - additional session fields that clients cannot write (input: false);
+ * - an audit event for a completed password reset (password-reset.ts).
  */
 import type { LookupHasher } from '@dpdp/crypto';
 import { getClient } from '@dpdp/database/internal';
@@ -17,7 +18,10 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { AuthEnv } from './env.js';
+import { logger } from './log.js';
 import type { Mailer } from './mailer.js';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './password-policy.js';
+import { recordPasswordReset } from './password-reset.js';
 import type { RedisRateLimiter } from './rate-limit.js';
 import { sessionActivity } from './session-policy.js';
 
@@ -60,18 +64,31 @@ export function createAuth({ env, mailer, limiter, hasher }: CreateAuthDeps) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
+      minPasswordLength: PASSWORD_MIN_LENGTH,
+      maxPasswordLength: PASSWORD_MAX_LENGTH,
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       resetPasswordTokenExpiresIn: 60 * 60,
+      // The request for an unknown address answers at once; if this waited for the SMTP server, a
+      // known address would answer measurably later and the timing would tell which accounts exist.
+      // So the mail goes out in the background. Better Auth swallows a failed send either way (the
+      // answer is always the same neutral 200), so only the timing changes; a failure is logged here.
       sendResetPassword: async ({ user, token }) => {
         const link = `${env.APP_BASE_URL}/reset-password?token=${encodeURIComponent(token)}`;
-        await mailer.send({
-          to: user.email,
-          subject: 'Reset your DPDP Platform password',
-          text: `A password reset was requested for your account.\n\nReset link (valid for 1 hour): ${link}\n\nIf you did not ask for this, ignore this email.`,
-        });
+        void mailer
+          .send({
+            to: user.email,
+            subject: 'Reset your DPDP Platform password',
+            text: `A password reset was requested for your account.\n\nReset link (valid for 1 hour): ${link}\n\nIf you did not ask for this, ignore this email.`,
+          })
+          .catch((error: unknown) =>
+            logger.failure('password_reset_email_failed', error, { user_id: user.id }),
+          );
+      },
+      // Runs only after a successful reset (password changed, token consumed, sessions deleted).
+      // Two-factor settings are untouched, so a user with TOTP is still asked for a code at sign-in.
+      onPasswordReset: async ({ user }, request) => {
+        await recordPasswordReset(user.id, request, hasher);
       },
     },
 

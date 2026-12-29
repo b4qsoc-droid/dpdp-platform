@@ -26,6 +26,11 @@ const { SignUpForm } = await import('../src/app/(auth)/sign-up/sign-up-form');
 const { MfaSetup } = await import('../src/app/(onboarding)/mfa/setup/mfa-setup');
 const { MfaVerifyForm } = await import('../src/app/(onboarding)/mfa/verify/mfa-verify-form');
 const { VerifyForm } = await import('../src/app/p/[slug]/verify/verify-form');
+const { ForgotPasswordForm, ForgotPasswordSent, requestOutcome } =
+  await import('../src/app/(auth)/forgot-password/forgot-password-form');
+const { ResetPasswordForm, resetOutcome } =
+  await import('../src/app/(auth)/reset-password/reset-password-form');
+const messages = messagesFor(SOURCE_LOCALE) as Record<string, Record<string, string>>;
 
 const render = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -40,6 +45,8 @@ describe('forms with a password or a one-time code, as first rendered', () => {
   const cases: [string, ReactNode, RegExp][] = [
     ['sign-in', <SignInForm next={null} />, /type="password"/],
     ['sign-up', <SignUpForm next={null} />, /type="password"/],
+    ['forgot password (email)', <ForgotPasswordForm />, /type="email"/],
+    ['reset password', <ResetPasswordForm token="synthetic-reset-token" />, /type="password"/],
     ['MFA setup (password step)', <MfaSetup />, /type="password"/],
     ['MFA verify', <MfaVerifyForm />, /autoComplete="one-time-code"|autocomplete="one-time-code"/],
     [
@@ -105,13 +112,14 @@ describe('every <form> in a file with a password or one-time-code field', () => 
       expect.arrayContaining([
         'app/(auth)/sign-in/sign-in-form.tsx',
         'app/(auth)/sign-up/sign-up-form.tsx',
+        'app/(auth)/reset-password/reset-password-form.tsx',
         'app/(onboarding)/mfa/setup/mfa-setup.tsx',
         'app/(onboarding)/mfa/verify/mfa-verify-form.tsx',
         'app/p/[slug]/verify/verify-form.tsx',
       ]),
     );
-    // sign-in 2, sign-up 1, MFA setup 2, MFA verify 1, privacy centre verification 2
-    expect(files.flatMap((f) => jsxFormTags(f.source)).length).toBeGreaterThanOrEqual(8);
+    // sign-in 2, sign-up 1, reset password 1, MFA setup 2, MFA verify 1, privacy centre verification 2
+    expect(files.flatMap((f) => jsxFormTags(f.source)).length).toBeGreaterThanOrEqual(9);
   });
 
   it('says method="post" and keeps its client-side submit handler', () => {
@@ -122,5 +130,71 @@ describe('every <form> in a file with a password or one-time-code field', () => 
         expect(tag, `${file}: no action that could point elsewhere`).not.toMatch(/\saction=/);
       }
     }
+  });
+});
+
+// ---- Password reset ------------------------------------------------------------------------------
+
+describe('forgot password: one neutral answer', () => {
+  it('treats every accepted request alike, whatever the body says', () => {
+    // Better Auth's body for an unknown address and for a real account (the same today); neither is read.
+    for (const data of [
+      {
+        status: true,
+        message: 'If this email exists in our system, check your email for the reset link',
+      },
+      { status: true },
+      null,
+    ]) {
+      const result = { ok: true, data };
+      expect(requestOutcome(result)).toBe('sent');
+    }
+    expect(requestOutcome({ ok: false })).toBe('error');
+  });
+
+  it('shows exactly the neutral catalogue message, which names no account', () => {
+    const html = render(<ForgotPasswordSent />);
+    const neutral = messages.forgotPassword!.sent!;
+    expect(neutral).toMatch(/^If an account exists for that address, we have sent a link/);
+    expect(html).toContain(neutral);
+    expect(html).not.toMatch(/@|no account|not found|does not exist/i);
+  });
+
+  it('renders one email field and no password field', () => {
+    const html = render(<ForgotPasswordForm />);
+    expect(html.match(/<input\b/g)).toHaveLength(1);
+    expect(html).not.toMatch(/type="password"/);
+  });
+});
+
+describe('reset password form', () => {
+  it('maps Better Auth answers: invalid, used and expired tokens all read as an invalid link', () => {
+    expect(resetOutcome({ ok: true, code: null })).toBe('done');
+    expect(resetOutcome({ ok: false, code: 'INVALID_TOKEN' })).toBe('invalid_link');
+    expect(resetOutcome({ ok: false, code: 'USER_NOT_FOUND' })).toBe('invalid_link');
+    expect(resetOutcome({ ok: false, code: 'PASSWORD_TOO_SHORT' })).toBe('password_length');
+    expect(resetOutcome({ ok: false, code: 'PASSWORD_TOO_LONG' })).toBe('password_length');
+    expect(resetOutcome({ ok: false, code: 'RATE_LIMITED' })).toBe('error');
+  });
+
+  it('applies the sign-up password rule to both fields and never renders the token', () => {
+    const token = 'synthetic-reset-token-0123456789';
+    const html = render(<ResetPasswordForm token={token} />);
+    const inputs = html.match(/<input\b[^>]*>/g) ?? [];
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      expect(input).toMatch(/type="password"/);
+      expect(input).toMatch(/minLength="12"|minlength="12"/);
+      expect(input).toMatch(/maxLength="128"|maxlength="128"/);
+    }
+    expect(html).not.toContain(token);
+    expect(html).not.toMatch(/<a\b/);
+  });
+
+  it('without a token shows the invalid-link message and a way to ask for a new link, no form', () => {
+    const html = render(<ResetPasswordForm token={null} />);
+    expect(formTags(html)).toHaveLength(0);
+    expect(html).toContain(messages.resetPassword!.invalidLink!);
+    expect(html).toContain('href="/forgot-password"');
   });
 });

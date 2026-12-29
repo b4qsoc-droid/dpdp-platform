@@ -360,6 +360,8 @@
     "signIn": "Sign in",
     "createYourAccount": "Create your account",
     "checkYourEmail": "Check your email",
+    "forgotPassword": "Forgot your password",
+    "resetPassword": "Choose a new password",
     "setUpYourSecondFactor": "Set up your second factor",
     "secondFactorCheck": "Second-factor check",
     "agreements": "Agreements",
@@ -436,7 +438,8 @@
     "email": "Email",
     "password": "Password",
     "signingIn": "Signing in…",
-    "submit": "Sign in"
+    "submit": "Sign in",
+    "forgotPassword": "Forgot your password?"
   },
   "signUp": {
     "title": "Create your account",
@@ -462,6 +465,32 @@
     "resendFailed": "We could not send another link.",
     "sending": "Sending…",
     "resend": "Send the link again"
+  },
+  "forgotPassword": {
+    "title": "Forgot your password?",
+    "intro": "Enter the email address you sign in with. We will email a link to choose a new password.",
+    "email": "Email",
+    "submit": "Send the reset link",
+    "sending": "Sending…",
+    "sent": "If an account exists for that address, we have sent a link to choose a new password. The link is valid for 1 hour and works once.",
+    "failed": "We could not send the request. Try again.",
+    "back": "Back to sign in"
+  },
+  "resetPassword": {
+    "title": "Choose a new password",
+    "intro": "After the change, every session on your account is signed out. If you use an authenticator app, you will still be asked for a code when you sign in.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm the new password",
+    "passwordHint": "{min} to {max} characters.",
+    "mismatch": "The two passwords do not match.",
+    "passwordLength": "The password must be {min} to {max} characters long.",
+    "invalidLink": "This reset link is not valid or has expired. A link is valid for 1 hour and works once.",
+    "requestNew": "Request a new link",
+    "submit": "Change the password",
+    "saving": "Saving…",
+    "done": "Your password has been changed and every session on your account has been signed out. Sign in with the new password.",
+    "signIn": "Sign in",
+    "failed": "We could not change the password. Try again."
   },
   "acceptInvitation": {
     "title": "Accept your invitation",
