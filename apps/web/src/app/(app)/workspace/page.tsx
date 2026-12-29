@@ -17,7 +17,14 @@ import { READINESS_LABEL_KEY, STATUS_LABEL_KEY } from '@/lib/compliance-labels';
 import { formatDate, formatDateTime, roleLabel } from '@/lib/format';
 import { requireWorkspace } from '@/lib/session';
 import { NotificationList } from './notification-list';
-import { MeterBar, RingMeter, SegmentedBar, Swatch, type Tone } from './charts';
+import {
+  BarChart,
+  DonutChart,
+  Gauge,
+  MeterBar,
+  type ChartPart,
+  type Tone,
+} from '@/components/charts';
 import { getT } from '@/i18n/server';
 import { departmentOwnerCanOpen, governanceReadable, roleMay } from '@/lib/role-hints';
 import type { Membership } from '@/lib/session';
@@ -33,15 +40,28 @@ const subscriptionLabel = (t: WebTranslator, s: Schemas['EffectiveSubscriptionSt
 type Dashboard = Schemas['Dashboard'];
 type Section = keyof Dashboard['unavailable'];
 
+/**
+ * The order of the controls donut and its legend. Chosen so that no two neighbouring segments (the ring
+ * closes, so the last touches the first) have colours that are hard to tell apart: amber (partial)
+ * next to peach (gap), or peach next to red (failed), is nearly the same colour in dark mode, even
+ * with full colour vision. Checked with the dataviz palette validator in light and dark mode.
+ */
 const CONTROL_ORDER: Array<Schemas['ControlStatus']> = [
   'VERIFIED',
   'IN_REVIEW',
-  'PARTIAL',
   'GAP',
-  'FAILED',
   'EXPIRED',
+  'PARTIAL',
+  'FAILED',
   'UNKNOWN',
 ];
+
+/** "a, b and c" in the reader's language, for a chart's accessible name. */
+function listOf(t: WebTranslator, parts: ChartPart[]): string {
+  return new Intl.ListFormat(t.locale, { style: 'long', type: 'conjunction' }).format(
+    parts.map((p) => t('dashboard.chart.part', { label: p.label, count: p.value })),
+  );
+}
 
 /** Chart colour per control status; the label and count are always shown beside it. */
 const CONTROL_TONE: Record<Schemas['ControlStatus'], Tone> = {
@@ -134,17 +154,7 @@ function FirstSteps({ t, role }: { t: WebTranslator; role: Membership['role'] })
   );
 }
 
-function Figure({
-  label,
-  value,
-  testId,
-  tone,
-}: {
-  label: string;
-  value: number;
-  testId: string;
-  tone?: Tone;
-}) {
+function Figure({ label, value, testId }: { label: string; value: number; testId: string }) {
   return (
     <div>
       <p
@@ -153,10 +163,7 @@ function Figure({
       >
         {value}
       </p>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {tone ? <Swatch tone={tone} /> : null}
-        {label}
-      </p>
+      <p className="text-xs text-muted-foreground">{label}</p>
     </div>
   );
 }
@@ -173,10 +180,47 @@ export default async function WorkspaceHome() {
   const readiness = dashboard?.readiness ?? null;
   const tasks = dashboard?.tasks ?? null;
   const controls = dashboard?.controls ?? null;
-  const laterTasks = tasks
-    ? Math.max(0, tasks.open_count - tasks.overdue_count - tasks.due_this_week_count)
-    : 0;
   const t = await getT();
+  // Open tasks by due date (the dashboard has no breakdown by priority or status). Overdue (due before
+  // now) and due this week (from now, within 7 days) are disjoint subsets of the open tasks, so the
+  // rest are due later or have no due date. No chart when nothing is open.
+  const taskParts: ChartPart[] | null =
+    tasks && tasks.open_count > 0
+      ? [
+          {
+            key: 'overdue',
+            label: t('dashboard.overdue'),
+            value: tasks.overdue_count,
+            tone: 'attention',
+            testId: 'tasks-overdue',
+          },
+          {
+            key: 'week',
+            label: t('dashboard.dueThisWeek'),
+            value: tasks.due_this_week_count,
+            tone: 'warning',
+            testId: 'tasks-due-week',
+          },
+          {
+            key: 'later',
+            label: t('dashboard.dueLaterOrNone'),
+            value: Math.max(0, tasks.open_count - tasks.overdue_count - tasks.due_this_week_count),
+            tone: 'info',
+            testId: 'tasks-due-later',
+          },
+        ]
+      : null;
+  const controlParts: ChartPart[] | null = controls
+    ? CONTROL_ORDER.map((status) => ({
+        key: status,
+        label: t(STATUS_LABEL_KEY[status]),
+        value: controls.by_status[status] ?? 0,
+        tone: CONTROL_TONE[status],
+        testId: `controls-${status}`,
+      }))
+    : null;
+  // Controls counted by status: those not approved as not applicable.
+  const countedControls = controlParts ? controlParts.reduce((sum, p) => sum + p.value, 0) : 0;
   // A department owner cannot open Compliance, Team or the plan: no links that end in "no access" (U08).
   const opens = departmentOwnerCanOpen(membership.role);
   // 403: the plan is not part of this role's access, which is not a loading failure.
@@ -303,14 +347,17 @@ export default async function WorkspaceHome() {
           {readiness ? (
             <>
               <div className="flex flex-wrap items-center gap-6">
-                <RingMeter percent={readiness.score_percent}>
+                <Gauge
+                  percent={readiness.score_percent}
+                  label={t('dashboard.chart.readinessAria', { score: readiness.score_percent })}
+                >
                   <p
                     className="font-heading text-2xl font-bold text-foreground tabular-nums"
                     data-testid="readiness-score"
                   >
                     {readiness.score_percent}%
                   </p>
-                </RingMeter>
+                </Gauge>
                 <div className="grid min-w-48 flex-1 gap-2">
                   <p className="text-sm text-muted-foreground">
                     {t('dashboard.verifiedOf', {
@@ -380,54 +427,16 @@ export default async function WorkspaceHome() {
           <CardContent className="grid gap-3">
             {tasks ? (
               <>
-                <div className="grid grid-cols-3 gap-3">
-                  <Figure
-                    label={t('dashboard.open')}
-                    value={tasks.open_count}
-                    testId="tasks-open"
-                  />
-                  <Figure
-                    label={t('dashboard.overdue')}
-                    value={tasks.overdue_count}
-                    testId="tasks-overdue"
-                    tone="attention"
-                  />
-                  <Figure
-                    label={t('dashboard.dueThisWeek')}
-                    value={tasks.due_this_week_count}
-                    testId="tasks-due-week"
-                    tone="warning"
-                  />
-                </div>
-                {tasks.open_count > 0 ? (
+                <Figure label={t('dashboard.open')} value={tasks.open_count} testId="tasks-open" />
+                {taskParts ? (
                   <div className="grid gap-2">
-                    {/* Overdue and due-this-week are disjoint subsets of the open tasks. */}
-                    <SegmentedBar
-                      parts={[
-                        {
-                          key: 'overdue',
-                          value: tasks.overdue_count,
-                          tone: 'attention',
-                          label: t('dashboard.overdue'),
-                        },
-                        {
-                          key: 'week',
-                          value: tasks.due_this_week_count,
-                          tone: 'warning',
-                          label: t('dashboard.dueThisWeek'),
-                        },
-                        {
-                          key: 'later',
-                          value: laterTasks,
-                          tone: 'info',
-                          label: t('dashboard.dueLaterOrNone'),
-                        },
-                      ]}
-                    />
-                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Swatch tone="info" />
-                      {t('dashboard.dueLaterOrNoneCount', { count: laterTasks })}
+                    <p className="text-sm font-medium text-foreground">
+                      {t('dashboard.chart.tasksTitle')}
                     </p>
+                    <BarChart
+                      parts={taskParts}
+                      label={t('dashboard.chart.tasksAria', { list: listOf(t, taskParts) })}
+                    />
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground" data-testid="tasks-none-open">
@@ -452,32 +461,29 @@ export default async function WorkspaceHome() {
             <CardDescription>{t('dashboard.controlsHint')}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
-            {controls ? (
+            {controls && controlParts ? (
               <>
-                <SegmentedBar
-                  parts={CONTROL_ORDER.map((status) => ({
-                    key: status,
-                    value: controls.by_status[status] ?? 0,
-                    tone: CONTROL_TONE[status],
-                    label: t(STATUS_LABEL_KEY[status]),
-                  }))}
-                />
-                <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                  {CONTROL_ORDER.map((status) => (
-                    <li key={status} className="flex justify-between gap-2">
-                      <span className="flex items-center gap-2">
-                        <Swatch tone={CONTROL_TONE[status]} />
-                        {t(STATUS_LABEL_KEY[status])}
-                      </span>
-                      <span
-                        className="font-medium text-foreground tabular-nums"
-                        data-testid={`controls-${status}`}
-                      >
-                        {controls.by_status[status] ?? 0}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                {countedControls > 0 ? (
+                  <DonutChart
+                    parts={controlParts}
+                    label={t('dashboard.chart.controlsAria', { list: listOf(t, controlParts) })}
+                    shareLabel={(percent) => t('dashboard.chart.share', { percent })}
+                    center={
+                      <>
+                        <span className="font-heading text-2xl font-bold text-foreground tabular-nums">
+                          {countedControls}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {t.plural('dashboard.chart.controlsCenter', countedControls)}
+                        </span>
+                      </>
+                    }
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground" data-testid="controls-none">
+                    {t('dashboard.noControls')}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {controls.not_applicable_approved_count > 0
                     ? t('dashboard.controlsTotalWithNa', {

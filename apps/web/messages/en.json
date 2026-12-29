@@ -628,8 +628,18 @@
     "noNotificationsHint": "Messages such as “your workspace is ready” appear here. A new message can take a minute or two to arrive.",
     "notificationsFailed": "They could not be loaded.",
     "dueLaterOrNone": "Due later or no due date",
-    "dueLaterOrNoneCount": "{count} due later or with no due date",
-    "noOpenTasks": "No open tasks."
+    "noOpenTasks": "No open tasks.",
+    "noControls": "No controls to count by status in this assessment.",
+    "chart": {
+      "part": "{label}: {count}",
+      "share": "{percent}%",
+      "readinessAria": "Readiness score {score}% out of 100%",
+      "controlsAria": "Controls by status: {list}",
+      "controlsCenter_one": "control",
+      "controlsCenter_other": "controls",
+      "tasksTitle": "Open tasks by due date",
+      "tasksAria": "Open tasks by due date: {list}"
+    }
   },
   "notifications": {
     "markFailed": "We could not mark it as read.",
