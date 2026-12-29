@@ -20,6 +20,7 @@ import { LoadError, MoreLink, PageHeader } from '@/components/consent/page-bits'
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
+import { SecondApproverHint } from '@/components/second-approver-hint';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { getT } from '@/i18n/server';
@@ -223,6 +224,13 @@ export default async function PurposesPage({
         <EmptyState title={t('consent.purposes.noPurposesYet')}>
           {t('consent.purposes.createTheFirstOneAbove')}
         </EmptyState>
+      ) : null}
+
+      {mayApprove &&
+      purposes.data.data.some((p) =>
+        p.versions.some((v) => v.status === 'PENDING_APPROVAL' && v.created_by_id === me.user.id),
+      ) ? (
+        <SecondApproverHint mayInvite={roleMay(membership.role, 'manage', 'tenant_admin')} />
       ) : null}
 
       {purposes.data.data.map((p) => {

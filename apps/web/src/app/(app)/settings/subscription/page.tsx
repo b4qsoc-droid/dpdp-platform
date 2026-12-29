@@ -16,6 +16,12 @@ import {
 import type { Metadata } from 'next';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import {
+  ENTITLEMENT_SOURCE_LABEL_KEY,
+  MODULES_WITHOUT_SCREENS,
+  PLAN_MODULE_LABEL_KEY,
+  moduleOf,
+} from '@/lib/plan-labels';
 import { requireWorkspace } from '@/lib/session';
 import { getT } from '@/i18n/server';
 import { failPage } from '@/lib/page-status';
@@ -46,7 +52,9 @@ export default async function SubscriptionPage() {
           <CardContent className="grid gap-1 text-sm">
             <p>
               {t('plan.status')}{' '}
-              <Badge variant={sub.writable ? 'success' : 'warning'}>{sub.status}</Badge>
+              <Badge variant={sub.writable ? 'success' : 'warning'} data-testid="plan-page-status">
+                {t(`labels.subscriptionStatus.${sub.status}`)}
+              </Badge>
             </p>
             <p>{t('plan.started', { date: formatDate(sub.starts_at) })}</p>
             {sub.trial_ends_at ? (
@@ -100,15 +108,28 @@ export default async function SubscriptionPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sub.entitlements
-                  .filter((e) => e.feature_key.startsWith('module.'))
-                  .map((e) => (
-                    <TableRow key={e.feature_key}>
-                      <TableCell>{e.feature_key.replace('module.', '')}</TableCell>
-                      <TableCell>{e.enabled ? t('common.yes') : t('common.no')}</TableCell>
-                      <TableCell>{e.source}</TableCell>
-                    </TableRow>
-                  ))}
+                {sub.entitlements.flatMap((e) => {
+                  const mod = moduleOf(e.feature_key);
+                  if (!mod) return [];
+                  const unbuilt = MODULES_WITHOUT_SCREENS.has(mod);
+                  return [
+                    <TableRow key={e.feature_key} data-testid={`plan-module-${mod}`}>
+                      <TableCell>{t(PLAN_MODULE_LABEL_KEY[mod])}</TableCell>
+                      <TableCell>
+                        {unbuilt ? (
+                          <Badge variant="outline">{t('plan.notAvailableYet')}</Badge>
+                        ) : e.enabled ? (
+                          t('common.yes')
+                        ) : (
+                          t('common.no')
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {unbuilt ? '–' : t(ENTITLEMENT_SOURCE_LABEL_KEY[e.source])}
+                      </TableCell>
+                    </TableRow>,
+                  ];
+                })}
               </TableBody>
             </Table>
           </CardContent>

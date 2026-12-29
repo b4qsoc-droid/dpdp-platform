@@ -12,8 +12,8 @@ import {
   memberNames,
   STATUS_LABEL_KEY,
 } from '@/lib/compliance';
-import { formatDate, formatDateTime } from '@/lib/format';
-import { roleMay } from '@/lib/role-hints';
+import { formatDate, formatDateTime, historyNote } from '@/lib/format';
+import { governanceReadable, roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
 import { ControlActions } from './control-actions';
 import { getT } from '@/i18n/server';
@@ -139,6 +139,14 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
           ) : null}
           {c.gap_description ? <p>{t('controls.gap', { text: c.gap_description })}</p> : null}
           {c.na_rationale ? <p>{t('controls.naRationale', { text: c.na_rationale })}</p> : null}
+          {governanceReadable(membership.role) ? (
+            <p data-testid="control-evidence-link">
+              {t('controls.evidenceWhere')}{' '}
+              <Link className="font-medium text-primary underline" href="/governance/evidence">
+                {t('controls.openEvidence')}
+              </Link>
+            </p>
+          ) : null}
           <ControlActions
             controlId={c.id}
             status={c.status}
@@ -188,7 +196,7 @@ export default async function ControlPage({ params }: { params: Promise<{ id: st
                 <div className="text-xs text-muted-foreground">
                   {formatDateTime(e.occurred_at)} ·{' '}
                   {e.actor_type === 'USER' ? owner(e.actor_id) : actor(e.actor_type)}
-                  {e.note ? ` · ${e.note}` : ''}
+                  {e.note ? ` · ${historyNote(t, e.note)}` : ''}
                 </div>
               </li>
             ))}

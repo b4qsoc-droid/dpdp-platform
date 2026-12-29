@@ -19,6 +19,8 @@ import { requireWorkspace } from '@/lib/session';
 import { NotificationList } from './notification-list';
 import { MeterBar, RingMeter, SegmentedBar, Swatch, type Tone } from './charts';
 import { getT } from '@/i18n/server';
+import { departmentOwnerCanOpen, governanceReadable, roleMay } from '@/lib/role-hints';
+import type { Membership } from '@/lib/session';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -57,10 +59,13 @@ function Unavailable({
   t,
   dashboard,
   section,
+  linkCompliance = true,
 }: {
   t: WebTranslator;
   dashboard: Dashboard | null;
   section: Section;
+  /** False for a role that cannot open Compliance: no link to a page that only says "no access". */
+  linkCompliance?: boolean;
 }) {
   const reason = dashboard?.unavailable[section];
   const text =
@@ -74,7 +79,7 @@ function Unavailable({
   return (
     <p className="text-sm text-muted-foreground" data-testid={`dashboard-${section}-empty`}>
       {text}
-      {reason === 'NO_ASSESSMENT' ? (
+      {reason === 'NO_ASSESSMENT' && linkCompliance ? (
         <>
           {' '}
           <Link className="text-primary underline" href="/compliance">
@@ -83,6 +88,49 @@ function Unavailable({
         </>
       ) : null}
     </p>
+  );
+}
+
+/**
+ * A static checklist for a new workspace (U06): links to real screens, each shown only to a role that
+ * can act there. It reads only what Home already loads and disappears once a first assessment exists.
+ */
+function FirstSteps({ t, role }: { t: WebTranslator; role: Membership['role'] }) {
+  const steps = [
+    { key: 'team', href: '/settings/team', show: roleMay(role, 'manage', 'tenant_admin') },
+    { key: 'purposes', href: '/consent/purposes', show: roleMay(role, 'create', 'consent') },
+    { key: 'notices', href: '/consent/notices', show: roleMay(role, 'create', 'notices') },
+    { key: 'assessment', href: '/compliance', show: roleMay(role, 'create', 'compliance') },
+    {
+      key: 'evidence',
+      href: '/governance/evidence',
+      show: roleMay(role, 'create', 'evidence') && governanceReadable(role),
+    },
+    { key: 'reports', href: '/reports', show: roleMay(role, 'read', 'reports') },
+  ].filter((s) => s.show);
+  if (steps.length === 0) return null;
+  return (
+    <Card data-testid="first-steps">
+      <CardHeader>
+        <CardTitle>{t('dashboard.firstSteps.title')}</CardTitle>
+        <CardDescription>{t('dashboard.firstSteps.hint')}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ol className="grid list-decimal gap-2 pl-5 text-sm">
+          {steps.map((s) => (
+            <li key={s.key} data-testid={`first-step-${s.key}`}>
+              <Link className="font-medium text-primary underline" href={s.href}>
+                {t(`dashboard.firstSteps.${s.key}`)}
+              </Link>
+              <span className="text-muted-foreground">
+                {' '}
+                {t(`dashboard.firstSteps.${s.key}Hint`)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -129,6 +177,10 @@ export default async function WorkspaceHome() {
     ? Math.max(0, tasks.open_count - tasks.overdue_count - tasks.due_this_week_count)
     : 0;
   const t = await getT();
+  // A department owner cannot open Compliance, Team or the plan: no links that end in "no access" (U08).
+  const opens = departmentOwnerCanOpen(membership.role);
+  // 403: the plan is not part of this role's access, which is not a loading failure.
+  const planHidden = !plan && subscription.status === 403;
 
   return (
     <div className="grid gap-6">
@@ -152,12 +204,16 @@ export default async function WorkspaceHome() {
         </Alert>
       ) : null}
 
+      {dashboard?.unavailable.readiness === 'NO_ASSESSMENT' ? (
+        <FirstSteps t={t} role={membership.role} />
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader>
             <CardDescription>{t('dashboard.plan')}</CardDescription>
             <CardTitle data-testid="plan-name">
-              {plan?.plan?.name ?? t('dashboard.noPlan')}
+              {planHidden ? t('dashboard.notVisible') : (plan?.plan?.name ?? t('dashboard.noPlan'))}
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-1 text-sm">
@@ -181,7 +237,9 @@ export default async function WorkspaceHome() {
                 </Link>
               </>
             ) : (
-              <p className="text-muted-foreground">{t('dashboard.planFailed')}</p>
+              <p className="text-muted-foreground" data-testid="plan-unavailable">
+                {planHidden ? t('dashboard.planNotVisible') : t('dashboard.planFailed')}
+              </p>
             )}
           </CardContent>
         </Card>
@@ -213,16 +271,20 @@ export default async function WorkspaceHome() {
             ) : (
               <p className="text-muted-foreground">{t('dashboard.membersNotVisible')}</p>
             )}
-            <Link className="text-primary underline" href="/settings/team">
-              {t('nav.team')}
-            </Link>
+            {opens ? (
+              <Link className="text-primary underline" href="/settings/team">
+                {t('nav.team')}
+              </Link>
+            ) : null}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardDescription>{t('dashboard.status')}</CardDescription>
-            <CardTitle data-testid="tenant-status">{membership.tenant_status}</CardTitle>
+            <CardTitle data-testid="tenant-status">
+              {t(`labels.tenantStatus.${membership.tenant_status}`)}
+            </CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             {t('dashboard.statusHint')}
@@ -279,7 +341,15 @@ export default async function WorkspaceHome() {
                   {readiness.blockers.map((b) => (
                     <li key={b.control_id}>
                       <span className="font-medium">{b.control_code}</span>{' '}
-                      <span className="text-muted-foreground">{b.reason}</span>
+                      <span className="text-muted-foreground">
+                        {b.reason in STATUS_LABEL_KEY
+                          ? t('readiness.mandatoryIs', {
+                              status: t(
+                                STATUS_LABEL_KEY[b.reason as keyof typeof STATUS_LABEL_KEY],
+                              ).toLocaleLowerCase(t.locale),
+                            })
+                          : t('readiness.mandatoryNotVerified')}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -296,7 +366,7 @@ export default async function WorkspaceHome() {
               </Link>
             </>
           ) : (
-            <Unavailable t={t} dashboard={dashboard} section="readiness" />
+            <Unavailable t={t} dashboard={dashboard} section="readiness" linkCompliance={opens} />
           )}
         </CardContent>
       </Card>
@@ -364,12 +434,14 @@ export default async function WorkspaceHome() {
                     {t('dashboard.noOpenTasks')}
                   </p>
                 )}
-                <Link className="text-sm text-primary underline" href="/compliance/tasks">
-                  {t('dashboard.tasks')}
-                </Link>
+                {opens ? (
+                  <Link className="text-sm text-primary underline" href="/compliance/tasks">
+                    {t('dashboard.tasks')}
+                  </Link>
+                ) : null}
               </>
             ) : (
-              <Unavailable t={t} dashboard={dashboard} section="tasks" />
+              <Unavailable t={t} dashboard={dashboard} section="tasks" linkCompliance={opens} />
             )}
           </CardContent>
         </Card>
@@ -419,7 +491,7 @@ export default async function WorkspaceHome() {
                 </Link>
               </>
             ) : (
-              <Unavailable t={t} dashboard={dashboard} section="controls" />
+              <Unavailable t={t} dashboard={dashboard} section="controls" linkCompliance={opens} />
             )}
           </CardContent>
         </Card>

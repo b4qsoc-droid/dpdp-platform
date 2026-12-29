@@ -41,13 +41,31 @@
       "CANCELLED": "Cancelled"
     },
     "tenantStatus": {
-      "PENDING_VERIFICATION": "PENDING_VERIFICATION",
-      "PROVISIONED": "PROVISIONED",
-      "CONFIGURING": "CONFIGURING",
-      "ACTIVE": "ACTIVE",
-      "SUSPENDED": "SUSPENDED",
-      "OFFBOARDING": "OFFBOARDING",
-      "CLOSED": "CLOSED"
+      "PENDING_VERIFICATION": "Waiting for email confirmation",
+      "PROVISIONED": "Created",
+      "CONFIGURING": "Being set up",
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "OFFBOARDING": "Closing down",
+      "CLOSED": "Closed"
+    },
+    "platformRole": {
+      "SUPER_ADMIN": "Super admin",
+      "OPERATOR": "Operator",
+      "SUPPORT": "Support"
+    },
+    "channel": {
+      "WEB": "Website",
+      "MOBILE_APP": "Mobile app",
+      "EMAIL": "Email",
+      "SMS": "SMS",
+      "PAPER": "Paper",
+      "IN_PERSON": "In person",
+      "OTHER": "Other",
+      "PRIVACY_CENTRE": "Privacy centre",
+      "API": "API",
+      "PHONE": "Phone",
+      "POST": "Post"
     },
     "subscriptionStatus": {
       "TRIALING": "Trial",
@@ -152,7 +170,7 @@
     "startTitle": "Start an assessment",
     "startHint": "The assessment is pinned to the catalogue version you choose, so its controls and its readiness figures never change under you.",
     "noCatalogueToStart": "No approved catalogue is available to start a new assessment. Existing assessments stay readable.",
-    "catalogueOption": "{framework} version {version}",
+    "catalogueOption": "{name}, version {version} ({framework})",
     "onlyApproversStart": "Only a privacy officer or client admin can start an assessment.",
     "startFailed": "We could not start the assessment.",
     "catalogueVersion": "Catalogue version",
@@ -240,7 +258,7 @@
     "back": "Go back"
   },
   "auth": {
-    "workInProgress": "Work in progress: this build covers sign-up, workspace creation, team invitations, the readiness assessment, reports, policies and documents, and the Super Admin console. The other privacy modules are not built yet."
+    "helpFooter": "Need help with signing in or with an invitation? Ask your workspace administrator, or contact support."
   },
   "admin": {
     "console": "Platform console",
@@ -541,6 +559,11 @@
     "openFailed": "We could not open this workspace.",
     "open": "Open"
   },
+  "secondApprover": {
+    "invite": "No one else to approve it? Invite a privacy officer: they can approve what you submit, and you can approve theirs.",
+    "teamLink": "Invite on the Team page",
+    "askAdmin": "No one else to approve it? Ask your workspace administrator to invite a privacy officer as a second approver."
+  },
   "dashboard": {
     "unavailable": {
       "notPermitted": "This is not part of your role's access.",
@@ -557,6 +580,23 @@
     "paidUntil": "Paid until {date}",
     "planDetails": "Plan details",
     "planFailed": "The plan could not be loaded.",
+    "planNotVisible": "The plan is managed by your workspace administrator.",
+    "firstSteps": {
+      "title": "First steps",
+      "hint": "A suggested order for setting up your workspace. This card goes away once your first assessment has started.",
+      "team": "Invite your team",
+      "teamHint": "Include a privacy officer: purposes and evidence must be approved by a second person, not by the one who added them.",
+      "purposes": "Add your processing purposes",
+      "purposesHint": "What you use personal data for. Each purpose is approved by a second person before it is used.",
+      "notices": "Publish your privacy notice",
+      "noticesHint": "Write the notice, have it approved and publish it.",
+      "assessment": "Start your first assessment",
+      "assessmentHint": "Answer the questions; the answers become controls and tasks.",
+      "evidence": "Add evidence",
+      "evidenceHint": "Documents, links or records that show a control is in place.",
+      "reports": "Download a report",
+      "reportsHint": "A readiness report as PDF or CSV, to share with your management."
+    },
     "members": "Members",
     "notVisible": "Not visible",
     "activeMembers": "Active members of this workspace.",
@@ -571,7 +611,7 @@
     "noBlockers": "No blockers",
     "blockers_one": "{count} blocker",
     "blockers_other": "{count} blockers",
-    "catalogueComputed": "Catalogue {framework} version {version} Â· computed {computed}",
+    "catalogueComputed": "Catalogue {framework} version {version} · computed {computed}",
     "readinessDetails": "Readiness details",
     "tasks": "Tasks",
     "tasksHint": "Open means open, in progress or blocked.",
@@ -585,7 +625,7 @@
     "notifications": "Notifications",
     "notificationsHint": "Your own messages from this workspace.",
     "noNotifications": "No notifications yet",
-    "noNotificationsHint": "Messages such as “your workspace is ready” appear here once the background worker has processed them (pnpm worker:start).",
+    "noNotificationsHint": "Messages such as “your workspace is ready” appear here. A new message can take a minute or two to arrive.",
     "notificationsFailed": "They could not be loaded.",
     "dueLaterOrNone": "Due later or no due date",
     "dueLaterOrNoneCount": "{count} due later or with no due date",
@@ -636,6 +676,8 @@
     "rule6Clause": "Rule 6 clause ({clause})",
     "whatItAsks": "What it asks for",
     "evidenceLooksFor": "Evidence a reviewer looks for",
+    "evidenceWhere": "A control is verified only with accepted, unexpired evidence. Evidence is added, and linked to this control, on the Evidence page.",
+    "openEvidence": "Open Evidence",
     "requirementsCovered": "Requirements it covers",
     "effective": "effective {date}",
     "whereItStands": "Where it stands",
@@ -648,7 +690,11 @@
     "naRationale": "Not-applicable rationale: {text}",
     "history": "History",
     "historyHint": "Every change, with who made it and why. Never edited.",
-    "applicabilityChange": "applicability {value}"
+    "applicabilityChange": "applicability set to {value}",
+    "systemNote": {
+      "assessment_started": "Assessment started",
+      "approval_withdrawn": "Approval withdrawn"
+    }
   },
   "controlActions": {
     "failed": "The change was not made.",
@@ -771,7 +817,7 @@
     "revoke": "Revoke"
   },
   "plan": {
-    "intro": "Plans are activated by platform operations. Online payment is not built yet.",
+    "intro": "Plans are activated by the platform operations team. Online payment is not available yet.",
     "current": "Current plan",
     "status": "Status:",
     "started": "Started: {date}",
@@ -790,7 +836,33 @@
     "metricUsers": "Users (members + pending invitations)",
     "metricApplications": "Applications",
     "modules": "Included modules",
-    "modulesHint": "What the plan allows. The screens for some of these modules are not built yet."
+    "modulesHint": "What your plan includes. A module marked “Not available yet” has no screens in the product yet.",
+    "notAvailableYet": "Not available yet",
+    "module": {
+      "tenant_admin": "Workspace administration (team, languages, plan, support access)",
+      "consent": "Consent (applications, purposes, consent ledger)",
+      "notices": "Privacy notices",
+      "privacy_requests": "Rights requests",
+      "grievances": "Grievances",
+      "ropa": "Record of processing activities",
+      "inventory": "Data inventory",
+      "retention": "Retention",
+      "vendors": "Vendors",
+      "risk": "Risk register",
+      "dpia": "Data protection impact assessments",
+      "incidents": "Incidents and breaches",
+      "compliance": "Compliance assessment",
+      "evidence": "Evidence",
+      "audits": "Audits",
+      "reports": "Reports",
+      "integrations": "Integrations"
+    },
+    "source": {
+      "override": "Set for your workspace",
+      "plan": "From your plan",
+      "always": "Always included",
+      "none": "Not included"
+    }
   },
   "support": {
     "intro": "Platform support can only enter this workspace after a client admin approves a time-limited request. Approving is optional and can be revoked at any time.",
@@ -1233,7 +1305,7 @@
     "evidence": {
       "intro": "Files, links and statements that show a control is in place. Evidence counts toward a control only after a different person reviews and accepts it.",
       "scannerTitle": "Uploaded files are checked by a malware scanner.",
-      "scannerBody": "Until a file has been scanned it stays <strong>pending scan</strong>, and a file that is pending scan cannot be approved or downloaded. If no scanner is running in this environment (the default for a local set-up), it stays pending. Evidence that is a link, a system record or an attestation has no file and can be reviewed now.",
+      "scannerBody": "Until a file has been scanned it stays <strong>pending scan</strong>, and a file that is pending scan cannot be approved or downloaded. If a file stays pending for a long time, contact support. Evidence that is a link, a system record or an attestation has no file and can be reviewed now.",
       "onThisPage_one": "{count} item on this page",
       "onThisPage_other": "{count} items on this page",
       "noMore": "No more evidence",
@@ -1252,7 +1324,7 @@
     "review": {
       "intro": "Evidence waiting for a decision. Approved evidence counts toward its controls until the date you set; rejected evidence never counts.",
       "noRole": "Your role can see this queue but cannot approve or reject evidence. Only a privacy officer or client admin can.",
-      "scanner": "An uploaded file stays pending scan until the malware scanner has checked it, and cannot be approved before then. If no scanner is running in this environment, it stays pending. You can still reject it. Evidence without a file can be approved now.",
+      "scanner": "An uploaded file stays pending scan until the malware scanner has checked it, and cannot be approved before then. If it stays pending for a long time, contact support. You can still reject it. Evidence without a file can be approved now.",
       "ownNotice": "You cannot review evidence that you added yourself. Another reviewer has to decide on it.",
       "empty": "Nothing is waiting for review",
       "meta": "{type} from {source}, collected {collected}, added by {name} on {submitted}.",
@@ -1321,7 +1393,7 @@
       "ERROR": "Scan failed"
     },
     "scanMeaning": {
-      "PENDING": "Not scanned yet. This file cannot be approved or downloaded until the malware scanner has checked it. If no scanner is running in this environment, it stays pending.",
+      "PENDING": "Not scanned yet. This file cannot be approved or downloaded until the malware scanner has checked it. If it stays pending for a long time, contact support.",
       "CLEAN": "The file passed the malware scan.",
       "INFECTED": "The scan found malware. The file was deleted and cannot be approved.",
       "ERROR": "The scan did not complete. The file stays in quarantine and cannot be approved or downloaded."
@@ -1990,8 +2062,6 @@
       "noApplicationsYet": "No applications yet",
       "createOneAboveThenVerify": "Create one above, then verify its domain and add the install snippet to your site.",
       "installSnippet": "Install snippet",
-      "sdkHost": "<sdk-host>",
-      "withTheAddressWhereYou": "with the address where you host the SDK file; the page must be on a verified domain below. The SDK is not hosted by this platform in Phase 1.",
       "domains": "Domains",
       "noDomainsTheSdkWorks": "No domains. The SDK works only on a verified domain.",
       "host": "Host",
@@ -2012,7 +2082,7 @@
       "noApiKeys": "No API keys.",
       "apiKeysAdminOnly": "Only a client admin can create, rotate or revoke API keys.",
       "subjectSecrets": "Subject-signing secrets",
-      "subjectSecretsIntro": "For your own backend only, never a browser or an app. Your backend signs a short-lived subject token with a secret so that a visitor can withdraw consent from your site (see docs/integration/subject-token.md). A secret is shown once when created or rotated; at most two can be active at a time.",
+      "subjectSecretsIntro": "For your own backend only, never a browser or an app. Your backend signs a short-lived subject token with a secret so that a visitor can withdraw consent from your site (the Developer centre explains how). A secret is shown once when created or rotated; at most two can be active at a time.",
       "noSubjectSecrets": "No subject-signing secrets. Withdrawal from the website is refused until one exists.",
       "keyId": "Key id",
       "createdColumn": "Created",
@@ -2029,7 +2099,7 @@
       "expiresUtcOptional": "Expires (UTC, optional)",
       "created": "Created {created_at}",
       "verificationIsByADns": "Verification is by a DNS TXT record: <code>_dpdp-verify.<host></code> with the value <code2>dpdp-verify=<token></code2>. The token is shown once when you add the host. Verification by a file on your site (HTTP file) is not available yet.",
-      "installNote": "The site key is public. Replace <code>{host}</code> with the address where you host the SDK file; the page must be on a verified domain below. The SDK is not hosted by this platform in Phase 1."
+      "installNote": "The site key is public. Replace <code>{host}</code> with the SDK host address, which support gives you; the page must be on a verified domain below."
     },
     "purposes": {
       "purposes": "Purposes",
@@ -2289,9 +2359,8 @@
     "developers": {
       "title": "Developer centre",
       "intro": "Everything an engineer needs to connect a website or backend. No secret is shown on this page.",
-      "docsNote": "The guides named below are files in the product's repository (docs/ and packages/). They are not served by this application.",
       "installTitle": "Install the SDK",
-      "installBody": "Add this tag to every page that should show the consent banner. The site key is public. Replace <sdk-host> with the address where your team hosts the SDK file: this product does not host it yet.",
+      "installBody": "Add this tag to every page that should show the consent banner. The site key is public. Replace <sdk-host> with the SDK host address, which support gives you.",
       "noApps": "No application yet. Create one under Applications.",
       "hostVerified": "The page's host must be a verified domain of the application, otherwise the SDK shows nothing and optional scripts stay blocked.",
       "tagTitle": "Tag optional scripts",
@@ -2304,7 +2373,7 @@
       "signing2": "Sign a token with HS256 for the logged-in user: your workspace id, the application id, the user reference, issue and expiry times (at most 10 minutes apart) and a unique id.",
       "signing3": "Serve it from an endpoint of your own that answers only for the logged-in user, and give the SDK that endpoint.",
       "signing4": "Each token works once. Anonymous visitors need no token.",
-      "fullGuide": "Format, signing example and error codes:",
+      "fullGuide": "For the full guide (token format, a signing example and error codes), ask support.",
       "validateTitle": "Check consent before processing",
       "validateBody": "From your server, ask whether a purpose may be processed for a person. The call needs a server API key and is recorded.",
       "keysAt": "Create and revoke server keys in the",
@@ -2312,7 +2381,7 @@
       "webhooksTitle": "Webhooks",
       "webhooksBody": "Receive signed events such as consent.withdrawn at an HTTPS address of yours. Failed deliveries are retried, then dead-lettered.",
       "webhooksLink": "Manage webhook endpoints",
-      "signatureGuide": "How to verify the signature:",
+      "signatureGuide": "For how to verify the signature, ask support for the webhook guide.",
       "sdkTitle": "SDK notes",
       "sdkBody": "What the browser SDK does and does not do:",
       "sdk1": "Nothing optional is pre-ticked; accept all and reject all look the same.",
@@ -2320,7 +2389,7 @@
       "sdk3": "Cookies are removed by name for configured cookie trackers on the page's host and parent domains, at path /. HttpOnly and third-party cookies cannot be seen.",
       "sdk4": "Withdrawing stops future loads. Code that already ran stays in memory until the page is reloaded.",
       "sdk5": "It works under a strict content security policy: no inline styles and no eval.",
-      "sdkReadme": "Full reference:"
+      "sdkReadme": "For the full SDK reference, ask support."
     }
   },
   "privacy": {
@@ -2335,7 +2404,7 @@
       "documentReview": "Document review",
       "otherManualCheck": "Other manual check",
       "whatWasReviewed": "What was reviewed",
-      "documentsAreNotUploadedIn": "Documents are not uploaded in Phase 1. Describe what you checked, without copying ID numbers.",
+      "documentsAreNotUploadedIn": "Documents cannot be uploaded here. Describe what you checked, without copying ID numbers.",
       "assignTo": "Assign to",
       "assigneeUserId": "Assignee user id",
       "theMemberListIsNot": "The member list is not available to your role, so enter the user id.",
@@ -2370,7 +2439,7 @@
       "notVisibleToThePublic": "Not visible to the public. Publishing needs a privacy contact (name and email) and at least one published notice.",
       "saveTheSettingsFirstThen": "Save the settings first, then publish.",
       "settings": "Settings",
-      "onlyTwoColoursCanBe": "Only two colours can be set. A logo cannot be shown yet: the platform has no public file address for it in Phase 1.",
+      "onlyTwoColoursCanBe": "Only two colours can be set. A logo cannot be added yet.",
       "addressSlug": "Address (slug)",
       "lowerCaseLettersDigitsAnd": "Lower-case letters, digits and hyphens. It cannot change while published.",
       "displayName": "Display name",

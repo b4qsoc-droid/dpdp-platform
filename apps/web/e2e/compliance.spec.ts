@@ -108,6 +108,10 @@ test.describe.serial('compliance', () => {
     const shot = screenshotter(admin, testInfo);
     await admin.goto('/compliance');
     await expect(admin.getByRole('heading', { name: 'Start an assessment' })).toBeVisible();
+    // The picker names the catalogue in words, not only by its code (U04).
+    await expect(admin.getByLabel('Catalogue version')).toContainText(
+      'Synthetic framework, version',
+    );
     await shot('15-compliance-start');
     await admin.getByRole('button', { name: 'Start assessment' }).click();
     await expect(admin).toHaveURL(/\/compliance\/assessment$/);
@@ -141,6 +145,11 @@ test.describe.serial('compliance', () => {
 
     await row('TEST-CTL-3').getByRole('link', { name: 'TEST-CTL-3' }).click();
     await expect(admin.getByTestId('control-heading')).toContainText('TEST-CTL-3');
+    // The control says where evidence is added, with a link (U14).
+    await expect(admin.getByTestId('control-evidence-link').getByRole('link')).toHaveAttribute(
+      'href',
+      '/governance/evidence',
+    );
     // A proposal has no status workflow of its own: it waits for an approver's rationale.
     await admin.getByLabel('Rationale').fill('Synthetic rationale: question two was answered no.');
     await admin.getByRole('button', { name: 'Approve not applicable' }).click();

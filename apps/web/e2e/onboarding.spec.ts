@@ -95,7 +95,7 @@ test.describe.serial('onboarding, workspace home, team', () => {
     }).format(end);
     await expect(admin.getByTestId('trial-end')).toContainText(formatted);
     await expect(admin.getByTestId('member-count')).toHaveText('1');
-    await expect(admin.getByTestId('tenant-status')).toHaveText('PROVISIONED');
+    await expect(admin.getByTestId('tenant-status')).toHaveText('Created');
     // Nothing is assessed yet, and the page says so instead of showing a score or zeros.
     await expect(admin.getByTestId('dashboard-readiness-empty')).toContainText('No assessment');
     await expect(admin.getByTestId('readiness-score')).toHaveCount(0);
@@ -121,6 +121,21 @@ test.describe.serial('onboarding, workspace home, team', () => {
     const mail = await waitForEmail(adminEmail, 'Your workspace is ready');
     expect(mail).not.toContain(workspaceName);
     expect(firstUrl(mail)).toBe(`${BASE_URL}/workspace`);
+  });
+
+  test('the plan page uses plain words and never shows an unbuilt module as included', async () => {
+    await admin.goto('/settings/subscription');
+    await expect(admin.getByTestId('plan-page-status')).toHaveText('Trial');
+    await expect(admin.getByTestId('plan-module-privacy_requests')).toContainText(
+      'Rights requests',
+    );
+    // Risk and DPIA have no screens: never "Included: Yes" (U10).
+    for (const unbuilt of ['risk', 'dpia', 'integrations']) {
+      await expect(admin.getByTestId(`plan-module-${unbuilt}`)).toContainText('Not available yet');
+    }
+    await expect(admin.locator('main')).not.toContainText(
+      /TRIALING|tenant_admin|privacy_requests|\balways\b/,
+    );
   });
 
   test('a client admin invites people, lists them and revokes one', async ({}, testInfo) => {
@@ -152,6 +167,19 @@ test.describe.serial('onboarding, workspace home, team', () => {
 
     inviteLink = firstUrl(await waitForEmail(inviteeEmail, 'invited'));
     expect(inviteLink).toContain(`${BASE_URL}/accept-invitation?token=`);
+  });
+
+  test('on a phone, the team table scrolls inside its card and the page keeps the phone width (U05)', async () => {
+    await admin.setViewportSize({ width: 390, height: 844 });
+    try {
+      await admin.goto('/settings/team');
+      await expect(admin.getByTestId('invitation-rows')).toBeVisible();
+      // Before the fix a wide table stretched the page to about 530 px.
+      const pageWidth = await admin.evaluate(() => document.documentElement.scrollWidth);
+      expect(pageWidth).toBeLessThanOrEqual(390);
+    } finally {
+      await admin.setViewportSize({ width: 1280, height: 800 });
+    }
   });
 
   test('the invitee signs up from the link and joins; a non-admin has no invite form and cannot call it', async ({

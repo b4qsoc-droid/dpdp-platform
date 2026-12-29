@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { ActionButton, ApiForm } from '@/components/consent/api-controls';
 import { LoadError, MoreLink, PageHeader } from '@/components/consent/page-bits';
 import { api } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
+import { channelLabel, formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { roleMay } from '@/lib/role-hints';
 import { requireWorkspace } from '@/lib/session';
@@ -94,7 +94,7 @@ export default async function NoticesPage({
                   label: t('consent.notices.channel'),
                   type: 'select',
                   defaultValue: 'WEB',
-                  options: CHANNELS.map((c) => ({ value: c, label: humanize(c) })),
+                  options: CHANNELS.map((c) => ({ value: c, label: channelLabel(t, c) })),
                 },
                 ...(apps.data && apps.data.data.length > 0
                   ? [
@@ -126,7 +126,7 @@ export default async function NoticesPage({
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
               {n.name}
-              <Badge variant="outline">{humanize(n.channel)}</Badge>
+              <Badge variant="outline">{channelLabel(t, n.channel)}</Badge>
               {n.is_legacy_notice ? (
                 <Badge variant="secondary">{t('consent.notices.legacy')}</Badge>
               ) : null}

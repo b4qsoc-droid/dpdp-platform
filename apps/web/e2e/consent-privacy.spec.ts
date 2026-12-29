@@ -176,6 +176,11 @@ test.describe.serial('consent and privacy screens', () => {
     await card.getByTestId('submit-newsletter-v1').getByRole('button').click();
     await expect(card.getByText('Pending approval')).toBeVisible();
     await expect(card.getByText('Another person must approve this.')).toBeVisible();
+    // A lone admin is told how to get a second approver, with a link to Team (U13).
+    await expect(admin.getByTestId('second-approver-hint').getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings/team',
+    );
     await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0);
     await shot('25-purposes');
 
@@ -285,7 +290,9 @@ test.describe.serial('consent and privacy screens', () => {
     await expect(admin.getByTestId('dev-snippet-E2E site')).toContainText('data-site-key="');
     await expect(admin.getByTestId('dev-validate-request')).toContainText('/processing/validate');
     await expect(admin.getByTestId('dev-validate-response')).toContainText('decision_id');
-    await expect(admin.getByText('subject-token.md')).toBeVisible();
+    // No repository paths or developer set-up notes on a client screen (U09); the host comes from support.
+    await expect(admin.getByTestId('dev-full-guide')).toContainText('ask support');
+    await expect(admin.locator('main')).not.toContainText(/\.md\b|docs\/|packages\/|Phase 1/);
     await expect(admin.locator('body')).not.toContainText(/dpdp_(live|test)_/);
     await shot('39-developers');
     // A privacy officer opens it too (consent:manage, product owner decision of 22 Dec 2026).
@@ -811,5 +818,30 @@ test.describe.serial('consent and privacy screens', () => {
       data: { action: 'reopen', reason: 'not mine' },
     });
     expect(forged.status()).toBeGreaterThanOrEqual(403);
+  });
+
+  test('a department owner meets no menu or Home link that only says "no access" (U08)', async () => {
+    await dept.goto('/workspace');
+    const menu = dept.getByRole('navigation', { name: 'Workspace' });
+    await expect(menu.getByRole('link', { name: 'Requests' })).toBeVisible();
+    for (const name of ['Compliance', 'Reports', 'Team', 'Languages', 'Plan', 'Support access']) {
+      await expect(menu.getByRole('link', { name, exact: true }), name).toHaveCount(0);
+    }
+    // The plan is not part of the role: say who manages it, not that it failed to load.
+    await expect(dept.getByTestId('plan-unavailable')).toHaveText(
+      'The plan is managed by your workspace administrator.',
+    );
+    const main = dept.locator('main');
+    for (const href of [
+      '/settings/team',
+      '/compliance',
+      '/compliance/tasks',
+      '/compliance/controls',
+    ]) {
+      await expect(main.locator(`a[href="${href}"]`), href).toHaveCount(0);
+    }
+    // Only the menu changed: the API still decides (Compliance still answers "no access").
+    await dept.goto('/compliance');
+    await expect(dept.getByTestId('access-denied')).toBeVisible();
   });
 });

@@ -259,11 +259,15 @@ test.describe.serial('governance', () => {
     await expect(own.getByTestId('review-blocked')).toContainText('You added this evidence');
     await expect(own.getByRole('button', { name: /Approve|Reject/ })).toBeDisabled();
     await expect(own.getByLabel('Rationale (required)')).toBeDisabled();
+    // The page-wide notice and the second-approver hint are for the person who added it (U13).
+    await expect(admin.getByTestId('own-evidence-notice')).toBeVisible();
+    await expect(admin.getByTestId('second-approver-hint')).toContainText('privacy officer');
 
     // A second reviewer may reject, but not approve a file that was never scanned.
     await reviewer.goto('/governance/evidence/review');
     const item = reviewItem(reviewer, `TEST-Evidence-${tag}`);
     await expect(item.getByTestId('scan-status')).toHaveText('Pending scan');
+    await expect(reviewer.getByTestId('own-evidence-notice')).toHaveCount(0);
     await expect(item.getByTestId('scan-meaning')).toContainText(
       'cannot be approved or downloaded',
     );

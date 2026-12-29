@@ -6,7 +6,7 @@ import { notFound } from 'next/navigation';
 import { CaseActions, CaseCommunications, CaseTimeline } from '@/components/consent/case-view';
 import { LoadError, PageHeader } from '@/components/consent/page-bits';
 import { api } from '@/lib/api';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { channelLabel, formatDate, formatDateTime } from '@/lib/format';
 import { humanize, statusVariant } from '@/lib/labels';
 import { memberOptions } from '@/lib/people';
 import { roleMay } from '@/lib/role-hints';
@@ -64,7 +64,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
-          <p>{t('privacy.requests.channelChannel', { channel: humanize(r.channel) })}</p>
+          <p>{t('privacy.requests.channelChannel', { channel: channelLabel(t, r.channel) })}</p>
           <p>
             {t('privacy.requests.receivedReceivedAt', {
               received_at: formatDateTime(r.received_at),

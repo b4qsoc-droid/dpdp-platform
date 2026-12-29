@@ -6,7 +6,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { UserMenu } from '@/components/user-menu';
 import { getT } from '@/i18n/server';
 import { roleLabel } from '@/lib/format';
-import { governanceReadable, roleMay } from '@/lib/role-hints';
+import { departmentOwnerCanOpen, governanceReadable, roleMay } from '@/lib/role-hints';
 import type { Workspace } from '@/lib/session';
 
 /**
@@ -27,8 +27,13 @@ const NAV: Array<{ key: string | null; items: NavItem[] }> = [
   {
     key: 'nav.groups.compliance',
     items: [
-      { href: '/compliance', key: 'nav.compliance', icon: 'compliance' },
-      { href: '/reports', key: 'nav.reports', icon: 'reports' },
+      {
+        href: '/compliance',
+        key: 'nav.compliance',
+        icon: 'compliance',
+        show: departmentOwnerCanOpen,
+      },
+      { href: '/reports', key: 'nav.reports', icon: 'reports', show: departmentOwnerCanOpen },
     ],
   },
   {
@@ -101,10 +106,25 @@ const NAV: Array<{ key: string | null; items: NavItem[] }> = [
   {
     key: 'nav.groups.settings',
     items: [
-      { href: '/settings/team', key: 'nav.team', icon: 'team' },
-      { href: '/settings/languages', key: 'nav.languages', icon: 'languages' },
-      { href: '/settings/subscription', key: 'nav.plan', icon: 'plan' },
-      { href: '/settings/support-access', key: 'nav.supportAccess', icon: 'supportAccess' },
+      { href: '/settings/team', key: 'nav.team', icon: 'team', show: departmentOwnerCanOpen },
+      {
+        href: '/settings/languages',
+        key: 'nav.languages',
+        icon: 'languages',
+        show: departmentOwnerCanOpen,
+      },
+      {
+        href: '/settings/subscription',
+        key: 'nav.plan',
+        icon: 'plan',
+        show: departmentOwnerCanOpen,
+      },
+      {
+        href: '/settings/support-access',
+        key: 'nav.supportAccess',
+        icon: 'supportAccess',
+        show: departmentOwnerCanOpen,
+      },
     ],
   },
 ];

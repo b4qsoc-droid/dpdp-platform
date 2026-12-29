@@ -25,3 +25,14 @@ export function governanceReadable(role: Membership['role']): boolean {
       roleMay(role, 'read', 'evidence'))
   );
 }
+
+/**
+ * Menu links and Home links a department owner would only meet as "You do not have access": the
+ * compliance lists refuse an unscoped read (as the governance lists above), and reports and the
+ * settings pages (team, languages, plan, support access) need grants the role does not hold. Presentation
+ * only, and only for this role: what the API allows is unchanged, and other roles see the same menu as
+ * before.
+ */
+export function departmentOwnerCanOpen(role: Membership['role']): boolean {
+  return role !== 'DEPARTMENT_OWNER';
+}
